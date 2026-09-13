@@ -1,0 +1,974 @@
+#include <assert.h>
+#include <linux/input-event-codes.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include "xdg-shell-client-protocol.h"
+#include "test_input_protocol.h"
+#include <xkbcommon/xkbcommon.h>
+
+struct test_output {
+    struct wl_output *output;
+    bool geometry_received;
+    bool mode_received;
+    bool done_received;
+    bool scale_received;
+    bool name_received;
+};
+
+struct test_client {
+    struct wl_compositor *compositor;
+    struct wl_subcompositor *subcompositor;
+    struct wl_shm *shm;
+    struct wl_seat *seat;
+    struct xdg_wm_base *wm_base;
+    struct wl_data_device_manager *data_manager;
+    bool seat_name_received;
+    bool capabilities_received;
+    bool argb_received;
+    struct test_output outputs[8];
+    int output_count;
+    bool input_mode;
+    uint32_t capabilities;
+    struct wl_keyboard *keyboard;
+    struct wl_pointer *pointer;
+    struct xkb_keymap *keymap;
+    struct xkb_state *xkb_state;
+    struct wl_surface *keyboard_surface;
+    struct wl_surface *pointer_surface;
+    uint32_t last_serial;
+    unsigned presses[768];
+    unsigned releases[768];
+    bool keys_down[768];
+    bool repeat_received;
+    unsigned pointer_buttons;
+    unsigned pointer_releases;
+    unsigned pointer_axes;
+    struct wl_data_device *data_device;
+    struct wl_data_offer *offers[32];
+    int offer_count;
+    struct wl_data_offer *selection;
+    bool selection_received;
+};
+
+static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
+        uint32_t format, int32_t descriptor, uint32_t size) {
+    struct test_client *client = data;
+    (void)keyboard;
+    assert(format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0);
+    char *mapping = mmap(NULL, size, PROT_READ, MAP_PRIVATE, descriptor, 0);
+    assert(mapping != MAP_FAILED && mapping[size - 1] == '\0');
+    struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    assert(context != NULL);
+    xkb_state_unref(client->xkb_state);
+    xkb_keymap_unref(client->keymap);
+    client->keymap = xkb_keymap_new_from_string(context, mapping, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+    assert(client->keymap != NULL);
+    client->xkb_state = xkb_state_new(client->keymap);
+    assert(client->xkb_state != NULL);
+    xkb_context_unref(context);
+    assert(munmap(mapping, size) == 0);
+    close(descriptor);
+}
+
+static void keyboard_enter(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+        struct wl_surface *surface, struct wl_array *keys) {
+    struct test_client *client = data;
+    (void)keyboard;
+    client->keyboard_surface = surface;
+    client->last_serial = serial;
+    memset(client->keys_down, 0, sizeof(client->keys_down));
+    uint32_t *keycode;
+    wl_array_for_each(keycode, keys) {
+        assert(*keycode < 768 && *keycode != KEY_TAB);
+        client->keys_down[*keycode] = true;
+    }
+}
+
+static void keyboard_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial, struct wl_surface *surface) {
+    struct test_client *client = data;
+    (void)keyboard;
+    (void)serial;
+    (void)surface;
+    client->keyboard_surface = NULL;
+    memset(client->keys_down, 0, sizeof(client->keys_down));
+}
+
+static void keyboard_key(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+        uint32_t time, uint32_t keycode, uint32_t state) {
+    struct test_client *client = data;
+    (void)keyboard;
+    (void)time;
+    assert(keycode < 768);
+    client->last_serial = serial;
+    if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        assert(!client->keys_down[keycode]);
+        client->presses[keycode] += 1;
+        client->keys_down[keycode] = true;
+    } else {
+        assert(client->keys_down[keycode]);
+        client->releases[keycode] += 1;
+        client->keys_down[keycode] = false;
+    }
+}
+
+static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial,
+        uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
+    struct test_client *client = data;
+    (void)keyboard;
+    client->last_serial = serial;
+    assert(client->xkb_state != NULL);
+    xkb_state_update_mask(client->xkb_state, depressed, latched, locked, 0, 0, group);
+}
+
+static void keyboard_repeat(void *data, struct wl_keyboard *keyboard, int32_t rate, int32_t delay) {
+    struct test_client *client = data;
+    (void)keyboard;
+    assert(rate == 30 && delay == 500);
+    client->repeat_received = true;
+}
+
+static const struct wl_keyboard_listener keyboard_listener = {
+    .keymap = keyboard_keymap, .enter = keyboard_enter, .leave = keyboard_leave,
+    .key = keyboard_key, .modifiers = keyboard_modifiers, .repeat_info = keyboard_repeat
+};
+
+static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial,
+        struct wl_surface *surface, wl_fixed_t position_x, wl_fixed_t position_y) {
+    struct test_client *client = data;
+    (void)pointer;
+    (void)position_x;
+    (void)position_y;
+    client->pointer_surface = surface;
+    client->last_serial = serial;
+}
+
+static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {
+    struct test_client *client = data;
+    (void)pointer;
+    (void)serial;
+    (void)surface;
+    client->pointer_surface = NULL;
+}
+
+static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
+        wl_fixed_t position_x, wl_fixed_t position_y) {
+    (void)data; (void)pointer; (void)time; (void)position_x; (void)position_y;
+}
+
+static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
+        uint32_t time, uint32_t button, uint32_t state) {
+    struct test_client *client = data;
+    (void)pointer; (void)time;
+    assert(button == BTN_LEFT);
+    client->last_serial = serial;
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) client->pointer_buttons += 1;
+    else client->pointer_releases += 1;
+}
+
+static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t axis, wl_fixed_t value) {
+    struct test_client *client = data;
+    (void)pointer; (void)time;
+    assert(axis == WL_POINTER_AXIS_VERTICAL_SCROLL && wl_fixed_to_double(value) == 10);
+    client->pointer_axes += 1;
+}
+
+static void pointer_frame(void *data, struct wl_pointer *pointer) { (void)data; (void)pointer; }
+static void pointer_axis_source(void *data, struct wl_pointer *pointer, uint32_t source) {
+    (void)data; (void)pointer; assert(source == WL_POINTER_AXIS_SOURCE_WHEEL);
+}
+static void pointer_axis_stop(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t axis) {
+    (void)data; (void)pointer; (void)time; (void)axis;
+}
+static void pointer_discrete(void *data, struct wl_pointer *pointer, uint32_t axis, int32_t discrete) {
+    (void)data; (void)pointer; (void)axis; assert(discrete == 1);
+}
+static const struct wl_pointer_listener pointer_listener = {
+    .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion, .button = pointer_button,
+    .axis = pointer_axis, .frame = pointer_frame, .axis_source = pointer_axis_source,
+    .axis_stop = pointer_axis_stop, .axis_discrete = pointer_discrete
+};
+
+static void output_geometry(void *data, struct wl_output *output, int32_t position_x,
+        int32_t position_y, int32_t physical_width, int32_t physical_height,
+        int32_t subpixel, const char *make, const char *model, int32_t transform) {
+    struct test_output *record = data;
+    (void)output;
+    (void)position_x;
+    (void)position_y;
+    (void)physical_width;
+    (void)physical_height;
+    (void)subpixel;
+    (void)make;
+    (void)model;
+    assert(transform == WL_OUTPUT_TRANSFORM_NORMAL);
+    record->geometry_received = true;
+}
+
+static void output_mode(void *data, struct wl_output *output, uint32_t flags,
+        int32_t width, int32_t height, int32_t refresh) {
+    struct test_output *record = data;
+    (void)output;
+    if (flags & WL_OUTPUT_MODE_CURRENT) {
+        assert(width > 0 && height > 0 && refresh >= 0);
+        record->mode_received = true;
+    }
+}
+
+static void output_done(void *data, struct wl_output *output) {
+    struct test_output *record = data;
+    (void)output;
+    record->done_received = true;
+}
+
+static void output_scale(void *data, struct wl_output *output, int32_t scale) {
+    struct test_output *record = data;
+    (void)output;
+    assert(scale == 1);
+    record->scale_received = true;
+}
+
+static void output_name(void *data, struct wl_output *output, const char *name) {
+    struct test_output *record = data;
+    (void)output;
+    assert(name != NULL && name[0] != '\0');
+    record->name_received = true;
+}
+
+static void output_description(void *data, struct wl_output *output, const char *description) {
+    (void)data;
+    (void)output;
+    (void)description;
+}
+
+static const struct wl_output_listener output_listener = {
+    .geometry = output_geometry, .mode = output_mode, .done = output_done,
+    .scale = output_scale, .name = output_name, .description = output_description
+};
+
+static void seat_capabilities(void *data, struct wl_seat *seat, uint32_t capabilities) {
+    struct test_client *client = data;
+    if (!client->input_mode) assert(capabilities == 0);
+    client->capabilities = capabilities;
+    if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) && client->keyboard == NULL) {
+        client->keyboard = wl_seat_get_keyboard(seat);
+        assert(wl_keyboard_add_listener(client->keyboard, &keyboard_listener, client) == 0);
+    }
+    if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && client->pointer == NULL) {
+        client->pointer = wl_seat_get_pointer(seat);
+        assert(wl_pointer_add_listener(client->pointer, &pointer_listener, client) == 0);
+    }
+    client->capabilities_received = true;
+}
+
+static void seat_name(void *data, struct wl_seat *seat, const char *name) {
+    struct test_client *client = data;
+    (void)seat;
+    assert(strcmp(name, "seat0") == 0);
+    client->seat_name_received = true;
+}
+
+static const struct wl_seat_listener seat_listener = {
+    .capabilities = seat_capabilities,
+    .name = seat_name
+};
+
+static void shm_format(void *data, struct wl_shm *shm, uint32_t format) {
+    struct test_client *client = data;
+    (void)shm;
+    if (format == WL_SHM_FORMAT_ARGB8888) {
+        client->argb_received = true;
+    }
+}
+
+static const struct wl_shm_listener shm_listener = { .format = shm_format };
+
+static void xdg_ping(void *data, struct xdg_wm_base *wm_base, uint32_t serial) {
+    (void)data;
+    xdg_wm_base_pong(wm_base, serial);
+}
+
+static const struct xdg_wm_base_listener wm_listener = { .ping = xdg_ping };
+
+static void offer_mime(void *data, struct wl_data_offer *offer, const char *mime) {
+    (void)data; (void)offer;
+    assert(strcmp(mime, "text/plain;charset=utf-8") == 0);
+}
+static void offer_source_actions(void *data, struct wl_data_offer *offer, uint32_t actions) {
+    (void)data; (void)offer; (void)actions;
+}
+static void offer_action(void *data, struct wl_data_offer *offer, uint32_t action) {
+    (void)data; (void)offer; (void)action;
+}
+static const struct wl_data_offer_listener offer_listener = {
+    .offer = offer_mime, .source_actions = offer_source_actions, .action = offer_action
+};
+static void data_offer(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
+    struct test_client *client = data;
+    (void)device;
+    assert(client->offer_count < 32);
+    client->offers[client->offer_count++] = offer;
+    assert(wl_data_offer_add_listener(offer, &offer_listener, client) == 0);
+}
+static void data_enter(void *data, struct wl_data_device *device, uint32_t serial,
+        struct wl_surface *surface, wl_fixed_t position_x, wl_fixed_t position_y, struct wl_data_offer *offer) {
+    (void)data; (void)device; (void)serial; (void)surface; (void)position_x; (void)position_y; (void)offer;
+}
+static void data_leave(void *data, struct wl_data_device *device) { (void)data; (void)device; }
+static void data_motion(void *data, struct wl_data_device *device, uint32_t time, wl_fixed_t position_x, wl_fixed_t position_y) {
+    (void)data; (void)device; (void)time; (void)position_x; (void)position_y;
+}
+static void data_drop(void *data, struct wl_data_device *device) { (void)data; (void)device; }
+static void data_selection(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
+    struct test_client *client = data;
+    (void)device;
+    client->selection = offer;
+    client->selection_received = true;
+}
+static const struct wl_data_device_listener data_listener = {
+    .data_offer = data_offer, .enter = data_enter, .leave = data_leave,
+    .motion = data_motion, .drop = data_drop, .selection = data_selection
+};
+static void source_target(void *data, struct wl_data_source *source, const char *mime) {
+    (void)data; (void)source; (void)mime;
+}
+static void source_send(void *data, struct wl_data_source *source, const char *mime, int32_t descriptor) {
+    (void)data; (void)source;
+    assert(strcmp(mime, "text/plain;charset=utf-8") == 0);
+    const char payload[] = "hikaru clipboard regression";
+    assert(write(descriptor, payload, sizeof(payload)) == sizeof(payload));
+    close(descriptor);
+}
+static void source_cancel(void *data, struct wl_data_source *source) {
+    bool *cancelled = data;
+    (void)source;
+    *cancelled = true;
+}
+static const struct wl_data_source_listener source_listener = {
+    .target = source_target, .send = source_send, .cancelled = source_cancel
+};
+
+static void registry_global(void *data, struct wl_registry *registry,
+        uint32_t name, const char *interface, uint32_t version) {
+    struct test_client *client = data;
+    if (strcmp(interface, "wl_compositor") == 0) {
+        assert(version >= 4);
+        client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, "wl_subcompositor") == 0) {
+        client->subcompositor = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
+    } else if (strcmp(interface, "wl_shm") == 0) {
+        client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+        assert(wl_shm_add_listener(client->shm, &shm_listener, client) == 0);
+    } else if (strcmp(interface, "wl_seat") == 0) {
+        assert(version >= 5);
+        client->seat = wl_registry_bind(registry, name, &wl_seat_interface, 5);
+        assert(wl_seat_add_listener(client->seat, &seat_listener, client) == 0);
+    } else if (strcmp(interface, "wl_output") == 0) {
+        assert(version >= 4 && client->output_count < 8);
+        struct test_output *record = &client->outputs[client->output_count++];
+        record->output = wl_registry_bind(registry, name, &wl_output_interface, 4);
+        assert(wl_output_add_listener(record->output, &output_listener, record) == 0);
+    } else if (strcmp(interface, "xdg_wm_base") == 0) {
+        assert(version >= 3);
+        client->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+        assert(xdg_wm_base_add_listener(client->wm_base, &wm_listener, client) == 0);
+    } else if (strcmp(interface, "wl_data_device_manager") == 0) {
+        assert(version >= 3);
+        client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+    }
+}
+
+static void registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener registry_listener = {
+    .global = registry_global,
+    .global_remove = registry_remove
+};
+
+static pid_t start_runtime(const char *executable, const char *directory,
+    const char *backend, const char *renderer, int output_count, int *readiness_fd) {
+    int ready_pipe[2];
+    assert(pipe(ready_pipe) == 0);
+    const pid_t parent = getpid();
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+        if (getppid() != parent) {
+            _exit(127);
+        }
+        close(ready_pipe[0]);
+        assert(dup2(ready_pipe[1], STDOUT_FILENO) >= 0);
+        close(ready_pipe[1]);
+        assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
+        assert(setenv("WLR_BACKENDS", backend, 1) == 0);
+        assert(setenv("WLR_RENDERER", renderer, 1) == 0);
+        char count[16];
+        assert(snprintf(count, sizeof(count), "%d", output_count) > 0);
+        assert(setenv("WLR_HEADLESS_OUTPUTS", count, 1) == 0);
+        assert(unsetenv("WAYLAND_SOCKET") == 0);
+        execl(executable, executable, (char *)NULL);
+        _exit(127);
+    }
+    close(ready_pipe[1]);
+    *readiness_fd = ready_pipe[0];
+    return child;
+}
+
+static void expect_exit(pid_t child, int expected_status) {
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == expected_status);
+}
+
+static void exercise_surfaces(struct wl_display *display, struct test_client *client,
+        const char *directory) {
+    char filename[256];
+    assert(snprintf(filename, sizeof(filename), "%s/buffer-XXXXXX", directory) > 0);
+    int buffer_fd = mkstemp(filename);
+    assert(buffer_fd >= 0);
+    assert(unlink(filename) == 0);
+    const size_t buffer_size = 64 * 64 * 4;
+    assert(ftruncate(buffer_fd, (off_t)buffer_size) == 0);
+    void *pixels = mmap(NULL, buffer_size, PROT_READ | PROT_WRITE, MAP_SHARED, buffer_fd, 0);
+    assert(pixels != MAP_FAILED);
+    memset(pixels, 0xff, buffer_size);
+    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, buffer_fd, (int)buffer_size);
+    assert(pool != NULL);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 64 * 4,
+        WL_SHM_FORMAT_ARGB8888);
+    assert(buffer != NULL);
+    wl_shm_pool_destroy(pool);
+    close(buffer_fd);
+    for (int iteration = 0; iteration < 100; ++iteration) {
+        struct wl_surface *parent = wl_compositor_create_surface(client->compositor);
+        struct wl_surface *child = wl_compositor_create_surface(client->compositor);
+        assert(parent != NULL && child != NULL);
+        struct wl_subsurface *subsurface = wl_subcompositor_get_subsurface(
+            client->subcompositor, child, parent);
+        assert(subsurface != NULL);
+        wl_subsurface_set_position(subsurface, 4, 8);
+        wl_surface_attach(child, buffer, 0, 0);
+        wl_surface_damage_buffer(child, 0, 0, 64, 64);
+        wl_surface_commit(child);
+        wl_surface_commit(parent);
+        assert(wl_display_roundtrip(display) >= 0);
+        wl_subsurface_destroy(subsurface);
+        wl_surface_destroy(child);
+        wl_surface_destroy(parent);
+        assert(wl_display_roundtrip(display) >= 0);
+    }
+    wl_buffer_destroy(buffer);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(munmap(pixels, buffer_size) == 0);
+}
+
+struct test_window {
+    struct wl_surface *surface;
+    struct xdg_surface *xdg;
+    struct xdg_toplevel *toplevel;
+    struct xdg_popup *popup;
+    unsigned configures;
+    bool frame_done;
+    bool popup_configured;
+};
+
+static void window_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+    struct test_window *window = data;
+    xdg_surface_ack_configure(xdg, serial);
+    window->configures += 1;
+}
+
+static const struct xdg_surface_listener window_listener = { .configure = window_configure };
+
+static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
+        int32_t width, int32_t height, struct wl_array *states) {
+    (void)data;
+    (void)toplevel;
+    (void)states;
+    assert(width >= 0 && height >= 0);
+}
+
+static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
+    (void)data;
+    (void)toplevel;
+}
+
+static const struct xdg_toplevel_listener toplevel_listener = {
+    .configure = toplevel_configure, .close = toplevel_close
+};
+
+static void popup_configure(void *data, struct xdg_popup *popup,
+        int32_t position_x, int32_t position_y, int32_t width, int32_t height) {
+    struct test_window *window = data;
+    (void)popup;
+    (void)position_x;
+    (void)position_y;
+    assert(width == 32 && height == 32);
+    window->popup_configured = true;
+}
+
+static void popup_done(void *data, struct xdg_popup *popup) {
+    (void)data;
+    (void)popup;
+}
+
+static void popup_repositioned(void *data, struct xdg_popup *popup, uint32_t token) {
+    (void)data;
+    (void)popup;
+    assert(token == 42);
+}
+
+static const struct xdg_popup_listener popup_listener = {
+    .configure = popup_configure, .popup_done = popup_done, .repositioned = popup_repositioned
+};
+
+static void frame_done(void *data, struct wl_callback *callback, uint32_t time) {
+    struct test_window *window = data;
+    (void)time;
+    window->frame_done = true;
+    wl_callback_destroy(callback);
+}
+
+static const struct wl_callback_listener frame_listener = { .done = frame_done };
+
+static void create_window(struct wl_display *display, struct test_client *client,
+        struct test_window *window, struct test_window *parent, bool popup) {
+    *window = (struct test_window){0};
+    window->surface = wl_compositor_create_surface(client->compositor);
+    window->xdg = xdg_wm_base_get_xdg_surface(client->wm_base, window->surface);
+    assert(xdg_surface_add_listener(window->xdg, &window_listener, window) == 0);
+    if (popup) {
+        struct xdg_positioner *positioner = xdg_wm_base_create_positioner(client->wm_base);
+        xdg_positioner_set_size(positioner, 32, 32);
+        xdg_positioner_set_anchor_rect(positioner, 0, 0, 16, 16);
+        xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
+        xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+        xdg_positioner_set_constraint_adjustment(positioner,
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
+        window->popup = xdg_surface_get_popup(window->xdg, parent->xdg, positioner);
+        assert(xdg_popup_add_listener(window->popup, &popup_listener, window) == 0);
+        xdg_positioner_destroy(positioner);
+    } else {
+        window->toplevel = xdg_surface_get_toplevel(window->xdg);
+        assert(xdg_toplevel_add_listener(window->toplevel, &toplevel_listener, window) == 0);
+        if (parent != NULL) {
+            xdg_toplevel_set_parent(window->toplevel, parent->toplevel);
+        }
+        xdg_toplevel_set_title(window->toplevel, "Hikaru lifecycle test");
+    }
+    wl_surface_commit(window->surface);
+    while (window->configures == 0) {
+        assert(wl_display_dispatch(display) >= 0);
+    }
+    if (popup) {
+        assert(window->popup_configured);
+    }
+}
+
+static void map_window(struct wl_display *display, struct test_window *window,
+        struct wl_buffer *buffer, bool visible) {
+    window->frame_done = false;
+    if (visible) {
+        struct wl_callback *callback = wl_surface_frame(window->surface);
+        assert(wl_callback_add_listener(callback, &frame_listener, window) == 0);
+    }
+    wl_surface_attach(window->surface, buffer, 0, 0);
+    wl_surface_damage_buffer(window->surface, 0, 0, 64, 64);
+    wl_surface_commit(window->surface);
+    assert(wl_display_roundtrip(display) >= 0);
+    while (visible && !window->frame_done) {
+        assert(wl_display_dispatch(display) >= 0);
+    }
+}
+
+static void destroy_window(struct test_window *window, bool leave_server_resources) {
+    if (leave_server_resources) {
+        if (window->toplevel != NULL) wl_proxy_destroy((struct wl_proxy *)window->toplevel);
+        if (window->popup != NULL) wl_proxy_destroy((struct wl_proxy *)window->popup);
+        wl_proxy_destroy((struct wl_proxy *)window->xdg);
+        wl_proxy_destroy((struct wl_proxy *)window->surface);
+    } else {
+        if (window->toplevel != NULL) xdg_toplevel_destroy(window->toplevel);
+        if (window->popup != NULL) xdg_popup_destroy(window->popup);
+        xdg_surface_destroy(window->xdg);
+        wl_surface_destroy(window->surface);
+    }
+}
+
+static void exercise_xdg(struct wl_display *display, struct test_client *client,
+        const char *directory, bool visible) {
+    char filename[256];
+    assert(snprintf(filename, sizeof(filename), "%s/xdg-buffer-XXXXXX", directory) > 0);
+    int buffer_fd = mkstemp(filename);
+    assert(buffer_fd >= 0 && unlink(filename) == 0);
+    const int buffer_size = 64 * 64 * 4;
+    assert(ftruncate(buffer_fd, buffer_size) == 0);
+    void *pixels = mmap(NULL, (size_t)buffer_size, PROT_READ | PROT_WRITE, MAP_SHARED, buffer_fd, 0);
+    assert(pixels != MAP_FAILED);
+    memset(pixels, 0xff, (size_t)buffer_size);
+    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, buffer_fd, buffer_size);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 64 * 4, WL_SHM_FORMAT_ARGB8888);
+    struct wl_buffer *popup_buffer = wl_shm_pool_create_buffer(pool, 0, 32, 32, 64 * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(buffer_fd);
+    struct test_window parent, dialog, popup, nested;
+    create_window(display, client, &parent, NULL, false);
+    map_window(display, &parent, buffer, visible);
+    create_window(display, client, &dialog, &parent, false);
+    map_window(display, &dialog, buffer, visible);
+    const unsigned previous_configures = dialog.configures;
+    xdg_toplevel_set_fullscreen(dialog.toplevel, NULL);
+    assert(wl_display_roundtrip(display) >= 0);
+    while (dialog.configures == previous_configures) assert(wl_display_dispatch(display) >= 0);
+    xdg_toplevel_unset_fullscreen(dialog.toplevel);
+    xdg_toplevel_set_maximized(dialog.toplevel);
+    assert(wl_display_roundtrip(display) >= 0);
+    create_window(display, client, &popup, &parent, true);
+    map_window(display, &popup, popup_buffer, visible);
+    create_window(display, client, &nested, &popup, true);
+    map_window(display, &nested, popup_buffer, visible);
+    destroy_window(&nested, false);
+    destroy_window(&popup, false);
+    wl_surface_attach(dialog.surface, NULL, 0, 0);
+    wl_surface_commit(dialog.surface);
+    assert(wl_display_roundtrip(display) >= 0);
+    const unsigned before_remap = dialog.configures;
+    wl_surface_commit(dialog.surface);
+    while (dialog.configures == before_remap) assert(wl_display_dispatch(display) >= 0);
+    map_window(display, &dialog, buffer, visible);
+    destroy_window(&dialog, false);
+    destroy_window(&parent, false);
+    assert(wl_display_roundtrip(display) >= 0);
+    for (int cycle = 0; cycle < 20; ++cycle) {
+        create_window(display, client, &parent, NULL, false);
+        map_window(display, &parent, buffer, visible);
+        destroy_window(&parent, false);
+        assert(wl_display_roundtrip(display) >= 0);
+    }
+    create_window(display, client, &parent, NULL, false);
+    map_window(display, &parent, buffer, visible);
+    destroy_window(&parent, true);
+    wl_buffer_destroy(popup_buffer);
+    wl_buffer_destroy(buffer);
+    assert(munmap(pixels, (size_t)buffer_size) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
+}
+
+static void test_shutdown(const char *executable, int stop_signal, bool live_client,
+    const char *renderer, int output_count) {
+    char directory[] = "/tmp/hikaru-runtime-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    int readiness_fd;
+    pid_t child = start_runtime(executable, directory, "headless", renderer, output_count, &readiness_fd);
+    FILE *readiness = fdopen(readiness_fd, "r");
+    assert(readiness != NULL);
+    char line[128];
+    assert(fgets(line, sizeof(line), readiness) != NULL);
+    assert(strncmp(line, "WAYLAND_DISPLAY=", 16) == 0);
+    line[strcspn(line, "\n")] = '\0';
+    fclose(readiness);
+    char socket_path[256];
+    assert(snprintf(socket_path, sizeof(socket_path), "%s/%s", directory, line + 16) > 0);
+    struct stat socket_stat;
+    assert(stat(socket_path, &socket_stat) == 0 && S_ISSOCK(socket_stat.st_mode));
+    assert(unsetenv("WAYLAND_SOCKET") == 0);
+    struct wl_display *display = wl_display_connect(socket_path);
+    assert(display != NULL);
+    struct wl_registry *registry = wl_display_get_registry(display);
+    struct test_client client = {0};
+    assert(wl_registry_add_listener(registry, &registry_listener, &client) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(client.compositor && client.subcompositor && client.shm && client.seat && client.wm_base);
+    assert(client.data_manager != NULL);
+    assert(client.seat_name_received && client.capabilities_received && client.argb_received);
+    assert(client.output_count == output_count);
+    for (int index = 0; index < client.output_count; ++index) {
+        const struct test_output *record = &client.outputs[index];
+        assert(record->geometry_received && record->mode_received && record->done_received);
+        assert(record->scale_received && record->name_received);
+    }
+    exercise_surfaces(display, &client, directory);
+    exercise_xdg(display, &client, directory, output_count > 0);
+    struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
+    assert(surface != NULL);
+    wl_surface_commit(surface);
+    assert(wl_display_roundtrip(display) >= 0);
+    if (live_client) {
+        assert(kill(child, stop_signal) == 0);
+        expect_exit(child, EXIT_SUCCESS);
+        assert(wl_display_roundtrip(display) < 0);
+    }
+    wl_proxy_destroy((struct wl_proxy *)surface);
+    wl_proxy_destroy((struct wl_proxy *)client.seat);
+    wl_proxy_destroy((struct wl_proxy *)client.shm);
+    wl_proxy_destroy((struct wl_proxy *)client.subcompositor);
+    wl_proxy_destroy((struct wl_proxy *)client.compositor);
+    wl_proxy_destroy((struct wl_proxy *)client.wm_base);
+    wl_proxy_destroy((struct wl_proxy *)client.data_manager);
+    for (int index = 0; index < client.output_count; ++index) {
+        wl_proxy_destroy((struct wl_proxy *)client.outputs[index].output);
+    }
+    wl_registry_destroy(registry);
+    wl_display_disconnect(display);
+    if (!live_client) {
+        assert(kill(child, stop_signal) == 0);
+        expect_exit(child, EXIT_SUCCESS);
+    }
+    assert(access(socket_path, F_OK) == -1);
+    assert(rmdir(directory) == 0);
+}
+
+static void test_failure(const char *executable, const char *backend,
+        const char *renderer, bool unsafe_directory) {
+    char directory[] = "/tmp/hikaru-failure-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    if (unsafe_directory) {
+        assert(chmod(directory, 0777) == 0);
+    }
+    int readiness_fd;
+    pid_t child = start_runtime(executable, directory, backend, renderer, 0, &readiness_fd);
+    char unexpected;
+    assert(read(readiness_fd, &unexpected, 1) == 0);
+    close(readiness_fd);
+    expect_exit(child, EXIT_FAILURE);
+    assert(rmdir(directory) == 0);
+}
+
+static struct test_input_reply input_request(int descriptor, struct test_input_request request) {
+    assert(send(descriptor, &request, sizeof(request), MSG_NOSIGNAL) == sizeof(request));
+    struct test_input_reply reply;
+    assert(recv(descriptor, &reply, sizeof(reply), 0) == sizeof(reply));
+    return reply;
+}
+
+static void send_key(int descriptor, int device, uint32_t keycode, bool pressed) {
+    input_request(descriptor, (struct test_input_request){ .command = TEST_INPUT_KEY,
+        .device = device, .code = keycode, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED });
+}
+
+static struct wl_display *connect_input_client(const char *socket, struct test_client *client,
+        struct wl_registry **registry) {
+    *client = (struct test_client){ .input_mode = true };
+    struct wl_display *display = wl_display_connect(socket);
+    assert(display != NULL);
+    *registry = wl_display_get_registry(display);
+    assert(wl_registry_add_listener(*registry, &registry_listener, client) == 0);
+    assert(wl_display_roundtrip(display) >= 0 && wl_display_roundtrip(display) >= 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(client->keymap != NULL && client->repeat_received && client->pointer != NULL);
+    client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
+    assert(wl_data_device_add_listener(client->data_device, &data_listener, client) == 0);
+    return display;
+}
+
+static struct wl_buffer *input_buffer(struct test_client *client) {
+    char filename[] = "/tmp/hikaru-input-buffer-XXXXXX";
+    const int descriptor = mkstemp(filename);
+    assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, 64 * 64 * 4) == 0);
+    void *pixels = mmap(NULL, 64 * 64 * 4, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
+    assert(pixels != MAP_FAILED);
+    memset(pixels, 0xff, 64 * 64 * 4);
+    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, descriptor, 64 * 64 * 4);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 64 * 4, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(descriptor);
+    assert(munmap(pixels, 64 * 64 * 4) == 0);
+    return buffer;
+}
+
+static void disconnect_input_client(struct wl_display *display, struct wl_registry *registry,
+        struct test_client *client, struct test_window *window, struct wl_buffer *buffer) {
+    destroy_window(window, true);
+    wl_proxy_destroy((struct wl_proxy *)buffer);
+    for (int index = 0; index < client->offer_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->offers[index]);
+    wl_proxy_destroy((struct wl_proxy *)client->data_device);
+    wl_proxy_destroy((struct wl_proxy *)client->data_manager);
+    wl_proxy_destroy((struct wl_proxy *)client->keyboard);
+    wl_proxy_destroy((struct wl_proxy *)client->pointer);
+    wl_proxy_destroy((struct wl_proxy *)client->seat);
+    wl_proxy_destroy((struct wl_proxy *)client->shm);
+    wl_proxy_destroy((struct wl_proxy *)client->subcompositor);
+    wl_proxy_destroy((struct wl_proxy *)client->compositor);
+    wl_proxy_destroy((struct wl_proxy *)client->wm_base);
+    for (int index = 0; index < client->output_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->outputs[index].output);
+    wl_registry_destroy(registry);
+    wl_display_disconnect(display);
+    xkb_state_unref(client->xkb_state);
+    xkb_keymap_unref(client->keymap);
+}
+
+static int test_input_client(const char *socket, int control) {
+    struct test_client first, second;
+    struct wl_registry *first_registry, *second_registry;
+    struct wl_display *first_display = connect_input_client(socket, &first, &first_registry);
+    struct wl_buffer *first_buffer = input_buffer(&first);
+    struct test_window first_window, second_window;
+    create_window(first_display, &first, &first_window, NULL, false);
+    map_window(first_display, &first_window, first_buffer, true);
+    struct test_input_reply reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    const int first_view = reply.focus_view_id;
+    assert(reply.keyboards == 2 && reply.pointers == 1 && reply.views == 1);
+    assert(first.keyboard_surface == first_window.surface);
+    send_key(control, 0, KEY_A, true);
+    send_key(control, 1, KEY_A, true);
+    send_key(control, 0, KEY_A, false);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.presses[KEY_A] == 1 && first.releases[KEY_A] == 0);
+    send_key(control, 1, KEY_A, false);
+    send_key(control, 0, KEY_LEFTSHIFT, true);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(xkb_state_key_get_one_sym(first.xkb_state, KEY_A + 8) == XKB_KEY_A);
+    send_key(control, 0, KEY_LEFTSHIFT, false);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.releases[KEY_A] == 1);
+    const uint32_t first_serial = first.last_serial;
+    bool first_cancelled = false;
+    struct wl_data_source *first_source = wl_data_device_manager_create_data_source(first.data_manager);
+    assert(wl_data_source_add_listener(first_source, &source_listener, &first_cancelled) == 0);
+    wl_data_source_offer(first_source, "text/plain;charset=utf-8");
+    wl_data_device_set_selection(first.data_device, first_source, first_serial);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    const int selection_owner = reply.selection_client_id;
+    assert(selection_owner >= 0 && first.selection_received && first.selection != NULL);
+
+    struct wl_display *second_display = connect_input_client(socket, &second, &second_registry);
+    struct wl_buffer *second_buffer = input_buffer(&second);
+    create_window(second_display, &second, &second_window, NULL, false);
+    map_window(second_display, &second_window, second_buffer, true);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    const int second_view = reply.focus_view_id;
+    assert(second_view != first_view && second.selection != NULL && first.keyboard_surface == NULL);
+    wl_data_device_set_selection(first.data_device, NULL, first_serial);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.selection_client_id == selection_owner && !first_cancelled);
+    int transfer[2];
+    assert(pipe(transfer) == 0);
+    wl_data_offer_receive(second.selection, "text/plain;charset=utf-8", transfer[1]);
+    close(transfer[1]);
+    assert(wl_display_roundtrip(second_display) >= 0 && wl_display_roundtrip(first_display) >= 0);
+    char payload[64];
+    const ssize_t size = read(transfer[0], payload, sizeof(payload));
+    close(transfer[0]);
+    assert(size == sizeof("hikaru clipboard regression") && strcmp(payload, "hikaru clipboard regression") == 0);
+
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
+    assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
+    assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 100, .y = 100 });
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.pointer_surface == second_window.surface);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 500, .y = 400 });
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.pointer_surface == second_window.surface);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -500, .y = -400 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_AXIS });
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
+
+    send_key(control, 0, KEY_B, true);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
+    assert(reply.keyboards == 1 && reply.pressed_keys == 0);
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.presses[KEY_B] == 1 && second.releases[KEY_B] == 1);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_ADD_HELD_KEYBOARD,
+        .device = 0, .code = KEY_D });
+    send_key(control, 0, KEY_D, false);
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.presses[KEY_D] == 0 && second.releases[KEY_D] == 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_ADD_HELD_KEYBOARD,
+        .device = 0, .code = KEY_E });
+    send_key(control, 1, KEY_LEFTMETA, true);
+    send_key(control, 1, KEY_TAB, true);
+    send_key(control, 1, KEY_TAB, false);
+    send_key(control, 1, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(first.keyboard_surface == first_window.surface && first.keys_down[KEY_E]);
+    send_key(control, 0, KEY_E, false);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(!first.keys_down[KEY_E] && first.releases[KEY_E] == 1 && first.presses[KEY_E] == 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
+    send_key(control, 1, KEY_LEFTMETA, true);
+    send_key(control, 1, KEY_TAB, true);
+    send_key(control, 1, KEY_TAB, false);
+    send_key(control, 1, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(second.keyboard_surface == second_window.surface);
+    send_key(control, 1, KEY_C, true);
+    send_key(control, 1, KEY_C, false);
+    assert(wl_display_roundtrip(second_display) >= 0);
+    bool second_cancelled = false;
+    struct wl_data_source *second_source = wl_data_device_manager_create_data_source(second.data_manager);
+    assert(wl_data_source_add_listener(second_source, &source_listener, &second_cancelled) == 0);
+    wl_data_source_offer(second_source, "text/plain;charset=utf-8");
+    wl_data_device_set_selection(second.data_device, second_source, second.last_serial);
+    assert(wl_display_roundtrip(second_display) >= 0 && wl_display_roundtrip(first_display) >= 0);
+    assert(first_cancelled);
+    wl_proxy_destroy((struct wl_proxy *)second_source);
+    disconnect_input_client(second_display, second_registry, &second, &second_window, second_buffer);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.clients == 1 && reply.views == 1 && reply.focus_view_id == first_view && reply.selection_client_id == -1);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 1 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -50, .y = -50 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pointer_buttons == 1 && first.pointer_releases == 1);
+    assert(first.capabilities == 0);
+    wl_data_source_destroy(first_source);
+    disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);
+    close(control);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 4 && strcmp(argv[1], "--input-client") == 0) {
+        alarm(15);
+        char *end;
+        const long descriptor = strtol(argv[3], &end, 10);
+        assert(end != argv[3] && *end == '\0' && descriptor >= 0 && descriptor <= 1024);
+        return test_input_client(argv[2], (int)descriptor);
+    }
+    assert(argc == 2);
+    alarm(20);
+    test_shutdown(argv[1], SIGTERM, false, "pixman", 0);
+    test_shutdown(argv[1], SIGINT, true, "pixman", 2);
+    test_shutdown(argv[1], SIGTERM, false, "invalid-renderer", 1);
+    test_failure(argv[1], "invalid-backend", "pixman", false);
+    test_failure(argv[1], "headless", "pixman", true);
+    alarm(0);
+    return EXIT_SUCCESS;
+}

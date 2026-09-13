@@ -1,0 +1,315 @@
+#include <assert.h>
+#include <limits.h>
+#include <math.h>
+#include <string.h>
+
+#include "hikaru_core.h"
+
+static void test_output_identity(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "external"));
+    assert(hikaru_state_add_sheet(&state, 1, "external"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1440));
+    const int surviving_id = state.outputs[1].id;
+    assert(hikaru_state_reassign_output_workspace(&state, 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, -1));
+    assert(hikaru_state_destroy_output(&state, 0));
+    assert(state.outputs[0].id == surviving_id);
+    assert(state.outputs[0].workspace_index == 1);
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(state.outputs[1].id > surviving_id);
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_output_index_from_id(&state, surviving_id) == 0);
+    assert(hikaru_state_output_index_from_id(&state, 0) == -1);
+    state.next_output_id = INT_MAX;
+    hikaru_state snapshot = state;
+    assert(!hikaru_state_add_output(&state, "exhausted", 800, 600));
+    assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
+}
+
+static void test_output_transactions(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_view(&state, "Terminal", 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, 0));
+    assert(hikaru_state_detect_output(&state, "eDP-1"));
+    const int output_id = state.outputs[0].id;
+    assert(state.outputs[0].state == HIKARU_OUTPUT_DETECTED);
+    assert(hikaru_state_is_valid(&state));
+    struct hikaru_change_set changes;
+    struct hikaru_output_config config = {
+        .width = 1920, .height = 1080, .refresh_mhz = 60000, .scale = 1.0f, .enabled = true
+    };
+    assert(!hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(hikaru_state_create_output(&state, output_id));
+    assert(!hikaru_state_create_output(&state, output_id));
+    assert(hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(state.outputs[0].state == HIKARU_OUTPUT_CONFIGURED);
+    assert(state.outputs[0].width == 0);
+    assert(hikaru_state_is_valid(&state));
+    const struct hikaru_change_set stale = changes;
+    assert(hikaru_state_finish_output(&state, &changes, false));
+    assert(state.outputs[0].state == HIKARU_OUTPUT_CREATED);
+    assert(hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(!hikaru_state_finish_output(&state, &stale, true));
+    assert(hikaru_state_finish_output(&state, &changes, true));
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    assert(!hikaru_state_finish_output(&state, &changes, true));
+    struct hikaru_box geometry;
+    assert(hikaru_state_output_geometry(&state, output_id, &geometry));
+    assert(geometry.x == 0 && geometry.width == 1920 && geometry.height == 1080);
+    assert(hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(changes.flags == 0);
+    config.scale = 1.5f;
+    config.transform = HIKARU_TRANSFORM_90;
+    assert(hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(state.outputs[0].state == HIKARU_OUTPUT_RECONFIGURING);
+    assert(hikaru_state_output_geometry(&state, output_id, &geometry));
+    assert(geometry.width == 1920);
+    assert(hikaru_state_finish_output(&state, &changes, true));
+    assert(hikaru_state_output_geometry(&state, output_id, &geometry));
+    assert(geometry.width == 720 && geometry.height == 1280);
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1440));
+    const int external_id = state.outputs[1].id;
+    assert(hikaru_state_output_geometry(&state, external_id, &geometry));
+    assert(geometry.x == 720 && geometry.width == 2560);
+    config.width = 3840;
+    assert(hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(hikaru_state_finish_output(&state, &changes, false));
+    assert(state.outputs[0].width == 1920 && state.outputs[0].scale == 1.5f);
+    config.scale = NAN;
+    const hikaru_state snapshot = state;
+    assert(!hikaru_state_prepare_output(&state, output_id, &config, &changes));
+    assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    assert(hikaru_state_disable_output(&state, 0));
+    assert(!hikaru_state_output_geometry(&state, output_id, &geometry));
+    assert(hikaru_state_output_geometry(&state, external_id, &geometry));
+    assert(geometry.x == 0);
+    assert(hikaru_state_set_focus(&state, 1, 1, 0));
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(state.focus.workspace_index == 1 && state.focus.sheet_index == 1);
+    assert(state.focus.view_index == -1 && !state.views[0].focused);
+    assert(hikaru_state_destroy_output(&state, 0));
+    assert(!hikaru_state_finish_output(&state, &changes, true));
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_output_focus_repair(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_view(&state, "Terminal", 0, 0));
+    assert(hikaru_state_add_view(&state, "Browser", 1, 1));
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1440));
+    assert(hikaru_state_reassign_output_workspace(&state, 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, 1));
+    assert(hikaru_state_set_mark(&state, "browser", state.views[1].id));
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(state.outputs[0].workspace_index == 1);
+    assert(state.focus.workspace_index == 1 && state.focus.sheet_index == 1);
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.focus.view_index == 1 && state.views[1].focused && !state.views[0].focused);
+    assert(state.workspace_count == 2 && state.view_count == 2 && state.mark_count == 1);
+    hikaru_state snapshot = state;
+    assert(!hikaru_state_set_focus(&state, 0, 1, 0));
+    assert(!hikaru_state_add_view(&state, "Invalid ownership", 0, 1));
+    assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
+    assert(hikaru_state_disable_output(&state, 0));
+    assert(state.focus.output_id == -1);
+    assert(state.focus.view_index == -1 && !state.views[1].focused);
+    assert(state.focus.workspace_index == 1 && state.focus.sheet_index == 1);
+    assert(hikaru_state_configure_output(&state, 0, 1920, 1080));
+    assert(state.focus.view_index == 1);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_client_ownership(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "headless", 800, 600));
+    const int first_client = hikaru_state_connect_client(&state);
+    const int second_client = hikaru_state_connect_client(&state);
+    const int root = hikaru_state_create_surface(&state, first_client);
+    const int dialog = hikaru_state_create_surface(&state, first_client);
+    const int popup = hikaru_state_create_surface(&state, first_client);
+    const int subsurface = hikaru_state_create_surface(&state, first_client);
+    const int foreign = hikaru_state_create_surface(&state, second_client);
+    assert(first_client >= 0 && second_client > first_client && root >= 0 && foreign > root);
+    assert(hikaru_state_surface_role(&state, root, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_surface_role(&state, dialog, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_surface_role(&state, foreign, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_surface_role(&state, popup, HIKARU_SURFACE_POPUP, root));
+    assert(hikaru_state_surface_role(&state, subsurface, HIKARU_SURFACE_SUBSURFACE, popup));
+    assert(!hikaru_state_surface_role(&state, root, HIKARU_SURFACE_TOPLEVEL, foreign));
+    assert(!hikaru_state_surface_role(&state, popup, HIKARU_SURFACE_POPUP, foreign));
+    assert(!hikaru_state_surface_role(&state, popup, HIKARU_SURFACE_POPUP, subsurface));
+    struct hikaru_change_set changes;
+    const int root_view = hikaru_state_manage_view(&state, root, &changes);
+    const int dialog_view = hikaru_state_manage_view(&state, dialog, &changes);
+    const int foreign_view = hikaru_state_manage_view(&state, foreign, &changes);
+    assert(root_view >= 0 && dialog_view > root_view && foreign_view > dialog_view);
+    assert(!state.views[0].mapped);
+    assert(hikaru_state_manage_view(&state, root, &changes) == -1);
+    assert(hikaru_state_parent_view(&state, dialog_view, root_view));
+    assert(!hikaru_state_parent_view(&state, root_view, dialog_view));
+    assert(!hikaru_state_parent_view(&state, dialog_view, foreign_view));
+    struct hikaru_surface_tree tree;
+    assert(hikaru_state_surface_tree(&state, subsurface, &tree));
+    assert(tree.root_id == root && tree.view_id == root_view && tree.client_id == first_client);
+    assert(hikaru_state_surface_map(&state, root, true, &changes));
+    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
+    assert(state.selection_client_id == first_client);
+    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(hikaru_state_surface_map(&state, dialog, true, &changes));
+    assert(state.focus.view_index == 1);
+    assert(hikaru_state_set_mark(&state, "dialog", dialog_view));
+    assert(hikaru_state_surface_map(&state, dialog, false, &changes));
+    assert(state.focus.view_index == 0 && state.mark_count == 1);
+    struct hikaru_view_presentation presentation;
+    assert(hikaru_state_view_presentation(&state, dialog_view, &presentation));
+    assert(!presentation.visible && !presentation.activated);
+    assert(hikaru_state_view_size(&state, root_view, 500, 400, &changes));
+    assert(hikaru_state_view_presentation(&state, root_view, &presentation));
+    assert(presentation.visible && presentation.activated && presentation.geometry.width == 500);
+    assert(presentation.geometry.x >= 0 && presentation.geometry.x + 500 <= 800);
+    assert(!hikaru_state_view_size(&state, root_view, INT_MAX, 400, &changes));
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_surface_map(&state, dialog, true, &changes));
+    assert(state.views[1].id == dialog_view && state.focus.view_index == 1);
+    assert(hikaru_state_surface_map(&state, foreign, true, &changes));
+    assert(!hikaru_state_request_selection(&state, first_client, false, &changes));
+    assert(hikaru_state_disconnect_client(&state, first_client, &changes));
+    assert(state.selection_client_id == -1);
+    assert(state.client_count == 1 && state.surface_count == 1 && state.view_count == 1);
+    assert(state.views[0].id == foreign_view && state.focus.view_index == 0 && state.mark_count == 0);
+    assert(hikaru_state_is_valid(&state));
+    assert(!hikaru_state_surface_map(&state, root, true, &changes));
+    assert(hikaru_state_create_surface(&state, first_client) == -1);
+    assert(hikaru_state_disconnect_client(&state, second_client, &changes));
+    assert(state.surface_count == 0 && state.view_count == 0 && state.focus.view_index == -1);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_input_actions(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    struct hikaru_change_set changes;
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_NEXT };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_add_output(&state, "headless", 800, 600));
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_add_view(&state, "first", 0, 0));
+    assert(hikaru_state_add_view(&state, "second", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.view_index == 1);
+    action.type = HIKARU_ACTION_FOCUS_PREVIOUS;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.view_index == 0);
+    action.type = HIKARU_ACTION_CLOSE;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].close_requested && changes.view_id == state.views[0].id);
+    assert(hikaru_state_apply_action(&state, &action, &changes) && changes.flags == 0);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 1000, .y = -50 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.input.pointer_x == 799 && state.input.pointer_y == 0);
+    action.x = NAN;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_input_devices(&state, 2, 1));
+    assert(!hikaru_state_input_devices(&state, -1, 1));
+    assert(hikaru_state_is_valid(&state));
+}
+
+int main(void) {
+    test_input_actions();
+    test_client_ownership();
+    test_output_identity();
+    test_output_transactions();
+    test_output_focus_repair();
+    hikaru_state state;
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_is_valid(&state));
+    assert(state.workspace_count == 1);
+    assert(state.sheet_count == 1);
+
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_view(&state, "Firefox", 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, 0));
+    assert(state.focus.workspace_index == 1);
+    assert(state.focus.sheet_index == 1);
+    assert(state.focus.view_index == 0);
+
+    assert(hikaru_state_set_mark(&state, "a", state.views[0].id));
+    assert(hikaru_state_clear_mark(&state, "a"));
+    assert(hikaru_state_set_mark(&state, "b", state.views[0].id));
+    assert(state.mark_count == 1);
+
+    assert(hikaru_state_add_view(&state, "Terminal", 1, 1));
+    const int removed_id = state.views[0].id;
+    const int surviving_id = state.views[1].id;
+    assert(hikaru_state_set_mark(&state, "c", state.views[1].id));
+    assert(hikaru_state_set_focus(&state, 1, 1, 1));
+    assert(hikaru_state_destroy_view(&state, 0));
+    assert(state.view_count == 1);
+    assert(state.views[0].id == surviving_id);
+    assert(state.focus.view_index == 0);
+    assert(state.mark_count == 1);
+    assert(state.marks[0].view_id == surviving_id);
+    assert(strcmp(state.marks[0].name, "c") == 0);
+    assert(!hikaru_state_set_mark(&state, "stale", removed_id));
+    assert(hikaru_state_set_mark(&state, "c", surviving_id));
+    assert(hikaru_state_add_view(&state, "New terminal", 1, 1));
+    assert(state.views[1].id > surviving_id);
+    assert(hikaru_state_destroy_view(&state, 1));
+    assert(hikaru_state_is_valid(&state));
+
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(state.output_count == 1);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    assert(hikaru_state_configure_output(&state, 0, 2560, 1440));
+    assert(state.outputs[0].width == 2560);
+    assert(state.outputs[0].height == 1440);
+
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1440));
+    assert(state.output_count == 2);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE);
+
+    assert(hikaru_state_disable_output(&state, 1));
+    assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);
+
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(state.output_count == 1);
+    assert(state.outputs[0].workspace_index == 1);
+
+    assert(hikaru_state_reassign_output_workspace(&state, 0, 0));
+    assert(hikaru_state_is_valid(&state));
+
+    assert(hikaru_state_destroy_view(&state, 0));
+    assert(state.focus.view_index == -1);
+    assert(state.mark_count == 0);
+    assert(!hikaru_state_set_mark(&state, "stale", surviving_id));
+    assert(hikaru_state_is_valid(&state));
+    state.next_view_id = INT_MAX - 1;
+    assert(hikaru_state_add_view(&state, "Last identity", 1, 1));
+    assert(state.views[0].id == INT_MAX - 1);
+    hikaru_state snapshot = state;
+    assert(!hikaru_state_add_view(&state, "Exhausted", 1, 1));
+    assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    assert(hikaru_state_set_mark(&state, "last", state.views[0].id));
+    assert(hikaru_state_is_valid(&state));
+    state.marks[0].view_id = removed_id;
+    assert(!hikaru_state_is_valid(&state));
+    state.marks[0].view_id = state.views[0].id;
+    state.views[0].id = state.next_view_id;
+    assert(!hikaru_state_is_valid(&state));
+
+    return 0;
+}
