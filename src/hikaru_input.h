@@ -1,19 +1,26 @@
 #ifndef HIKARU_INPUT_H
 #define HIKARU_INPUT_H
 
+#include "hikaru_config.h"
 #include "hikaru_shell.h"
 
 struct wlr_cursor;
 struct wlr_keyboard_group;
+struct wlr_pointer_constraint_v1;
 struct wlr_xcursor_manager;
 struct xkb_keymap;
 
 struct hikaru_input_adapter {
     struct hikaru_shell_adapter *shell;
+    struct hikaru_config *config;
+    struct hikaru_config owned_config;
+    void (*on_reload)(void *data);
+    void *on_reload_data;
     struct wlr_cursor *cursor;
     struct wlr_xcursor_manager *cursor_manager;
     struct wlr_keyboard_group *keyboards;
     struct xkb_keymap *keymap;
+    struct wlr_pointer_constraint_v1 *constraint;
     struct wl_list devices;
     struct wl_listener new_input;
     struct wl_listener backend_destroy;
@@ -27,14 +34,20 @@ struct hikaru_input_adapter {
     struct wl_listener axis;
     struct wl_listener frame;
     struct wl_listener request_cursor;
+    struct wl_listener cursor_shape;
     struct wl_listener shell_changed;
+    struct wl_listener constraint_destroy;
     struct wl_event_source *children;
+    double last_sx;
+    double last_sy;
     bool consumed_keys[768];
     bool forwarded_keys[768];
 };
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,
-    struct hikaru_shell_adapter *shell, struct wlr_backend *backend);
+    struct hikaru_shell_adapter *shell, struct wlr_backend *backend,
+    struct hikaru_config *config);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
+bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
 
 #endif

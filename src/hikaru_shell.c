@@ -1,14 +1,32 @@
 #include "hikaru_shell.h"
+#include "hikaru_lock.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_content_type_v1.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_security_context_v1.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_text_input_v3.h>
+#include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/edges.h>
 
 struct hikaru_client_binding {
     struct hikaru_shell_adapter *adapter;
@@ -38,11 +56,20 @@ struct hikaru_surface_binding {
     struct wl_listener tree_destroy;
     struct wl_listener request_maximize;
     struct wl_listener request_fullscreen;
+    struct wl_listener request_minimize;
+    struct wl_listener request_move;
+    struct wl_listener request_resize;
+    struct wl_listener set_title;
+    struct wl_listener set_app_id;
     struct wl_listener set_parent;
     struct wl_listener reposition;
 };
 
 static void remove_listener(struct wl_listener *listener) {
+    if (listener->link.prev == NULL) {
+        wl_list_init(&listener->link);
+        return;
+    }
     wl_list_remove(&listener->link);
     wl_list_init(&listener->link);
 }
@@ -93,7 +120,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             wlr_xdg_toplevel_send_close(toplevel);
         }
     }
-    if (!(changes->flags & (HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS))) {
+    if (!(changes->flags & (HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_LOCK))) {
         return;
     }
     struct hikaru_surface_binding *binding;
@@ -108,13 +135,36 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         }
         wlr_scene_node_set_position(&binding->tree->node, presentation.geometry.x, presentation.geometry.y);
         wlr_scene_node_set_enabled(&binding->tree->node, presentation.visible);
-        if (binding->xdg->initialized && binding->xdg->toplevel->scheduled.activated != presentation.activated) {
-            wlr_xdg_toplevel_set_activated(binding->xdg->toplevel, presentation.activated);
+        if (binding->xdg->initialized && binding->xdg->toplevel != NULL) {
+            const int view_index = hikaru_state_view_index_from_id(adapter->core, binding->view_id);
+            if (view_index >= 0) {
+                const struct hikaru_view *view = &adapter->core->views[view_index];
+                if (binding->xdg->toplevel->scheduled.activated != presentation.activated) {
+                    wlr_xdg_toplevel_set_activated(binding->xdg->toplevel, presentation.activated);
+                }
+                wlr_xdg_toplevel_set_maximized(binding->xdg->toplevel,
+                    view->arrangement == HIKARU_ARRANGE_MAXIMIZED);
+                wlr_xdg_toplevel_set_fullscreen(binding->xdg->toplevel,
+                    view->arrangement == HIKARU_ARRANGE_FULLSCREEN);
+                wlr_xdg_toplevel_set_tiled(binding->xdg->toplevel, presentation.tiled_edges);
+                if (presentation.visible && (binding->xdg->toplevel->scheduled.width != presentation.geometry.width ||
+                    binding->xdg->toplevel->scheduled.height != presentation.geometry.height)) {
+                    wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
+                        presentation.geometry.width, presentation.geometry.height);
+                }
+            }
         }
         if (presentation.activated) {
             focused = binding->surface;
             wlr_scene_node_raise_to_top(&binding->tree->node);
         }
+    }
+    if (adapter->lock != NULL) {
+        hikaru_lock_reconcile(adapter->lock);
+    }
+    if (wlr_seat_keyboard_has_grab(adapter->seat) || adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        wl_signal_emit_mutable(&adapter->changed, NULL);
+        return;
     }
     if (adapter->seat->keyboard_state.focused_surface == focused) {
         wl_signal_emit_mutable(&adapter->changed, NULL);
@@ -144,6 +194,11 @@ static void release_role(struct hikaru_surface_binding *binding) {
     remove_listener(&binding->xdg_destroy);
     remove_listener(&binding->request_maximize);
     remove_listener(&binding->request_fullscreen);
+    remove_listener(&binding->request_minimize);
+    remove_listener(&binding->request_move);
+    remove_listener(&binding->request_resize);
+    remove_listener(&binding->set_title);
+    remove_listener(&binding->set_app_id);
     remove_listener(&binding->set_parent);
     remove_listener(&binding->reposition);
     if (binding->tree != NULL) {
@@ -311,6 +366,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
     }
     if (binding->xdg->initial_commit) {
         if (binding->view_id >= 0) {
+            wlr_xdg_toplevel_set_wm_capabilities(binding->xdg->toplevel,
+                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
+                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
             struct hikaru_view_presentation presentation;
             if (hikaru_state_view_presentation(binding->adapter->core, binding->view_id, &presentation)) {
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
@@ -319,6 +378,17 @@ static void handle_commit(struct wl_listener *listener, void *data) {
         } else {
             configure_popup(binding);
             wlr_xdg_surface_schedule_configure(binding->xdg);
+        }
+    }
+    struct hikaru_view_presentation presentation;
+    struct hikaru_surface_tree tree;
+    if (hikaru_state_surface_tree(binding->adapter->core, binding->surface_id, &tree) &&
+        hikaru_state_view_presentation(binding->adapter->core, tree.view_id, &presentation) &&
+        presentation.output_id >= 0) {
+        const int output_index = hikaru_state_output_index_from_id(binding->adapter->core, presentation.output_id);
+        if (output_index >= 0) {
+            wlr_fractional_scale_v1_notify_scale(binding->surface,
+                binding->adapter->core->outputs[output_index].scale);
         }
     }
     if (binding->view_id >= 0 && binding->surface->mapped) {
@@ -361,6 +431,11 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     wl_list_init(&binding->tree_destroy.link);
     wl_list_init(&binding->request_maximize.link);
     wl_list_init(&binding->request_fullscreen.link);
+    wl_list_init(&binding->request_minimize.link);
+    wl_list_init(&binding->request_move.link);
+    wl_list_init(&binding->request_resize.link);
+    wl_list_init(&binding->set_title.link);
+    wl_list_init(&binding->set_app_id.link);
     wl_list_init(&binding->set_parent.link);
     wl_list_init(&binding->reposition.link);
     binding->destroy.notify = handle_surface_destroy;
@@ -379,16 +454,78 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
 static void handle_maximize(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_maximize);
     (void)data;
-    if (binding->xdg->initialized) {
-        wlr_xdg_toplevel_set_maximized(binding->xdg->toplevel, false);
-    }
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+    struct hikaru_change_set changes;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    action.type = HIKARU_ACTION_MAXIMIZE;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    reconcile_all(binding->adapter);
 }
 
 static void handle_fullscreen(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_fullscreen);
     (void)data;
-    if (binding->xdg->initialized) {
-        wlr_xdg_toplevel_set_fullscreen(binding->xdg->toplevel, false);
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+    struct hikaru_change_set changes;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    action.type = HIKARU_ACTION_FULLSCREEN;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    reconcile_all(binding->adapter);
+}
+
+static void handle_minimize(struct wl_listener *listener, void *data) {
+    struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_minimize);
+    (void)data;
+    if (binding->xdg != NULL && binding->xdg->initialized) {
+        wlr_xdg_surface_schedule_configure(binding->xdg);
+    }
+}
+
+static void handle_move(struct wl_listener *listener, void *data) {
+    struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_move);
+    struct wlr_xdg_toplevel_move_event *event = data;
+    if (!wlr_seat_validate_pointer_grab_serial(binding->adapter->seat,
+            binding->adapter->seat->pointer_state.focused_surface, event->serial)) {
+        return;
+    }
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+    struct hikaru_change_set changes;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    reconcile_all(binding->adapter);
+}
+
+static void handle_resize(struct wl_listener *listener, void *data) {
+    struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_resize);
+    struct wlr_xdg_toplevel_resize_event *event = data;
+    if (!wlr_seat_validate_pointer_grab_serial(binding->adapter->seat,
+            binding->adapter->seat->pointer_state.focused_surface, event->serial)) {
+        return;
+    }
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+    struct hikaru_change_set changes;
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    action = (struct hikaru_action){
+        .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_RESIZE, .edges = event->edges
+    };
+    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+    reconcile_all(binding->adapter);
+}
+
+static void handle_title(struct wl_listener *listener, void *data) {
+    struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_title);
+    (void)data;
+    if (binding->xdg != NULL && binding->xdg->toplevel != NULL) {
+        hikaru_state_view_title(binding->adapter->core, binding->view_id, binding->xdg->toplevel->title);
+    }
+}
+
+static void handle_app_id(struct wl_listener *listener, void *data) {
+    struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_app_id);
+    (void)data;
+    if (binding->xdg != NULL && binding->xdg->toplevel != NULL) {
+        hikaru_state_view_app_id(binding->adapter->core, binding->view_id, binding->xdg->toplevel->app_id);
     }
 }
 
@@ -458,10 +595,22 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
         }
         binding->request_maximize.notify = handle_maximize;
         binding->request_fullscreen.notify = handle_fullscreen;
+        binding->request_minimize.notify = handle_minimize;
+        binding->request_move.notify = handle_move;
+        binding->request_resize.notify = handle_resize;
+        binding->set_title.notify = handle_title;
+        binding->set_app_id.notify = handle_app_id;
         binding->set_parent.notify = handle_parent;
         wl_signal_add(&xdg->toplevel->events.request_maximize, &binding->request_maximize);
         wl_signal_add(&xdg->toplevel->events.request_fullscreen, &binding->request_fullscreen);
+        wl_signal_add(&xdg->toplevel->events.request_minimize, &binding->request_minimize);
+        wl_signal_add(&xdg->toplevel->events.request_move, &binding->request_move);
+        wl_signal_add(&xdg->toplevel->events.request_resize, &binding->request_resize);
+        wl_signal_add(&xdg->toplevel->events.set_title, &binding->set_title);
+        wl_signal_add(&xdg->toplevel->events.set_app_id, &binding->set_app_id);
         wl_signal_add(&xdg->toplevel->events.set_parent, &binding->set_parent);
+        handle_title(&binding->set_title, NULL);
+        handle_app_id(&binding->set_app_id, NULL);
         handle_parent(&binding->set_parent, NULL);
         hikaru_shell_reconcile(adapter, &changes);
     } else {
@@ -488,7 +637,8 @@ static void handle_request_selection(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_selection);
     const struct wlr_seat_request_set_selection_event *event = data;
     struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
-    if (focused == NULL || !wlr_seat_client_validate_event_serial(focused, event->serial)) {
+    if (adapter->core->lock != HIKARU_LOCK_NORMAL || focused == NULL ||
+        !wlr_seat_client_validate_event_serial(focused, event->serial)) {
         return;
     }
     struct hikaru_client_binding *client;
@@ -512,6 +662,114 @@ static void handle_selection_changed(struct wl_listener *listener, void *data) {
     }
 }
 
+static int client_id_for_seat_client(struct hikaru_shell_adapter *adapter, struct wlr_seat_client *seat_client) {
+    if (seat_client == NULL) {
+        return -1;
+    }
+    struct hikaru_client_binding *client;
+    wl_list_for_each(client, &adapter->clients, link) {
+        if (client->client == seat_client->client) {
+            return client->client_id;
+        }
+    }
+    return -1;
+}
+
+static void handle_request_primary(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_primary);
+    const struct wlr_seat_request_set_primary_selection_event *event = data;
+    struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
+    if (adapter->core->lock != HIKARU_LOCK_NORMAL || focused == NULL ||
+        !wlr_seat_client_validate_event_serial(focused, event->serial)) {
+        return;
+    }
+    const int client_id = client_id_for_seat_client(adapter, focused);
+    struct hikaru_change_set changes;
+    if (client_id >= 0 &&
+        hikaru_state_request_primary_selection(adapter->core, client_id, event->source != NULL, &changes) &&
+        (changes.flags & HIKARU_CHANGE_PRIMARY)) {
+        wlr_seat_set_primary_selection(adapter->seat, event->source, event->serial);
+    }
+}
+
+static void handle_primary_changed(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, primary_changed);
+    (void)data;
+    if (adapter->seat->primary_selection_source == NULL) {
+        hikaru_state_clear_primary_selection(adapter->core);
+    }
+}
+
+static void handle_request_drag(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_drag);
+    const struct wlr_seat_request_start_drag_event *event = data;
+    if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    if (wlr_seat_validate_pointer_grab_serial(adapter->seat, event->origin, event->serial)) {
+        wlr_seat_start_pointer_drag(adapter->seat, event->drag, event->serial);
+    } else if (event->drag != NULL && event->drag->source != NULL) {
+        wlr_data_source_destroy(event->drag->source);
+    }
+}
+
+static void handle_start_drag(struct wl_listener *listener, void *data) {
+    (void)listener;
+    (void)data;
+}
+
+static void handle_new_decoration(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_decoration);
+    struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+    (void)adapter;
+    wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+}
+
+static void handle_request_activate(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_activate);
+    const struct wlr_xdg_activation_v1_request_activate_event *event = data;
+    if (event == NULL || event->surface == NULL || event->token == NULL ||
+        event->token->seat != adapter->seat || adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    struct hikaru_surface_binding *binding = find_surface(adapter, event->surface);
+    if (binding == NULL || binding->view_id < 0) {
+        return;
+    }
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+    struct hikaru_change_set changes;
+    if (hikaru_state_apply_action(adapter->core, &action, &changes)) {
+        hikaru_shell_reconcile(adapter, &changes);
+    }
+}
+
+static void handle_new_constraint(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_constraint);
+    struct wlr_pointer_constraint_v1 *constraint = data;
+    if (constraint == NULL) {
+        return;
+    }
+    if (constraint->surface == adapter->seat->pointer_state.focused_surface) {
+        wlr_pointer_constraint_v1_send_activated(constraint);
+    }
+}
+
+static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_inhibitor);
+    struct wlr_keyboard_shortcuts_inhibitor_v1 *inhibitor = data;
+    (void)adapter;
+    if (inhibitor != NULL) {
+        wlr_keyboard_shortcuts_inhibitor_v1_activate(inhibitor);
+    }
+}
+
+static void handle_cursor_shape_request(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, cursor_shape_request);
+    const struct wlr_cursor_shape_manager_v1_request_set_shape_event *event = data;
+    (void)adapter;
+    (void)event;
+}
+
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         struct wl_display *display, struct wlr_compositor *compositor,
         struct wlr_seat *seat, struct hikaru_output_adapter *outputs) {
@@ -519,22 +777,76 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     wl_list_init(&adapter->clients);
     wl_list_init(&adapter->surfaces);
     wl_signal_init(&adapter->changed);
+    struct wl_listener *listeners[] = {
+        &adapter->new_client, &adapter->new_surface, &adapter->new_xdg, &adapter->outputs_changed,
+        &adapter->request_selection, &adapter->selection_changed, &adapter->request_primary,
+        &adapter->primary_changed, &adapter->request_drag, &adapter->start_drag, &adapter->new_decoration,
+        &adapter->request_activate, &adapter->new_constraint, &adapter->new_inhibitor,
+        &adapter->cursor_shape_request
+    };
+    for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) {
+        wl_list_init(&listeners[index]->link);
+    }
     adapter->xdg_shell = wlr_xdg_shell_create(display, 3);
-    if (adapter->xdg_shell == NULL || wlr_data_device_manager_create(display) == NULL) {
+    if (adapter->xdg_shell == NULL || wlr_data_device_manager_create(display) == NULL ||
+        wlr_primary_selection_v1_device_manager_create(display) == NULL) {
         return false;
     }
+    wlr_viewporter_create(display);
+    wlr_fractional_scale_manager_v1_create(display, 1);
+    wlr_single_pixel_buffer_manager_v1_create(display);
+    wlr_content_type_manager_v1_create(display, 1);
+    wlr_security_context_manager_v1_create(display);
+    adapter->decorations = wlr_xdg_decoration_manager_v1_create(display);
+    adapter->activation = wlr_xdg_activation_v1_create(display);
+    adapter->constraints = wlr_pointer_constraints_v1_create(display);
+    adapter->relative_pointer = wlr_relative_pointer_manager_v1_create(display);
+    adapter->shortcuts = wlr_keyboard_shortcuts_inhibit_v1_create(display);
+    adapter->idle = wlr_idle_notifier_v1_create(display);
+    adapter->idle_inhibit = wlr_idle_inhibit_v1_create(display);
+    adapter->text_input = wlr_text_input_manager_v3_create(display);
+    adapter->cursor_shape = wlr_cursor_shape_manager_v1_create(display, 1);
+
     adapter->new_client.notify = handle_new_client;
     adapter->new_surface.notify = handle_new_surface;
     adapter->new_xdg.notify = handle_new_xdg;
     adapter->outputs_changed.notify = handle_outputs_changed;
+    adapter->request_selection.notify = handle_request_selection;
+    adapter->selection_changed.notify = handle_selection_changed;
+    adapter->request_primary.notify = handle_request_primary;
+    adapter->primary_changed.notify = handle_primary_changed;
+    adapter->request_drag.notify = handle_request_drag;
+    adapter->start_drag.notify = handle_start_drag;
+    adapter->new_decoration.notify = handle_new_decoration;
+    adapter->request_activate.notify = handle_request_activate;
+    adapter->new_constraint.notify = handle_new_constraint;
+    adapter->new_inhibitor.notify = handle_new_inhibitor;
+    adapter->cursor_shape_request.notify = handle_cursor_shape_request;
     wl_display_add_client_created_listener(display, &adapter->new_client);
     wl_signal_add(&compositor->events.new_surface, &adapter->new_surface);
     wl_signal_add(&adapter->xdg_shell->events.new_surface, &adapter->new_xdg);
     wl_signal_add(&outputs->changed, &adapter->outputs_changed);
-    adapter->request_selection.notify = handle_request_selection;
-    adapter->selection_changed.notify = handle_selection_changed;
     wl_signal_add(&seat->events.request_set_selection, &adapter->request_selection);
     wl_signal_add(&seat->events.set_selection, &adapter->selection_changed);
+    wl_signal_add(&seat->events.request_set_primary_selection, &adapter->request_primary);
+    wl_signal_add(&seat->events.set_primary_selection, &adapter->primary_changed);
+    wl_signal_add(&seat->events.request_start_drag, &adapter->request_drag);
+    wl_signal_add(&seat->events.start_drag, &adapter->start_drag);
+    if (adapter->decorations != NULL) {
+        wl_signal_add(&adapter->decorations->events.new_toplevel_decoration, &adapter->new_decoration);
+    }
+    if (adapter->activation != NULL) {
+        wl_signal_add(&adapter->activation->events.request_activate, &adapter->request_activate);
+    }
+    if (adapter->constraints != NULL) {
+        wl_signal_add(&adapter->constraints->events.new_constraint, &adapter->new_constraint);
+    }
+    if (adapter->shortcuts != NULL) {
+        wl_signal_add(&adapter->shortcuts->events.new_inhibitor, &adapter->new_inhibitor);
+    }
+    if (adapter->cursor_shape != NULL) {
+        wl_signal_add(&adapter->cursor_shape->events.request_set_shape, &adapter->cursor_shape_request);
+    }
     return true;
 }
 
@@ -545,6 +857,15 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->outputs_changed);
     remove_listener(&adapter->request_selection);
     remove_listener(&adapter->selection_changed);
+    remove_listener(&adapter->request_primary);
+    remove_listener(&adapter->primary_changed);
+    remove_listener(&adapter->request_drag);
+    remove_listener(&adapter->start_drag);
+    remove_listener(&adapter->new_decoration);
+    remove_listener(&adapter->request_activate);
+    remove_listener(&adapter->new_constraint);
+    remove_listener(&adapter->new_inhibitor);
+    remove_listener(&adapter->cursor_shape_request);
     struct hikaru_client_binding *client, *temporary;
     wl_list_for_each_safe(client, temporary, &adapter->clients, link) {
         handle_client_destroy(&client->destroy, NULL);

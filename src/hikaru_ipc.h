@@ -1,0 +1,30 @@
+#ifndef HIKARU_IPC_H
+#define HIKARU_IPC_H
+
+#include "hikaru_core.h"
+#include "hikaru_output.h"
+
+#include <stdbool.h>
+#include <wayland-server-core.h>
+
+typedef void (*hikaru_ipc_hook)(void *data);
+
+struct hikaru_ipc {
+    hikaru_state *core;
+    struct hikaru_output_adapter *outputs;
+    struct wl_display *display;
+    struct wl_event_source *source;
+    char path[256];
+    int fd;
+    hikaru_ipc_hook reload;
+    hikaru_ipc_hook lock;
+    void *userdata;
+};
+
+bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
+    struct hikaru_output_adapter *outputs, struct wl_display *display, const char *socket_name);
+void hikaru_ipc_finish(struct hikaru_ipc *ipc);
+int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
+    const char *command, char *reply, size_t reply_size);
+
+#endif

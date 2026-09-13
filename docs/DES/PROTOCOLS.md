@@ -1,30 +1,39 @@
 # Wayland Protocol Matrix
 
-Date: 2026-09-13. Scope: wlroots 0.17 runtime and output adapter.
+Date: 2026-09-13. Scope: wlroots 0.17 runtime, shell, input, and lock adapters.
 Requested global versions are distinguished from versions negotiated by tests.
-Dependency-provided globals do not establish complete application support.
+Advertising a global is not the same as complete application acceptance.
 
 | Protocol | Class | Status and version | Reason / compatibility | Security impact | Tests / fallback |
 | --- | --- | --- | --- | --- | --- |
 | wl_display / wl_registry | CORE | Wayland 1.22 server | Client connections and discovery | Untrusted local protocol traffic; private runtime directory required | Independent connection/roundtrip tests; startup failure exits |
-| wl_compositor / wl_surface | CORE | Global requested at v6; tests bind v4; wlroots implementation | Basic surfaces and buffer commits | Untrusted surface/buffer lifetimes | Repeated SHM commits/destruction; no managed window policy |
-| wl_subcompositor | REQUIRED | v1 via wlroots | Parent/child surface relationships | Resource ordering and destruction | 100 surface pairs per successful client test process; popup semantics absent |
-| wl_shm | CORE | Tests bind v1; renderer initializes global | CPU-backed client buffers | Untrusted shared memory | ARGB8888 import/commit and Pixman output readback; no real application acceptance |
-| wl_output | REQUIRED | Tests bind v4; published only after output acceptance | Mode, scale, transform, and connector discovery | Output lifetime and bounded geometry | Zero/one/two-output client sessions; dynamic headless lifecycle tests; unsupported outputs not published |
-| wl_seat | REQUIRED | wlroots global; tests bind v5 | Seat discovery, name seat0 | Input exposes session activity | Zero capabilities tested; keyboard/pointer unavailable |
-| linux-dmabuf | REQUIRED | Renderer-dependent factory; version not certified by this slice | GPU buffer import | GPU/buffer lifetime boundary | Not exercised by Pixman tests; SHM available |
-| xdg-shell | REQUIRED | Not implemented; no version advertised | Normal toplevels and popups | Grabs, focus, and client ownership | No window fallback; Ghostty/Firefox acceptance blocked |
-| xdg-output | RECOMMENDED | Not implemented | Logical output geometry for clients | Geometry consistency | Core logical geometry exists; client logical-output protocol unvalidated |
-| wl_data_device_manager | REQUIRED | Not implemented | Clipboard and drag/drop | Cross-client data transfer | No clipboard service or fallback |
-| primary selection | RECOMMENDED | Not implemented | Selection interoperability | Sensitive cross-client data | No selection service |
-| presentation-time | REQUIRED | Not implemented | Client presentation feedback | Correct timing and lifecycle | Internal wlroots submission/presentation counters tested; no client feedback protocol |
-| explicit synchronization | RECOMMENDED | Not implemented | Buffer/fence safety | GPU lifetime boundary | No explicit-sync guarantee |
-| fractional scale / viewporter | RECOMMENDED | Not implemented | Application scaling and viewports | Geometry and buffer validation | Output scale/transform tested; application scaling unvalidated |
-| activation / decoration / shortcuts inhibit | RECOMMENDED | Not implemented | Standard application interaction | Focus stealing and shortcut authorization | No managed application path |
-| pointer constraints / relative pointer / gestures / tablet | RECOMMENDED | Not implemented | Input compatibility | Input confinement and routing | No input capabilities advertised |
-| text input / input method | RECOMMENDED | Not implemented | International text and IME | Sensitive text and input authorization | No text-input service |
-| session lock | REQUIRED | Not implemented | Secure locking | Security boundary, must fail closed | No lock guarantee; do not use as a login session |
-| capture / screencopy | CONTROLLED | Not implemented or advertised by Hikaru | Future authorized capture | Sensitive screen contents | No capture path or portal implementation |
+| wl_compositor / wl_surface | CORE | Global requested at v6; tests bind v4; wlroots implementation | Basic surfaces and buffer commits | Untrusted surface/buffer lifetimes | Repeated SHM commits/destruction; managed xdg roles exist |
+| wl_subcompositor | REQUIRED | v1 via wlroots | Parent/child surface relationships | Resource ordering and destruction | Nested subsurfaces and popup trees in Core/shell tests |
+| wl_shm | CORE | Tests bind v1; renderer initializes global | CPU-backed client buffers | Untrusted shared memory | ARGB8888 import/commit and Pixman output readback |
+| wl_output | REQUIRED | Tests bind v4; published only after output acceptance | Mode, scale, transform, and connector discovery | Output lifetime and bounded geometry | Zero/one/two-output client sessions; dynamic headless lifecycle tests |
+| xdg-output | RECOMMENDED | wlroots manager on the output layout | Logical output geometry for clients | Geometry consistency | Created with the layout; mixed-scale client acceptance unvalidated |
+| wl_seat | REQUIRED | wlroots global; tests bind v5 | Keyboard and pointer capabilities when devices exist | Input exposes session activity | Headless input protocol test; physical devices unvalidated |
+| linux-dmabuf | REQUIRED | Renderer-dependent factory | GPU buffer import | GPU/buffer lifetime boundary | Not exercised by Pixman tests; SHM available |
+| xdg-shell | REQUIRED | v3 via wlroots | Toplevels, popups, configure, close | Grabs, focus, and client ownership | Multiple toplevels, transients, ungrabbed popups in tests |
+| xdg-decoration | RECOMMENDED | wlroots manager; compositor requests client-side decorations | Client-drawn decorations | Focus and geometry only | Created; SSD is intentionally not provided |
+| xdg-activation | RECOMMENDED | wlroots manager; activate only with a seat-backed token | Focus requests | Focus stealing | Token must belong to this seat |
+| wl_data_device_manager | REQUIRED | v3 via wlroots | Clipboard and drag/drop | Cross-client data transfer | Clipboard transfer in the input protocol test; DnD starts pointer drags after serial check |
+| primary selection | RECOMMENDED | v1 device manager | Selection interoperability | Sensitive cross-client data | Core owner + seat serial path; not a clipboard manager |
+| presentation-time | REQUIRED | `wlr_presentation` attached to the scene | Client presentation feedback | Correct timing and lifecycle | Scene presentation hooked; client feedback not separately asserted |
+| viewporter | RECOMMENDED | wlroots viewporter | Viewport crop/scale | Geometry validation | Advertised; rendering uses wlroots scene |
+| fractional-scale | RECOMMENDED | v1 manager; scale notified on commit | Application scaling | Geometry and buffer validation | Notifies output scale; mixed-scale hardware unvalidated |
+| pointer constraints | RECOMMENDED | v1; activate on pointer-focused surface | Pointer lock/confine | Input confinement | Locked constraints skip Core pointer motion and still send relative motion |
+| relative pointer | RECOMMENDED | v1 manager | Unfiltered motion | Input routing | Relative motion emitted on pointer motion |
+| keyboard shortcuts inhibit | RECOMMENDED | v1; inhibitors activated | Client shortcut capture | Shortcut authorization | Compositor bindings skipped while the focused surface inhibits |
+| idle notify | RECOMMENDED | v1 notifier | Idle timeouts for external lockers | Session activity | Activity notified on key/pointer events |
+| idle inhibit | RECOMMENDED | v1 manager | Clients may inhibit idle | Power/lock policy | Global created; no compositor-owned idle lock |
+| text-input | RECOMMENDED | v3 manager | IME plumbing | Sensitive text | Manager advertised; no in-process input method |
+| cursor-shape | RECOMMENDED | v1 | Named cursor requests | Pointer image | Honoured for the focused pointer client after serial check |
+| single-pixel buffer | RECOMMENDED | v1 | Tiny buffers | Buffer lifetime | Advertised |
+| content-type | RECOMMENDED | v1 | Hint for scanout/video | Hint only | Advertised; no scanout policy change |
+| security-context | RECOMMENDED | v1 manager | Nested client metadata | Sandbox identity | Created without a global filter; not a sandbox |
+| session lock | REQUIRED | `ext-session-lock-v1` via wlroots | Secure locking | Normal clients hidden and unfocused while locking/locked; lock client death while LOCKED stays fail-closed | Core lock phases tested; protocol locker spawn unvalidated on hardware |
+| capture / screencopy | CONTROLLED | Not implemented or advertised by Hikaru | Future authorized capture | Sensitive screen contents | `capture_advertised` is rejected by Core validity |
 | XWayland integration | OPTIONAL | Not implemented | Legacy application compatibility | Additional client/isolation boundary | Wayland runtime has no XWayland dependency |
 
 No staging protocol is enabled by assumption. Additions must specify actual

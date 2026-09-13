@@ -72,25 +72,18 @@ remain intact; complete provenance cannot be inferred from identifier names.
 ```text
 Meson
   -> hikaru_core private static library
-       -> explicit in-memory Hikaru state
-            -> workspace, sheet, view, focus, mark, output records
-  -> test_core regression executable
-  -> hikaru_output private static library
-       -> Core ChangeSet -> output commit -> Core acknowledgement
-       -> derived geometry -> output layout / scene / damage-driven frames
+       -> explicit in-memory Hikaru state (workspaces, sheets, groups, marks, lock, layout)
+  -> hikaru_config / hikaru_ipc private libraries and hikaructl
+  -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input adapters
+       -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
   -> hikaru runtime
-       -> existing Core state and shared output adapter
-       -> wlroots backend / allocator / renderer / seat / surface globals
-       -> Wayland display / event loop / socket
-  -> test_runtime independent Wayland client and process supervisor
-  -> test_output real headless backend lifecycle and pixel tests
+  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input
 ```
 
-Core remains independent of wlroots. Runtime owns infrastructure lifetimes;
-protocol surfaces are not managed views yet. Core output configuration now flows
-through ChangeSet/reconciliation; input and managed-view actions must extend that
-boundary rather than inventing another authority. See
-[runtime decision](../ADR/0001-RUNTIME-FOUNDATION.md).
+Core remains independent of wlroots. Protocol surfaces are associated with Core
+clients, surfaces, and views through one shell adapter. Session lock, IPC, and
+configuration extend that same Core rather than introducing a second compositor.
+See [runtime decision](../ADR/0001-RUNTIME-FOUNDATION.md).
 
 ## Dependencies
 

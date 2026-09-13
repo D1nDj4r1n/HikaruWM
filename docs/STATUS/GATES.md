@@ -4,65 +4,66 @@
 **Repository version:** `0.1.0`
 **Overall status:** IN PROGRESS
 
-This ledger describes the actual Core, runtime, and output implementation, not
-the product target. A passing build or a tested subpath does not pass an entire
-gate. No gate is certified `GATE PASSED` here. All outstanding acceptance work
-remains explicit, including Ghostty and physical hardware validation.
+This ledger describes the actual Core, runtime, shell, input, lock, IPC, and
+configuration implementation, not the product target. A passing build or a
+tested subpath does not pass an entire gate. No gate is certified `GATE PASSED`
+here. All outstanding acceptance work remains explicit, including Ghostty on
+physical hardware.
 
 ## Evidence
 
-- **E7 - Managed applications (2026-09-13):** The shared shell adapter tracks real Wayland clients/surfaces and Core views. Tests cover multiple toplevels, transient parents, nested popups, map/unmap/remap, configure acknowledgement, frame callbacks, and rapid destruction. Ghostty 1.3.1 and foot 1.16.2 mapped and completed controlled termination against Hikaru headless/Pixman. This is startup/map/teardown evidence only: no interactive keyboard, pointer, clipboard transfer, fullscreen, or physical-output claim. Ghostty used the Ubuntu 24.04 community package linked by its official installation docs, release `1.3.1-0-ppa2`, SHA-256 `478d440153ef544426418efc7d6d8901715359f452c46be29071901a94b8cd47`, extracted without installation scripts.
-- **E1 - Core:** [model regression](../../tests/test_core_state.c) passes. Covers stable view/output IDs, stale references, identity exhaustion, output transactions and rollback, logical geometry, focus ownership, workspace preservation, and mark cleanup.
-- **E2 - Runtime:** [independent client test](../../tests/test_runtime.c) passes with zero, one, and two headless outputs. Tests discovery, seat/output metadata, repeated SHM surface/subsurface commits, SIGINT/SIGTERM, live-client shutdown, invalid backend, renderer fallback, and unsafe runtime directory rejection.
-- **E3 - Outputs:** [headless adapter test](../../tests/test_output_lifecycle.c) passes using the same adapter as `hikaru`. Tests add/remove, resize requests, explicit refresh, scale/rotation, logical geometry agreement, disable/re-enable, no-op configurations, twenty reconnect cycles, capacity rejection, rendered pixels, submission/presentation observations, and bounded idle with no new submissions.
-- **E4 - Build matrix:** Five registered tests passed in each of debug, strict release, and ASan/UBSan builds. Release uses `b_ndebug=true` with assertions explicitly retained in tests. Sanitizer build uses normal undefined-symbol linker checks. System dependencies were not rebuilt with sanitizers.
-- **E5 - Analysis:** GCC 13.3 `-fanalyzer`, warning level 3, and warnings-as-errors compiled all targets without diagnostics. This is not a security audit or a fuzzing result.
-- **E6 - Installation:** Staged `hikaru --version` reported `Hikaru 0.1.0`; the independent client lifecycle test also passed against the staged executable with `LD_LIBRARY_PATH` unset.
+- **E8 - Config/IPC/lock model (2026-09-13):** Typed configuration, `hikaructl` command encoding, Core lock/layout/group/mark actions, and session-lock adapter code exist in-tree. Unit tests cover the config parser and IPC command replies. Super+o requests an external locker process; Core LOCKING begins when an `ext-session-lock-v1` client connects. No physical lock/unlock or Ghostty-under-lock run is recorded here.
+- **E7 - Managed applications (2026-09-13):** The shared shell adapter tracks real Wayland clients/surfaces and Core views. Tests cover multiple toplevels, transient parents, nested popups, map/unmap/remap, configure acknowledgement, frame callbacks, and rapid destruction. Ghostty 1.3.1 and foot 1.16.2 mapped and completed controlled termination against Hikaru headless/Pixman in an earlier slice. That is startup/map/teardown evidence only.
+- **E1 - Core:** [model regression](../../tests/test_core_state.c) covers identities, focus repair, output transactions, derived split/stack/fullscreen layout, sheets, groups, marks, and lock phases.
+- **E2 - Runtime:** [independent client test](../../tests/test_runtime.c) covers discovery, seat/output metadata, SHM surfaces, SIGINT/SIGTERM, live-client shutdown, invalid backend, renderer fallback, and unsafe runtime directory rejection.
+- **E3 - Outputs:** [headless adapter test](../../tests/test_output_lifecycle.c) using the same adapter as `hikaru`.
+- **E4 - Build matrix:** Earlier five-test matrix passed in debug/release/ASan. Additional config/IPC tests and hikaructl help/version were added; rerun the matrix before treating E4 as current.
+- **E5 - Analysis:** GCC 13.3 `-fanalyzer` previously compiled without diagnostics; rerun after this slice.
+- **E6 - Installation:** Staged `hikaru --version` previously reported `Hikaru 0.1.0`. Session file and `/etc/hikaru/hikaru.conf` are now installed; hikaructl is a second installed binary.
 
 Commands are in the [README](../../README.md). Raw test logs are generated under
-`build/meson-logs`, `build/release/meson-logs`, and `build/sanitize/meson-logs`;
-they are local build artifacts, not committed evidence archives. Results above
-were observed on 2026-09-13 with Ubuntu 24.04, wlroots 0.17.1, Wayland 1.22.0,
-and Pixman 0.42.2. Ghostty/foot scope is limited to E7. No Firefox, complete GTK/Qt
-matrix, physical monitor, nested session, suspend/resume, GPU recovery, performance,
-or battery result is claimed.
+`build/meson-logs`; they are local build artifacts, not committed evidence archives.
+No Firefox, complete GTK/Qt matrix, physical monitor, nested session, suspend/resume,
+GPU recovery, performance, or battery result is claimed.
 
 ## Slice Record
 
-- **Basic managed-window lifecycle: SLICE COMPLETE** for client/surface/view association, initial placement, map/unmap/remap, raw subsurfaces, ungrabbed nested popups, frame callbacks, and cleanup. E1/E2/E7 provide model, protocol, and narrow real-application evidence. The full Client/Surface/View Gate remains IN PROGRESS: popup grabs, full input, and wider application/hardware scenarios still require validation.
-- **Clipboard startup compatibility: IN PROGRESS.** The foot startup reproducer failed without `wl_data_device_manager`; the global and Core focus/serial authorization now allow startup. Actual data transfer, unfocused-client protocol tests, primary selection, and drag/drop remain required.
-- **Next selected slice: Focus/Input.** Add keyboard and pointer device lifetimes and semantic actions on the existing shell, then validate protocol input and clipboard transfer before widening scope.
+- **Basic managed-window lifecycle: SLICE COMPLETE** for client/surface/view association, map/unmap, transients, and ungrabbed popups. The full Client/Surface/View Gate remains IN PROGRESS.
+- **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, and a KEY_E enter/release regression exist in the input protocol test. Shortcut inhibit, relative pointer, and constraints are implemented at adapter level without hardware certification.
+- **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen are Core-derived. Ghostty navigation on real outputs is not recorded.
+- **IPC/config/lock: IN PROGRESS.** hikaructl, data-only config, and ext-session-lock exist. External locker spawn and fail-closed lock-client death are coded, not hardware-certified.
+- **Next selected slice:** Headless/sanitizer regression of this tree, then Ghostty interactive validation on a machine with a GPU and the real terminal binary.
 
 ## Status Summary
 
 | Gate | Name | Status | Evidence / blocker |
 | --- | --- | --- | --- |
-| 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md); source inventory, architecture, dependencies, current tests, and limitations recorded. |
-| 1 | Hikaru identity | IN PROGRESS | E2/E6: executable, help/version, logs, and staged installation use Hikaru; packaging and session surfaces absent. |
-| 2 | Build and test foundation | TESTED | E4/E5/E6: debug, release, sanitizers, static analysis, and staged installation verified; no CI yet. |
-| 3 | Runtime foundation | IN PROGRESS | E2/E3: display, backend, allocator, renderer, seat, output adapter, and shutdown integrated; physical/nested operation unvalidated. |
-| 4 | Client / surface / view | IN PROGRESS | E1/E2: Core view lifecycle and protocol surfaces tested separately; no Core Client/SurfaceTree adapter or xdg-shell. |
-| 5 | Focus and input | IN PROGRESS | E1: hierarchical Core focus and output repair; seat has no input capabilities or action pipeline. |
-| 6 | Core user model | IN PROGRESS | Workspace, sheet, focus, and mark primitives exist; view-destruction invalidation is tested, while sheet derivation, groups, and user operations are incomplete. |
-| 7 | Layout | NOT STARTED | No layout or geometry engine. |
-| 8 | Outputs and multi-monitor | IN PROGRESS | E1/E2/E3: stable IDs and transactional headless lifecycle; physical hotplug and application migration unvalidated. |
-| 9 | Scaling | IN PROGRESS | E1/E3: physical/logical output geometry and fractional scale/rotation; application scaling protocols absent. |
-| 10 | Rendering | IN PROGRESS | E3: scene background pixels, damage-driven submissions, and idle/no-op checks; application pipeline and explicit sync absent. |
-| 11 | Application compatibility | NOT STARTED | Ghostty is primary terminal target; no real-application matrix run. |
-| 12 | Clipboard / popups / transients | IN PROGRESS | E2: basic subsurface lifecycle; clipboard, popups, dialogs, and grabs absent. |
-| 13 | Fullscreen / video | NOT STARTED | No managed windows or video/fullscreen policy. |
-| 14 | Session lock | NOT STARTED | No security state machine or lock protocol path. |
-| 15 | Security hardening | IN PROGRESS | E2/E4/E5: directory checks, sanitizers, static analysis; no complete security review or lock boundary. |
-| 16 | IPC and diagnostics | IN PROGRESS | Local runtime diagnostics exist; no control socket or hikaructl. Wayland socket is not control IPC. |
-| 17 | Configuration | NOT STARTED | No parser, validator, typed configuration, or reload path. |
+| 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md). |
+| 1 | Hikaru identity | IN PROGRESS | hikaru, hikaructl, session file, config path, logs, and version strings use Hikaru. Packaging beyond Meson install remains thin. |
+| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E4 matrix needs rerun after this slice. |
+| 3 | Runtime foundation | IN PROGRESS | Display, backend, seat, adapters, IPC socket, shutdown; physical/nested unvalidated. |
+| 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grabs incomplete. |
+| 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes; real-device/Ghostty matrix outstanding. |
+| 6 | Core user model | IN PROGRESS | Workspaces, sheets, groups, marks, and actions exist; daily navigation unvalidated. |
+| 7 | Layout | IN PROGRESS | Deterministic Core presentation for split/stack/full, float, max, fullscreen. Renderer-independent tests exist; interactive resize/move lightly covered. |
+| 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions; physical hotplug unvalidated. |
+| 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; mixed-scale apps unvalidated. |
+| 10 | Rendering | IN PROGRESS | Scene damage path plus presentation-time hook; scanout/video unvalidated. |
+| 11 | Application compatibility | NOT STARTED | No current Ghostty/Firefox interactive matrix for this slice. |
+| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grabs incomplete. |
+| 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize exist; video/scanout unvalidated. |
+| 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; hardware lock/unlock unvalidated. |
+| 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600, no capture global; no security audit. |
+| 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; command unit tests exist. |
+| 17 | Configuration | IN PROGRESS | Parse/validate/typed apply/reload-keep-old; live reload on a daily session unvalidated. |
 | 18 | XWayland | NOT STARTED | No XWayland adapter. |
-| 19 | Performance | NOT STARTED | No representative performance measurements; bounded idle submission test is not a benchmark. |
-| 20 | Battery | NOT STARTED | No laptop workload or battery baseline. |
-| 21 | Failure recovery | IN PROGRESS | E1/E2/E3: invalid requests, cleanup, output removal, and model rollback; GPU recovery absent. |
-| 22 | Daily-driver candidate | NOT STARTED | Window management, input, clipboard, lock, and real-application requirements incomplete. |
-| 23 | Hardened daily driver | NOT STARTED | No real-world, physical hardware, full recovery, or release acceptance evidence. |
-| 24 | Release ready | NOT STARTED | E6 verifies only executable installation; no usable session or stable release acceptance. |
-| 25 | Long-term maintenance | NOT STARTED | Perpetual post-release gate; release has not been reached. |
+| 19 | Performance | NOT STARTED | No representative measurements. |
+| 20 | Battery | NOT STARTED | No laptop workload. |
+| 21 | Failure recovery | IN PROGRESS | Model rollback and shutdown cleanup; GPU recovery absent. |
+| 22 | Daily-driver candidate | NOT STARTED | Real-application and hardware acceptance incomplete. |
+| 23 | Hardened daily driver | NOT STARTED | No candidate certification. |
+| 24 | Release ready | NOT STARTED | 0.1.0 is a development identifier. |
+| 25 | Long-term maintenance | NOT STARTED | No release yet. |
 
 ## Gate Checklists
 

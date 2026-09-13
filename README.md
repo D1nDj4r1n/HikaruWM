@@ -6,17 +6,19 @@ terminal compatibility target, not a dependency or a special protocol client.
 
 ## Current status
 
-The existing C core now has an installable `hikaru` runtime using wlroots 0.17.
-It creates a Wayland display, backend, renderer, surface globals, and seat, accepts
-client connections, and shuts down on SIGINT/SIGTERM. A single output adapter
-connects Core-owned configuration transactions to wlroots, publishes outputs,
-handles output removal and backend resize requests, and renders a background
-through the scene damage path. Tests cover stable identities, focus repair,
-mode/refresh changes, transforms, fractional output geometry, and reconnects.
+The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
+and a `hikaructl` control client. The runtime creates a Wayland display, backend,
+renderer, seat, xdg-shell, data devices, and additional application protocols,
+accepts client connections, routes keyboard/pointer input through Core actions,
+derives sheet layout, and shuts down on SIGINT/SIGTERM. A single output adapter
+connects Core-owned configuration transactions to wlroots. Session locking uses
+`ext-session-lock-v1`; Super+o launches an external locker (default `swaylock`)
+rather than faking a lock with a black window.
 
-**This is not yet a usable desktop session.** There is no xdg-shell window
-management, application presentation, input routing, clipboard, or session lock.
-Do not use it as your login session or rely on it to protect screen contents.
+**This is not yet a certified daily-driver session.** Headless protocol tests and
+Core model tests exist. Ghostty, Firefox, physical outputs, suspend/resume, and
+battery measurements are not claimed by this tree. Do not treat an unvalidated
+lock path as a security audit.
 
 The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/STATUS/GATES.md), with the initial architecture and dependency baseline in [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md).
 
@@ -26,7 +28,8 @@ On Ubuntu 24.04, install the development packages (requires administrator access
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols
+sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev \
+    libpixman-1-dev wayland-protocols libxkbcommon-dev
 ```
 
 The runtime currently requires wlroots `>=0.17,<0.18` and Wayland `>=1.22`.
@@ -46,15 +49,26 @@ Run without display hardware using wlroots' headless backend and Pixman:
 
 ```bash
 runtime_dir=$(mktemp -d)
+chmod 700 "$runtime_dir"
 XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_RENDERER=pixman build/src/hikaru
 rmdir "$runtime_dir"
 ```
 
 The process prints `WAYLAND_DISPLAY=...` when ready. Stop it with Ctrl+C.
-This runs two offscreen outputs, not application windows or a visible desktop.
-Use `WLR_HEADLESS_OUTPUTS=0` to check operation with no outputs. The test suite
-performs client discovery, pixel readback, shutdown, and dynamic output checks
-automatically, without a physical GPU or monitor.
+`hikaructl` talks to `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600).
+Use `WLR_HEADLESS_OUTPUTS=0` to check operation with no outputs.
+
+Default terminal launch (Super+Return) looks up `ghostty` on PATH. That command
+is configuration data, not a compositor API.
+
+## Configuration
+
+Data-only file. Search order: `HIKARU_CONFIG`, `$XDG_CONFIG_HOME/hikaru/hikaru.conf`,
+`~/.config/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.conf`, then compiled defaults.
+Invalid reload keeps the running session. Commands must be unqualified names.
+
+A sample file is installed as `/etc/hikaru/hikaru.conf`. A Wayland session file
+is installed as `hikaru.desktop`.
 
 ## Validation Builds
 
@@ -67,15 +81,15 @@ meson setup build/analyze . --buildtype=debug -Dc_args=-fanalyzer -Dwarning_leve
 meson compile -C build/analyze
 meson install -C build --destdir "$PWD/build/stage"
 build/stage/usr/local/bin/hikaru --version
+build/stage/usr/local/bin/hikaructl --version
 env -u LD_LIBRARY_PATH build/tests/test_runtime "$PWD/build/stage/usr/local/bin/hikaru"
 ```
 
 Assertions remain enabled in tests even for release builds. Sanitizers cover
 project code; distribution wlroots/Wayland libraries are not instrumented.
-No Ghostty, Firefox, physical output, suspend/resume, or battery result is claimed.
+No Ghostty, Firefox, physical output, suspend/resume, or battery result is claimed
+unless a gate ledger records a specific run.
 
 Output policy, ownership, and current limitations are documented in the
 [runtime decision](docs/ADR/0001-RUNTIME-FOUNDATION.md). Protocol exposure is
-tracked in the [protocol matrix](docs/DES/PROTOCOLS.md). The five tests currently
-pass in debug, release, and ASan/UBSan builds; this is evidence for those tested
-paths, not a daily-driver certification.
+tracked in the [protocol matrix](docs/DES/PROTOCOLS.md).

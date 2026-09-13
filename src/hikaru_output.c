@@ -8,7 +8,9 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 
 static const enum wl_output_transform transforms[] = {
     [HIKARU_TRANSFORM_NORMAL] = WL_OUTPUT_TRANSFORM_NORMAL,
@@ -344,6 +346,7 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->backend_destroy.notify = handle_backend_destroy;
     wl_signal_add(&backend->events.new_output, &adapter->new_output);
     wl_signal_add(&backend->events.destroy, &adapter->backend_destroy);
+    wlr_xdg_output_manager_v1_create(display, adapter->layout);
     return true;
 }
 

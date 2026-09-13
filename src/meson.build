@@ -15,6 +15,7 @@ hikaru_dep = declare_dependency(
 wayland_server_dep = dependency('wayland-server', version: '>=1.22')
 wlroots_dep = dependency('wlroots', version: ['>=0.17', '<0.18'])
 pixman_dep = dependency('pixman-1')
+xkb_dep = dependency('xkbcommon')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
 hikaru_output = static_library(
@@ -29,9 +30,21 @@ hikaru_output_dep = declare_dependency(
   compile_args: hikaru_wlroots_args
 )
 
+hikaru_config = static_library(
+  'hikaru_config',
+  'hikaru_config.c',
+  dependencies: [hikaru_dep, xkb_dep],
+  c_args: ['-D_POSIX_C_SOURCE=200809L']
+)
+hikaru_config_dep = declare_dependency(
+  link_with: hikaru_config,
+  dependencies: [hikaru_dep, xkb_dep]
+)
+
 wayland_scanner = find_program('wayland-scanner')
 wayland_protocols = dependency('wayland-protocols')
 xdg_xml = wayland_protocols.get_variable(pkgconfig: 'pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml'
+protocols_dir = wayland_protocols.get_variable(pkgconfig: 'pkgdatadir')
 xdg_server_header = custom_target('xdg-shell server header',
   input: xdg_xml, output: 'xdg-shell-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
@@ -41,22 +54,61 @@ xdg_client_header = custom_target('xdg-shell client header',
 xdg_protocol_code = custom_target('xdg-shell protocol code',
   input: xdg_xml, output: 'xdg-shell-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+pointer_constraints_header = custom_target('pointer-constraints server header',
+  input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+  output: 'pointer-constraints-unstable-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+cursor_shape_header = custom_target('cursor-shape server header',
+  input: protocols_dir / 'staging/cursor-shape/cursor-shape-v1.xml',
+  output: 'cursor-shape-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+content_type_header = custom_target('content-type server header',
+  input: protocols_dir / 'staging/content-type/content-type-v1.xml',
+  output: 'content-type-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 
-hikaru_shell = static_library('hikaru_shell', 'hikaru_shell.c', xdg_server_header,
+hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c'],
+  xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   dependencies: hikaru_output_dep)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
   dependencies: hikaru_output_dep, sources: xdg_server_header)
 
-xkb_dep = dependency('xkbcommon')
+hikaru_ipc = static_library(
+  'hikaru_ipc',
+  'hikaru_ipc.c',
+  dependencies: hikaru_output_dep
+)
+hikaru_ipc_dep = declare_dependency(
+  link_with: hikaru_ipc,
+  dependencies: hikaru_output_dep
+)
+
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
-  dependencies: [hikaru_shell_dep, xkb_dep])
+  cursor_shape_header, pointer_constraints_header,
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
-  dependencies: [hikaru_shell_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
 
 hikaru_runtime = executable(
   'hikaru',
   'hikaru_runtime.c',
-  dependencies: hikaru_input_dep,
-  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'],
+  dependencies: [hikaru_input_dep, hikaru_ipc_dep],
+  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"', '-D_GNU_SOURCE'],
   install: true
+)
+
+hikaructl = executable(
+  'hikaructl',
+  'hikaru_ctl.c',
+  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"', '-D_POSIX_C_SOURCE=200809L'],
+  install: true
+)
+
+install_data(
+  meson.project_source_root() / 'data' / 'hikaru.desktop',
+  install_dir: get_option('datadir') / 'wayland-sessions'
+)
+install_data(
+  meson.project_source_root() / 'data' / 'hikaru.conf',
+  install_dir: get_option('sysconfdir') / 'hikaru'
 )

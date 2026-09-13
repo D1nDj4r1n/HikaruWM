@@ -7,6 +7,22 @@ test_core = executable(
 
 test('core state model', test_core)
 
+test_config = executable(
+  'test_config',
+  'test_config.c',
+  dependencies: hikaru_config_dep,
+  c_args: ['-UNDEBUG']
+)
+test('configuration parser', test_config)
+
+test_ipc = executable(
+  'test_ipc',
+  'test_ipc.c',
+  dependencies: hikaru_ipc_dep,
+  c_args: ['-UNDEBUG']
+)
+test('ipc diagnostics', test_ipc)
+
 test_runtime = executable(
   'test_runtime',
   'test_runtime.c',
@@ -21,6 +37,8 @@ test('headless runtime lifecycle', test_runtime,
   args: [hikaru_runtime], timeout: 30)
 test('runtime version', hikaru_runtime, args: ['--version'])
 test('runtime help', hikaru_runtime, args: ['--help'])
+test('hikaructl version', hikaructl, args: ['--version'])
+test('hikaructl help', hikaructl, args: ['--help'])
 
 test_output = executable(
   'test_output',
