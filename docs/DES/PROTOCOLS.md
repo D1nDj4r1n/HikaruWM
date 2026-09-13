@@ -14,7 +14,7 @@ Advertising a global is not the same as complete application acceptance.
 | xdg-output | RECOMMENDED | wlroots manager on the output layout | Logical output geometry for clients | Geometry consistency | Created with the layout; mixed-scale client acceptance unvalidated |
 | wl_seat | REQUIRED | wlroots global; tests bind v5 | Keyboard and pointer capabilities when devices exist | Input exposes session activity | Headless input protocol test; physical devices unvalidated |
 | linux-dmabuf | REQUIRED | Renderer-dependent factory | GPU buffer import | GPU/buffer lifetime boundary | Not exercised by Pixman tests; SHM available |
-| xdg-shell | REQUIRED | v3 via wlroots | Toplevels, popups, configure, close | Grabs, focus, and client ownership | Multiple toplevels, transients, ungrabbed popups in tests |
+| xdg-shell | REQUIRED | Global requested at v5; tests bind v3; wlroots implementation | Toplevels, popups, configure, close, wm_capabilities since v5 | Grabs, focus, and client ownership | Multiple toplevels, transients, ungrabbed popups, and a serial-checked popup grab in the input protocol test. `wlr_xdg_toplevel_set_wm_capabilities` is sent only when the toplevel resource is v5+ |
 | xdg-decoration | RECOMMENDED | wlroots manager; compositor requests client-side decorations | Client-drawn decorations | Focus and geometry only | Created; SSD is intentionally not provided |
 | xdg-activation | RECOMMENDED | wlroots manager; activate only with a seat-backed token | Focus requests | Focus stealing | Token must belong to this seat |
 | wl_data_device_manager | REQUIRED | v3 via wlroots | Clipboard and drag/drop | Cross-client data transfer | Clipboard transfer in the input protocol test; DnD starts pointer drags after serial check |
@@ -26,13 +26,14 @@ Advertising a global is not the same as complete application acceptance.
 | relative pointer | RECOMMENDED | v1 manager | Unfiltered motion | Input routing | Relative motion emitted on pointer motion |
 | keyboard shortcuts inhibit | RECOMMENDED | v1; inhibitors activated | Client shortcut capture | Shortcut authorization | Compositor bindings skipped while the focused surface inhibits |
 | idle notify | RECOMMENDED | v1 notifier | Idle timeouts for external lockers | Session activity | Activity notified on key/pointer events |
-| idle inhibit | RECOMMENDED | v1 manager | Clients may inhibit idle | Power/lock policy | Global created; no compositor-owned idle lock |
-| text-input | RECOMMENDED | v3 manager | IME plumbing | Sensitive text | Manager advertised; no in-process input method |
+| idle inhibit | RECOMMENDED | v1 manager | Clients may inhibit idle | Power/lock policy | Mapped inhibitors call `wlr_idle_notifier_v1_set_inhibited`; inhibitors are ignored while the session is not NORMAL |
+| text-input | RECOMMENDED | v3 manager | IME plumbing | Sensitive text | Enter/leave follow seat keyboard focus; no in-process input method |
+| pointer-gestures | RECOMMENDED | v1 manager | Swipe/pinch/hold forwarding | Input routing | Cursor gesture events forwarded while unlocked; skipped while locked |
 | cursor-shape | RECOMMENDED | v1 | Named cursor requests | Pointer image | Honoured for the focused pointer client after serial check |
 | single-pixel buffer | RECOMMENDED | v1 | Tiny buffers | Buffer lifetime | Advertised |
 | content-type | RECOMMENDED | v1 | Hint for scanout/video | Hint only | Advertised; no scanout policy change |
 | security-context | RECOMMENDED | v1 manager | Nested client metadata | Sandbox identity | Created without a global filter; not a sandbox |
-| session lock | REQUIRED | `ext-session-lock-v1` via wlroots | Secure locking | Normal clients hidden and unfocused while locking/locked; lock client death while LOCKED stays fail-closed | Core lock phases tested; protocol locker spawn unvalidated on hardware |
+| session lock | REQUIRED | `ext-session-lock-v1` via wlroots | Secure locking | Normal clients hidden and unfocused while locking/locked; lock client death while LOCKED stays fail-closed; a later lock client may take over a locked session | Core lock phases plus a headless protocol test for lock/unlock, fail-closed death, and replacement unlock. Hardware lockers and suspend/resume unvalidated |
 | capture / screencopy | CONTROLLED | Not implemented or advertised by Hikaru | Future authorized capture | Sensitive screen contents | `capture_advertised` is rejected by Core validity |
 | XWayland integration | OPTIONAL | Not implemented | Legacy application compatibility | Additional client/isolation boundary | Wayland runtime has no XWayland dependency |
 

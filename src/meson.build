@@ -66,6 +66,13 @@ content_type_header = custom_target('content-type server header',
   input: protocols_dir / 'staging/content-type/content-type-v1.xml',
   output: 'content-type-v1-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+session_lock_xml = protocols_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml'
+session_lock_client_header = custom_target('session-lock client header',
+  input: session_lock_xml, output: 'ext-session-lock-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+session_lock_protocol_code = custom_target('session-lock protocol code',
+  input: session_lock_xml, output: 'ext-session-lock-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,

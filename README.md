@@ -13,7 +13,8 @@ accepts client connections, routes keyboard/pointer input through Core actions,
 derives sheet layout, and shuts down on SIGINT/SIGTERM. A single output adapter
 connects Core-owned configuration transactions to wlroots. Session locking uses
 `ext-session-lock-v1`; Super+o launches an external locker (default `swaylock`)
-rather than faking a lock with a black window.
+rather than faking a lock with a black window. Headless protocol tests cover
+lock/unlock, fail-closed lock-client death, and a replacement lock client.
 
 **This is not yet a certified daily-driver session.** Headless protocol tests and
 Core model tests exist. Ghostty, Firefox, physical outputs, suspend/resume, and
@@ -75,7 +76,7 @@ is installed as `hikaru.desktop`.
 ```bash
 meson setup build/release . --buildtype=release -Db_ndebug=true -Dwarning_level=3 -Dwerror=true
 meson test -C build/release --print-errorlogs
-meson setup build/sanitize . --buildtype=debug -Db_sanitize=address,undefined -Dwarning_level=3 -Dwerror=true
+meson setup build/sanitize . --buildtype=debug -Db_sanitize=address,undefined -Db_lundef=false -Dwarning_level=3 -Dwerror=true
 meson test -C build/sanitize --print-errorlogs
 meson setup build/analyze . --buildtype=debug -Dc_args=-fanalyzer -Dwarning_level=3 -Dwerror=true
 meson compile -C build/analyze
@@ -87,6 +88,8 @@ env -u LD_LIBRARY_PATH build/tests/test_runtime "$PWD/build/stage/usr/local/bin/
 
 Assertions remain enabled in tests even for release builds. Sanitizers cover
 project code; distribution wlroots/Wayland libraries are not instrumented.
+On toolchains where Clang's sanitizer runtime is incomplete, use `CC=gcc`.
+`b_lundef=false` is required for sanitizer linking with some Clang/GCC setups.
 No Ghostty, Firefox, physical output, suspend/resume, or battery result is claimed
 unless a gate ledger records a specific run.
 

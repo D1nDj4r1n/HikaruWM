@@ -13,6 +13,7 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
@@ -108,6 +109,50 @@ static void reconcile_all(struct hikaru_shell_adapter *adapter) {
     hikaru_shell_reconcile(adapter, &changes);
 }
 
+static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {
+    bool inhibited = false;
+    if (adapter->idle_inhibit != NULL && adapter->core->lock == HIKARU_LOCK_NORMAL) {
+        struct wlr_idle_inhibitor_v1 *inhibitor;
+        wl_list_for_each(inhibitor, &adapter->idle_inhibit->inhibitors, link) {
+            if (inhibitor->surface != NULL && inhibitor->surface->mapped) {
+                inhibited = true;
+                break;
+            }
+        }
+    }
+    if (adapter->idle != NULL) {
+        wlr_idle_notifier_v1_set_inhibited(adapter->idle, inhibited);
+    }
+}
+
+static void hikaru_shell_focus_text_inputs(struct hikaru_shell_adapter *adapter,
+        struct wlr_surface *surface) {
+    if (adapter->text_input == NULL) {
+        return;
+    }
+    struct wlr_text_input_v3 *text_input;
+    wl_list_for_each(text_input, &adapter->text_input->text_inputs, link) {
+        if (text_input->seat != NULL && text_input->seat != adapter->seat) {
+            continue;
+        }
+        if (text_input->focused_surface == surface) {
+            continue;
+        }
+        if (text_input->focused_surface != NULL) {
+            wlr_text_input_v3_send_leave(text_input);
+        }
+        if (surface != NULL) {
+            wlr_text_input_v3_send_enter(text_input, surface);
+        }
+    }
+}
+
+static void hikaru_shell_refresh_aux(struct hikaru_shell_adapter *adapter) {
+    hikaru_shell_refresh_idle(adapter);
+    hikaru_shell_focus_text_inputs(adapter, adapter->seat != NULL ?
+        adapter->seat->keyboard_state.focused_surface : NULL);
+}
+
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         const struct hikaru_change_set *changes) {
     if (changes == NULL) {
@@ -162,23 +207,19 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     if (adapter->lock != NULL) {
         hikaru_lock_reconcile(adapter->lock);
     }
-    if (wlr_seat_keyboard_has_grab(adapter->seat) || adapter->core->lock != HIKARU_LOCK_NORMAL) {
-        wl_signal_emit_mutable(&adapter->changed, NULL);
-        return;
+    if (!(wlr_seat_keyboard_has_grab(adapter->seat) || adapter->core->lock != HIKARU_LOCK_NORMAL) &&
+        adapter->seat->keyboard_state.focused_surface != focused) {
+        if (focused == NULL) {
+            wlr_seat_keyboard_notify_clear_focus(adapter->seat);
+        } else {
+            struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->seat);
+            struct wlr_keyboard_modifiers modifiers = {0};
+            wlr_seat_keyboard_notify_enter(adapter->seat, focused,
+                adapter->core->input.pressed_keys, adapter->core->input.pressed_key_count,
+                keyboard != NULL ? &keyboard->modifiers : &modifiers);
+        }
     }
-    if (adapter->seat->keyboard_state.focused_surface == focused) {
-        wl_signal_emit_mutable(&adapter->changed, NULL);
-        return;
-    }
-    if (focused == NULL) {
-        wlr_seat_keyboard_notify_clear_focus(adapter->seat);
-    } else {
-        struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->seat);
-        struct wlr_keyboard_modifiers modifiers = {0};
-        wlr_seat_keyboard_notify_enter(adapter->seat, focused,
-            adapter->core->input.pressed_keys, adapter->core->input.pressed_key_count,
-            keyboard != NULL ? &keyboard->modifiers : &modifiers);
-    }
+    hikaru_shell_refresh_aux(adapter);
     wl_signal_emit_mutable(&adapter->changed, NULL);
 }
 
@@ -366,10 +407,12 @@ static void handle_commit(struct wl_listener *listener, void *data) {
     }
     if (binding->xdg->initial_commit) {
         if (binding->view_id >= 0) {
-            wlr_xdg_toplevel_set_wm_capabilities(binding->xdg->toplevel,
-                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
-                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
-                WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
+            if (wl_resource_get_version(binding->xdg->toplevel->resource) >= 5) {
+                wlr_xdg_toplevel_set_wm_capabilities(binding->xdg->toplevel,
+                    WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+                    WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN |
+                    WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
+            }
             struct hikaru_view_presentation presentation;
             if (hikaru_state_view_presentation(binding->adapter->core, binding->view_id, &presentation)) {
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
@@ -763,6 +806,42 @@ static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
     }
 }
 
+struct hikaru_idle_inhibitor {
+    struct hikaru_shell_adapter *adapter;
+    struct wl_listener destroy;
+};
+
+static void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_idle_inhibitor *watch = wl_container_of(listener, watch, destroy);
+    (void)data;
+    struct hikaru_shell_adapter *adapter = watch->adapter;
+    remove_listener(&watch->destroy);
+    free(watch);
+    hikaru_shell_refresh_idle(adapter);
+}
+
+static void handle_new_idle_inhibitor(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_idle_inhibitor);
+    struct wlr_idle_inhibitor_v1 *inhibitor = data;
+    struct hikaru_idle_inhibitor *watch = calloc(1, sizeof(*watch));
+    if (watch == NULL || inhibitor == NULL) {
+        free(watch);
+        return;
+    }
+    watch->adapter = adapter;
+    watch->destroy.notify = handle_idle_inhibitor_destroy;
+    wl_list_init(&watch->destroy.link);
+    wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
+    hikaru_shell_refresh_idle(adapter);
+}
+
+static void handle_new_text_input(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_text_input);
+    (void)data;
+    hikaru_shell_focus_text_inputs(adapter, adapter->seat != NULL ?
+        adapter->seat->keyboard_state.focused_surface : NULL);
+}
+
 static void handle_cursor_shape_request(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, cursor_shape_request);
     const struct wlr_cursor_shape_manager_v1_request_set_shape_event *event = data;
@@ -782,12 +861,12 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         &adapter->request_selection, &adapter->selection_changed, &adapter->request_primary,
         &adapter->primary_changed, &adapter->request_drag, &adapter->start_drag, &adapter->new_decoration,
         &adapter->request_activate, &adapter->new_constraint, &adapter->new_inhibitor,
-        &adapter->cursor_shape_request
+        &adapter->new_idle_inhibitor, &adapter->new_text_input, &adapter->cursor_shape_request
     };
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) {
         wl_list_init(&listeners[index]->link);
     }
-    adapter->xdg_shell = wlr_xdg_shell_create(display, 3);
+    adapter->xdg_shell = wlr_xdg_shell_create(display, 5);
     if (adapter->xdg_shell == NULL || wlr_data_device_manager_create(display) == NULL ||
         wlr_primary_selection_v1_device_manager_create(display) == NULL) {
         return false;
@@ -804,6 +883,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->shortcuts = wlr_keyboard_shortcuts_inhibit_v1_create(display);
     adapter->idle = wlr_idle_notifier_v1_create(display);
     adapter->idle_inhibit = wlr_idle_inhibit_v1_create(display);
+    adapter->gestures = wlr_pointer_gestures_v1_create(display);
     adapter->text_input = wlr_text_input_manager_v3_create(display);
     adapter->cursor_shape = wlr_cursor_shape_manager_v1_create(display, 1);
 
@@ -821,6 +901,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->request_activate.notify = handle_request_activate;
     adapter->new_constraint.notify = handle_new_constraint;
     adapter->new_inhibitor.notify = handle_new_inhibitor;
+    adapter->new_idle_inhibitor.notify = handle_new_idle_inhibitor;
+    adapter->new_text_input.notify = handle_new_text_input;
     adapter->cursor_shape_request.notify = handle_cursor_shape_request;
     wl_display_add_client_created_listener(display, &adapter->new_client);
     wl_signal_add(&compositor->events.new_surface, &adapter->new_surface);
@@ -844,6 +926,12 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     if (adapter->shortcuts != NULL) {
         wl_signal_add(&adapter->shortcuts->events.new_inhibitor, &adapter->new_inhibitor);
     }
+    if (adapter->idle_inhibit != NULL) {
+        wl_signal_add(&adapter->idle_inhibit->events.new_inhibitor, &adapter->new_idle_inhibitor);
+    }
+    if (adapter->text_input != NULL) {
+        wl_signal_add(&adapter->text_input->events.text_input, &adapter->new_text_input);
+    }
     if (adapter->cursor_shape != NULL) {
         wl_signal_add(&adapter->cursor_shape->events.request_set_shape, &adapter->cursor_shape_request);
     }
@@ -865,6 +953,8 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->request_activate);
     remove_listener(&adapter->new_constraint);
     remove_listener(&adapter->new_inhibitor);
+    remove_listener(&adapter->new_idle_inhibitor);
+    remove_listener(&adapter->new_text_input);
     remove_listener(&adapter->cursor_shape_request);
     struct hikaru_client_binding *client, *temporary;
     wl_list_for_each_safe(client, temporary, &adapter->clients, link) {

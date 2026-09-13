@@ -46,18 +46,31 @@ static int enabled_outputs(struct hikaru_lock_adapter *adapter) {
 }
 
 static void maybe_send_locked(struct hikaru_lock_adapter *adapter) {
-    if (adapter->lock == NULL || adapter->shell->core->lock != HIKARU_LOCK_LOCKING) {
+    if (adapter->lock == NULL || adapter->locked_event_sent) {
         return;
     }
     const int outputs = enabled_outputs(adapter);
-    if (outputs > 0 && mapped_lock_surfaces(adapter) >= outputs) {
+    if (mapped_lock_surfaces(adapter) < outputs) {
+        return;
+    }
+    hikaru_state *core = adapter->shell->core;
+    if (core->lock == HIKARU_LOCK_LOCKING) {
         struct hikaru_change_set changes;
-        if (hikaru_state_apply_action(adapter->shell->core,
+        if (!hikaru_state_apply_action(core,
                 &(struct hikaru_action){ .type = HIKARU_ACTION_LOCK_READY }, &changes)) {
-            wlr_session_lock_v1_send_locked(adapter->lock);
-            hikaru_shell_reconcile(adapter->shell, &changes);
-            fprintf(stderr, "Hikaru: session locked\n");
+            return;
         }
+        wlr_session_lock_v1_send_locked(adapter->lock);
+        adapter->locked_event_sent = true;
+        hikaru_shell_reconcile(adapter->shell, &changes);
+        fprintf(stderr, "Hikaru: session locked\n");
+        return;
+    }
+    if (core->lock == HIKARU_LOCK_LOCKED) {
+        wlr_session_lock_v1_send_locked(adapter->lock);
+        adapter->locked_event_sent = true;
+        hikaru_lock_reconcile(adapter);
+        fprintf(stderr, "Hikaru: session lock client replaced\n");
     }
 }
 
@@ -125,6 +138,7 @@ static void destroy_lock(struct hikaru_lock_adapter *adapter, bool unlocked) {
     reset_listener(&adapter->lock_unlock);
     reset_listener(&adapter->lock_destroy);
     adapter->lock = NULL;
+    adapter->locked_event_sent = false;
     struct hikaru_change_set changes;
     hikaru_state *core = adapter->shell->core;
     if (unlocked || core->lock == HIKARU_LOCK_LOCKING) {
@@ -151,24 +165,33 @@ static void handle_lock_destroy(struct wl_listener *listener, void *data) {
 static void handle_new_lock(struct wl_listener *listener, void *data) {
     struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, new_lock);
     struct wlr_session_lock_v1 *lock = data;
-    if (adapter->lock != NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    hikaru_state *core = adapter->shell->core;
+    if (adapter->lock != NULL ||
+        (core->lock != HIKARU_LOCK_NORMAL && core->lock != HIKARU_LOCK_LOCKED)) {
         wlr_session_lock_v1_destroy(lock);
         return;
     }
-    struct hikaru_change_set changes;
-    if (!hikaru_state_apply_action(adapter->shell->core,
-            &(struct hikaru_action){ .type = HIKARU_ACTION_LOCK }, &changes)) {
-        wlr_session_lock_v1_destroy(lock);
-        return;
+    struct hikaru_change_set changes = {0};
+    if (core->lock == HIKARU_LOCK_NORMAL) {
+        if (!hikaru_state_apply_action(core,
+                &(struct hikaru_action){ .type = HIKARU_ACTION_LOCK }, &changes)) {
+            wlr_session_lock_v1_destroy(lock);
+            return;
+        }
     }
     adapter->lock = lock;
+    adapter->locked_event_sent = false;
     adapter->lock_new_surface.notify = handle_new_surface;
     adapter->lock_unlock.notify = handle_unlock;
     adapter->lock_destroy.notify = handle_lock_destroy;
     wl_signal_add(&lock->events.new_surface, &adapter->lock_new_surface);
     wl_signal_add(&lock->events.unlock, &adapter->lock_unlock);
     wl_signal_add(&lock->events.destroy, &adapter->lock_destroy);
-    hikaru_shell_reconcile(adapter->shell, &changes);
+    if (changes.flags != 0) {
+        hikaru_shell_reconcile(adapter->shell, &changes);
+    } else {
+        hikaru_lock_reconcile(adapter);
+    }
     fprintf(stderr, "Hikaru: session locking\n");
     maybe_send_locked(adapter);
 }
@@ -207,6 +230,7 @@ bool hikaru_lock_owns_surface(struct hikaru_lock_adapter *adapter, struct wlr_su
     if (adapter == NULL || surface == NULL) {
         return false;
     }
+    surface = wlr_surface_get_root_surface(surface);
     struct hikaru_lock_surface *candidate;
     wl_list_for_each(candidate, &adapter->surfaces, link) {
         if (candidate->lock_surface != NULL && candidate->lock_surface->surface == surface) {

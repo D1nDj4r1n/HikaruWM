@@ -12,7 +12,9 @@ physical hardware.
 
 ## Evidence
 
-- **E8 - Config/IPC/lock model (2026-09-13):** Typed configuration, `hikaructl` command encoding, Core lock/layout/group/mark actions, and session-lock adapter code exist in-tree. Unit tests cover the config parser and IPC command replies. Super+o requests an external locker process; Core LOCKING begins when an `ext-session-lock-v1` client connects. No physical lock/unlock or Ghostty-under-lock run is recorded here.
+- **E10 - Session lock protocol and sanitizer matrix (2026-09-13):** Headless `ext-session-lock-v1` client locked, unlocked, died fail-closed while LOCKED, and a replacement lock client unlocked. `hikaructl security` observed `lock=locked` / `contents_exposed=0` and restoration to `lock=normal`. GCC 13.3 ASan/UBSan (`-Db_lundef=false -Dwerror=true`) and GCC release `-Dwerror=true` each ran 13/13 tests. GCC `-fanalyzer -Dwerror=true` compiled. Clang 18 debug also ran 13/13. This machine has no Ghostty package and no GPU; physical lockers, nested sessions, and Ghostty-under-lock are not recorded.
+- **E9 - xdg-shell v5 and tiled pointer hit-testing (2026-09-13):** xdg-shell is advertised at v5. `wm_capabilities` is sent only when the toplevel resource version is at least 5, so v3 test clients no longer abort the compositor. Input protocol pointer motions target tiled column geometry for 64×64 buffers. Trailing newlines were restored for `-Wnewline-eof`.
+- **E8 - Config/IPC/lock model (2026-09-13):** Typed configuration, `hikaructl` command encoding, Core lock/layout/group/mark actions, and session-lock adapter code exist in-tree. Unit tests cover the config parser and IPC command replies. Super+o requests an external locker process; Core LOCKING begins when an `ext-session-lock-v1` client connects. IPC `lock`/`reload` flag bits are stripped before sending the reply. No physical lock/unlock or Ghostty-under-lock run is recorded here.
 - **E7 - Managed applications (2026-09-13):** The shared shell adapter tracks real Wayland clients/surfaces and Core views. Tests cover multiple toplevels, transient parents, nested popups, map/unmap/remap, configure acknowledgement, frame callbacks, and rapid destruction. Ghostty 1.3.1 and foot 1.16.2 mapped and completed controlled termination against Hikaru headless/Pixman in an earlier slice. That is startup/map/teardown evidence only.
 - **E1 - Core:** [model regression](../../tests/test_core_state.c) covers identities, focus repair, output transactions, derived split/stack/fullscreen layout, sheets, groups, marks, and lock phases.
 - **E2 - Runtime:** [independent client test](../../tests/test_runtime.c) covers discovery, seat/output metadata, SHM surfaces, SIGINT/SIGTERM, live-client shutdown, invalid backend, renderer fallback, and unsafe runtime directory rejection.
@@ -29,10 +31,10 @@ GPU recovery, performance, or battery result is claimed.
 ## Slice Record
 
 - **Basic managed-window lifecycle: SLICE COMPLETE** for client/surface/view association, map/unmap, transients, and ungrabbed popups. The full Client/Surface/View Gate remains IN PROGRESS.
-- **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, and a KEY_E enter/release regression exist in the input protocol test. Shortcut inhibit, relative pointer, and constraints are implemented at adapter level without hardware certification.
+- **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, a KEY_E enter/release regression, and a serial-checked xdg popup grab exist in the input protocol test. Shortcut inhibit, relative pointer, pointer gestures, and constraints are implemented at adapter level without hardware certification.
 - **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen are Core-derived. Ghostty navigation on real outputs is not recorded.
-- **IPC/config/lock: IN PROGRESS.** hikaructl, data-only config, and ext-session-lock exist. External locker spawn and fail-closed lock-client death are coded, not hardware-certified.
-- **Next selected slice:** Headless/sanitizer regression of this tree, then Ghostty interactive validation on a machine with a GPU and the real terminal binary.
+- **IPC/config/lock: IN PROGRESS.** hikaructl, data-only config, and ext-session-lock exist. Headless protocol lock/unlock, fail-closed lock-client death, and replacement-locker unlock are tested. External locker spawn and hardware lock/unlock are not certified.
+- **Next selected slice:** Ghostty interactive validation on a machine with a GPU and the real terminal binary; physical outputs; popup grab dismissal edge cases; optional XWayland.
 
 ## Status Summary
 
@@ -40,19 +42,19 @@ GPU recovery, performance, or battery result is claimed.
 | --- | --- | --- | --- |
 | 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md). |
 | 1 | Hikaru identity | IN PROGRESS | hikaru, hikaructl, session file, config path, logs, and version strings use Hikaru. Packaging beyond Meson install remains thin. |
-| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E4 matrix needs rerun after this slice. |
+| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E4/E10: debug, GCC release werror, and GCC ASan/UBSan each ran the current 13-test suite. |
 | 3 | Runtime foundation | IN PROGRESS | Display, backend, seat, adapters, IPC socket, shutdown; physical/nested unvalidated. |
-| 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grabs incomplete. |
-| 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes; real-device/Ghostty matrix outstanding. |
+| 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grab serial-checked; click-outside dismissal unvalidated. |
+| 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures; real-device/Ghostty matrix outstanding. |
 | 6 | Core user model | IN PROGRESS | Workspaces, sheets, groups, marks, and actions exist; daily navigation unvalidated. |
 | 7 | Layout | IN PROGRESS | Deterministic Core presentation for split/stack/full, float, max, fullscreen. Renderer-independent tests exist; interactive resize/move lightly covered. |
 | 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions; physical hotplug unvalidated. |
 | 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; mixed-scale apps unvalidated. |
 | 10 | Rendering | IN PROGRESS | Scene damage path plus presentation-time hook; scanout/video unvalidated. |
 | 11 | Application compatibility | NOT STARTED | No current Ghostty/Firefox interactive matrix for this slice. |
-| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grabs incomplete. |
+| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grab serial-checked in the input protocol test; click-outside dismissal and hardware menus unvalidated. |
 | 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize exist; video/scanout unvalidated. |
-| 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; hardware lock/unlock unvalidated. |
+| 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; headless lock/unlock/fail-closed/replacement tested (E10). Hardware lock/unlock and suspend/resume unvalidated. |
 | 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600, no capture global; no security audit. |
 | 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; command unit tests exist. |
 | 17 | Configuration | IN PROGRESS | Parse/validate/typed apply/reload-keep-old; live reload on a daily session unvalidated. |
@@ -86,9 +88,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Existing source/build/runtime identity uses Hikaru; complete future packaging, configuration, control CLI, and session naming.
 - **Required tests:** Help/version, installed runtime, and future installed-product identity audit.
 - **Required real-world validation:** Full installed session interaction remains outstanding.
-- **Evidence:** E2/E6; standard Wayland `wayland-N` socket naming intentionally retained.
+- **Evidence:** E2/E6/E10; standard Wayland `wayland-N` socket naming intentionally retained.
 - **Known limitations:** Historical Hikari references remain in engineering guidance where they describe provenance or assumptions.
-- **Blocking issues:** Packaging, session files, configuration, and hikaructl are absent.
+- **Blocking issues:** Distribution packaging beyond Meson install remains thin.
 - **Date:** 2026-09-13
 
 ## Gate 2: Build and Test Foundation
@@ -98,8 +100,8 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Meson setup, compile, and test paths.
 - **Required tests:** Repeatable debug, release, ASan/UBSan, warning, and test commands documented and exercised.
 - **Required real-world validation:** Reproduction on another supported installation remains outstanding.
-- **Evidence:** E4/E5/E6: five tests passed in each runtime build; static analysis completed without diagnostics.
-- **Known limitations:** No CI; distribution libraries are not sanitizer-instrumented; other toolchains unvalidated.
+- **Evidence:** E4/E5/E6/E10: current 13-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled without diagnostics.
+- **Known limitations:** CI is Ubuntu 24.04 only; distribution libraries are not sanitizer-instrumented; Clang ASan runtime was incomplete on one development image (GCC used for sanitizers).
 - **Blocking issues:** No observed critical build failure in the validated environment.
 - **Date:** 2026-09-13
 
@@ -153,14 +155,14 @@ GPU recovery, performance, or battery result is claimed.
 
 ## Gate 7: Layout
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Window geometry, placement, stacking, and layout policy.
 - **Required implementation:** Deterministic window arrangement, resize/move, floating, fullscreen interaction, and workspace/sheet changes.
 - **Required tests:** Renderer-independent layout cases and constraints.
 - **Required real-world validation:** Arrange and navigate real windows predictably.
-- **Evidence:** No window layout evidence; output placement in E3 is a different scope.
-- **Known limitations:** Core views have no managed window geometry.
-- **Blocking issues:** Client/view integration and layout implementation absent.
+- **Evidence:** E1; split/stack/full, float, maximize, and fullscreen presentation are Core-derived. Interactive move/resize is lightly covered.
+- **Known limitations:** Daily navigation and mixed floating/tiled ergonomics unvalidated on hardware.
+- **Blocking issues:** Ghostty/Firefox layout acceptance missing.
 - **Date:** 2026-09-13
 
 ## Gate 8: Outputs and Multi-Monitor
@@ -237,14 +239,14 @@ GPU recovery, performance, or battery result is claimed.
 
 ## Gate 14: Session Lock
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Security boundary NORMAL -> LOCKING -> LOCKED -> UNLOCKING -> NORMAL.
 - **Required implementation:** Deny normal input/focus/content while locked, explicit unlock, and secure failure behavior.
 - **Required tests:** Lock/unlock, client activity/destruction, output changes, focus events, and lock-client failure.
 - **Required real-world validation:** Locking and suspend/resume on a real session.
-- **Evidence:** None; the rendered background is not a lock implementation.
-- **Known limitations:** No protection for session contents or input is claimed.
-- **Blocking issues:** Security state and lock protocol absent; do not use as a protected login session.
+- **Evidence:** E1/E10: Core phases plus headless protocol lock/unlock, fail-closed death, and replacement locker. Super+o/`hikaructl lock` spawn an external locker and do not Core-lock by themselves.
+- **Known limitations:** No hardware locker, nested session, or suspend/resume evidence. Fail-closed death leaves a blank locked session until a new lock client appears.
+- **Blocking issues:** Do not treat this as a certified protected login session.
 - **Date:** 2026-09-13
 
 ## Gate 15: Security Hardening
@@ -266,21 +268,21 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** hikaructl over an authorized Unix socket for state, outputs, views, focus, contexts, input, renderer, security, lock, and reload; reject arbitrary shell execution.
 - **Required tests:** Framing, malformed input, authorization, lifetime, and command behavior.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
-- **Evidence:** E2/E6 for local runtime/output logs and help/version only.
-- **Known limitations:** The Wayland socket is not a control IPC implementation.
-- **Blocking issues:** Control protocol, authorization, and hikaructl absent.
+- **Evidence:** E8/E10: command unit tests plus live `hikaructl` against a headless runtime during the session-lock protocol test. Socket mode 0600.
+- **Known limitations:** No authorization beyond Unix socket credentials/mode; not a remote admin API.
+- **Blocking issues:** Daily-session diagnostic use unvalidated.
 - **Date:** 2026-09-13
 
 ## Gate 17: Configuration
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Parse -> validate -> typed configuration -> runtime.
 - **Required implementation:** Startup and appropriately reloadable data-only configuration, atomic validation, and diagnostics.
 - **Required tests:** Valid/invalid inputs, failure preservation, reload, and resource bounds.
 - **Required real-world validation:** Install and reload configuration without losing a working session.
-- **Evidence:** No Hikaru configuration implementation; wlroots environment selection is infrastructure, not this gate.
-- **Known limitations:** No configuration parser or typed reload path.
-- **Blocking issues:** Configuration schema and implementation absent.
+- **Evidence:** E8; parser/unit tests and invalid-reload-keeps-session in runtime. Sample `/etc/hikaru/hikaru.conf`.
+- **Known limitations:** Live reload on a daily session unvalidated. Commands must be unqualified names.
+- **Blocking issues:** Hardware/session reload acceptance outstanding.
 - **Date:** 2026-09-13
 
 ## Gate 18: XWayland

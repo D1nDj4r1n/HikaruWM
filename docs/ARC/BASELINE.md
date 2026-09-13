@@ -77,7 +77,7 @@ Meson
   -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input adapters
        -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
   -> hikaru runtime
-  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input
+  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_application
 ```
 
 Core remains independent of wlroots. Protocol surfaces are associated with Core
@@ -109,11 +109,9 @@ meson test -C build/sanitize --print-errorlogs
 meson compile -C build/analyze
 ```
 
-Result: five tests passed in each build (core model, runtime lifecycle, output
-lifecycle, help, version). Release and combined ASan/UBSan builds used warning
-level 3 and warnings-as-errors. GCC `-fanalyzer` completed without diagnostics.
-A staged installation passed `hikaru --version` and the independent client test
-without `LD_LIBRARY_PATH`. Commands are in the [README](../../README.md).
+Result: thirteen tests passed in Clang debug, GCC release werror, and GCC
+ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
+and Ghostty/Firefox/physical hardware are not claimed by this baseline.
 
 This validates only the model and headless runtime. It does not validate real
 application windows, physical devices, GPU rendering, or daily-driver operation.
@@ -129,7 +127,6 @@ Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: connect stable Client, SurfaceTree, and View lifetimes through xdg-shell
-and reconciliation, followed by input and window layout. A rendered background
-and protocol surfaces do not establish application usability. Session security,
-Ghostty/Firefox acceptance, and physical display validation remain required.
+Next: Ghostty/Firefox interactive acceptance, physical outputs, optional
+XWayland, and remaining popup-dismissal/IME/input-method work. Headless protocol
+coverage is not daily-driver certification.

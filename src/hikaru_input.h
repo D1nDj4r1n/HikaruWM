@@ -33,6 +33,14 @@ struct hikaru_input_adapter {
     struct wl_listener button;
     struct wl_listener axis;
     struct wl_listener frame;
+    struct wl_listener swipe_begin;
+    struct wl_listener swipe_update;
+    struct wl_listener swipe_end;
+    struct wl_listener pinch_begin;
+    struct wl_listener pinch_update;
+    struct wl_listener pinch_end;
+    struct wl_listener hold_begin;
+    struct wl_listener hold_end;
     struct wl_listener request_cursor;
     struct wl_listener cursor_shape;
     struct wl_listener shell_changed;

@@ -52,6 +52,13 @@ test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
 
+test_lock = executable('test_lock', 'test_lock.c',
+  session_lock_client_header,
+  session_lock_protocol_code,
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
+
 test_application = executable('test_application', 'test_application.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 foot = find_program('foot', required: false)

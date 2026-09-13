@@ -486,6 +486,7 @@ struct test_window {
     unsigned configures;
     bool frame_done;
     bool popup_configured;
+    bool popup_done;
 };
 
 static void window_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
@@ -524,8 +525,9 @@ static void popup_configure(void *data, struct xdg_popup *popup,
 }
 
 static void popup_done(void *data, struct xdg_popup *popup) {
-    (void)data;
+    struct test_window *window = data;
     (void)popup;
+    window->popup_done = true;
 }
 
 static void popup_repositioned(void *data, struct xdg_popup *popup, uint32_t token) {
@@ -548,7 +550,7 @@ static void frame_done(void *data, struct wl_callback *callback, uint32_t time) 
 static const struct wl_callback_listener frame_listener = { .done = frame_done };
 
 static void create_window(struct wl_display *display, struct test_client *client,
-        struct test_window *window, struct test_window *parent, bool popup) {
+        struct test_window *window, struct test_window *parent, bool popup, bool grab) {
     *window = (struct test_window){0};
     window->surface = wl_compositor_create_surface(client->compositor);
     window->xdg = xdg_wm_base_get_xdg_surface(client->wm_base, window->surface);
@@ -563,6 +565,10 @@ static void create_window(struct wl_display *display, struct test_client *client
             XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
         window->popup = xdg_surface_get_popup(window->xdg, parent->xdg, positioner);
         assert(xdg_popup_add_listener(window->popup, &popup_listener, window) == 0);
+        if (grab) {
+            assert(client->seat != NULL && client->last_serial != 0);
+            xdg_popup_grab(window->popup, client->seat, client->last_serial);
+        }
         xdg_positioner_destroy(positioner);
     } else {
         window->toplevel = xdg_surface_get_toplevel(window->xdg);
@@ -628,9 +634,9 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     wl_shm_pool_destroy(pool);
     close(buffer_fd);
     struct test_window parent, dialog, popup, nested;
-    create_window(display, client, &parent, NULL, false);
+    create_window(display, client, &parent, NULL, false, false);
     map_window(display, &parent, buffer, visible);
-    create_window(display, client, &dialog, &parent, false);
+    create_window(display, client, &dialog, &parent, false, false);
     map_window(display, &dialog, buffer, visible);
     const unsigned previous_configures = dialog.configures;
     xdg_toplevel_set_fullscreen(dialog.toplevel, NULL);
@@ -639,9 +645,9 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     xdg_toplevel_unset_fullscreen(dialog.toplevel);
     xdg_toplevel_set_maximized(dialog.toplevel);
     assert(wl_display_roundtrip(display) >= 0);
-    create_window(display, client, &popup, &parent, true);
+    create_window(display, client, &popup, &parent, true, false);
     map_window(display, &popup, popup_buffer, visible);
-    create_window(display, client, &nested, &popup, true);
+    create_window(display, client, &nested, &popup, true, false);
     map_window(display, &nested, popup_buffer, visible);
     destroy_window(&nested, false);
     destroy_window(&popup, false);
@@ -656,12 +662,12 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     destroy_window(&parent, false);
     assert(wl_display_roundtrip(display) >= 0);
     for (int cycle = 0; cycle < 20; ++cycle) {
-        create_window(display, client, &parent, NULL, false);
+        create_window(display, client, &parent, NULL, false, false);
         map_window(display, &parent, buffer, visible);
         destroy_window(&parent, false);
         assert(wl_display_roundtrip(display) >= 0);
     }
-    create_window(display, client, &parent, NULL, false);
+    create_window(display, client, &parent, NULL, false, false);
     map_window(display, &parent, buffer, visible);
     destroy_window(&parent, true);
     wl_buffer_destroy(popup_buffer);
@@ -778,19 +784,25 @@ static struct wl_display *connect_input_client(const char *socket, struct test_c
     return display;
 }
 
-static struct wl_buffer *input_buffer(struct test_client *client) {
+static struct wl_buffer *input_buffer_size(struct test_client *client, int width, int height) {
     char filename[] = "/tmp/hikaru-input-buffer-XXXXXX";
     const int descriptor = mkstemp(filename);
-    assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, 64 * 64 * 4) == 0);
-    void *pixels = mmap(NULL, 64 * 64 * 4, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
+    const int stride = width * 4;
+    const int bytes = stride * height;
+    assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, bytes) == 0);
+    void *pixels = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
     assert(pixels != MAP_FAILED);
-    memset(pixels, 0xff, 64 * 64 * 4);
-    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, descriptor, 64 * 64 * 4);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 64 * 4, WL_SHM_FORMAT_ARGB8888);
+    memset(pixels, 0xff, (size_t)bytes);
+    struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, descriptor, bytes);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(descriptor);
-    assert(munmap(pixels, 64 * 64 * 4) == 0);
+    assert(munmap(pixels, (size_t)bytes) == 0);
     return buffer;
+}
+
+static struct wl_buffer *input_buffer(struct test_client *client) {
+    return input_buffer_size(client, 64, 64);
 }
 
 static void disconnect_input_client(struct wl_display *display, struct wl_registry *registry,
@@ -820,7 +832,7 @@ static int test_input_client(const char *socket, int control) {
     struct wl_display *first_display = connect_input_client(socket, &first, &first_registry);
     struct wl_buffer *first_buffer = input_buffer(&first);
     struct test_window first_window, second_window;
-    create_window(first_display, &first, &first_window, NULL, false);
+    create_window(first_display, &first, &first_window, NULL, false, false);
     map_window(first_display, &first_window, first_buffer, true);
     struct test_input_reply reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     const int first_view = reply.focus_view_id;
@@ -851,7 +863,7 @@ static int test_input_client(const char *socket, int control) {
 
     struct wl_display *second_display = connect_input_client(socket, &second, &second_registry);
     struct wl_buffer *second_buffer = input_buffer(&second);
-    create_window(second_display, &second, &second_window, NULL, false);
+    create_window(second_display, &second, &second_window, NULL, false, false);
     map_window(second_display, &second_window, second_buffer, true);
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
@@ -881,7 +893,37 @@ static int test_input_client(const char *socket, int control) {
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
 
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 100, .y = 100 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 32, .y = 32 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    const uint32_t grab_serial = first.last_serial;
+    assert(grab_serial != 0);
+    first.last_serial = grab_serial;
+    struct wl_buffer *menu_buffer = input_buffer_size(&first, 32, 32);
+    struct test_window menu;
+    create_window(first_display, &first, &menu, &first_window, true, true);
+    map_window(first_display, &menu, menu_buffer, true);
+    assert(!menu.popup_done);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view);
+    destroy_window(&menu, false);
+    wl_proxy_destroy((struct wl_proxy *)menu_buffer);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -32, .y = -32 });
+
+    /* Split layout places the second tiled view in the right column; the test
+     * client commits a 64x64 buffer, so aim at that buffer rather than the
+     * historical floating cascade. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
@@ -891,7 +933,7 @@ static int test_input_client(const char *socket, int control) {
     assert(second.pointer_surface == second_window.surface);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -500, .y = -400 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -367, .y = -567 });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_AXIS });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
@@ -941,12 +983,12 @@ static int test_input_client(const char *socket, int control) {
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     assert(reply.clients == 1 && reply.views == 1 && reply.focus_view_id == first_view && reply.selection_client_id == -1);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 1 });
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -50, .y = -50 });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -400, .y = 0 });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
     assert(wl_display_roundtrip(first_display) >= 0);
-    assert(first.pointer_buttons == 1 && first.pointer_releases == 1);
+    assert(first.pointer_buttons == 2 && first.pointer_releases == 2);
     assert(first.capabilities == 0);
     wl_data_source_destroy(first_source);
     disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);

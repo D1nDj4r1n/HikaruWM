@@ -144,10 +144,10 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             lock_name(core->lock), core->security.session_contents_exposed, core->security.capture_advertised);
     } else if (strcmp(command, "lock") == 0) {
         APPEND("OK locker-requested\n");
-        return (int)used | (1 << 29);
+        return (int)used | HIKARU_IPC_FLAG_LOCKER;
     } else if (strcmp(command, "reload") == 0) {
         APPEND("OK reload-requested\n");
-        return (int)used | (1 << 30);
+        return (int)used | HIKARU_IPC_FLAG_RELOAD;
     } else {
         APPEND("ERR unknown-command\n");
     }
@@ -174,15 +174,21 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
     }
     char reply[8192];
     const int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, command, reply, sizeof(reply));
-    const int length = result & ~(1 << 30);
-    if (length > 0) {
+    if (result < 0) {
+        const char error[] = "ERR\n";
+        send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
+        close(client);
+        return 0;
+    }
+    const int length = result & ~HIKARU_IPC_FLAG_MASK;
+    if (length > 0 && (size_t)length <= sizeof(reply)) {
         send(client, reply, (size_t)length, MSG_NOSIGNAL);
     }
     close(client);
-    if ((result & (1 << 30)) && ipc->reload != NULL) {
+    if ((result & HIKARU_IPC_FLAG_RELOAD) && ipc->reload != NULL) {
         ipc->reload(ipc->userdata);
     }
-    if ((result & (1 << 29)) && ipc->lock != NULL) {
+    if ((result & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
         ipc->lock(ipc->userdata);
     }
     return 0;
@@ -201,24 +207,32 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
         return false;
     }
     unlink(ipc->path);
-    ipc->fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (ipc->fd < 0) {
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) {
         return false;
     }
     struct sockaddr_un address = { .sun_family = AF_UNIX };
     if (strlen(ipc->path) >= sizeof(address.sun_path)) {
-        close(ipc->fd);
-        ipc->fd = -1;
+        close(fd);
         return false;
     }
     memcpy(address.sun_path, ipc->path, strlen(ipc->path) + 1);
-    if (bind(ipc->fd, (struct sockaddr *)&address, sizeof(address)) != 0 ||
-        chmod(ipc->path, 0600) != 0 || listen(ipc->fd, 4) != 0) {
-        close(ipc->fd);
+    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        close(fd);
         unlink(ipc->path);
-        ipc->fd = -1;
         return false;
     }
+    if (chmod(ipc->path, 0600) != 0) {
+        close(fd);
+        unlink(ipc->path);
+        return false;
+    }
+    if (listen(fd, 4) != 0) {
+        close(fd);
+        unlink(ipc->path);
+        return false;
+    }
+    ipc->fd = fd;
     ipc->source = wl_event_loop_add_fd(wl_display_get_event_loop(display), ipc->fd,
         WL_EVENT_READABLE, hikaru_ipc_dispatch, ipc);
     if (ipc->source == NULL) {

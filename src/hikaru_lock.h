@@ -19,6 +19,7 @@ struct hikaru_lock_adapter {
     struct wl_listener lock_new_surface;
     struct wl_listener lock_unlock;
     struct wl_listener lock_destroy;
+    bool locked_event_sent;
 };
 
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell);

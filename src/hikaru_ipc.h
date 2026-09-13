@@ -7,6 +7,10 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
+#define HIKARU_IPC_FLAG_LOCKER (1 << 29)
+#define HIKARU_IPC_FLAG_RELOAD (1 << 30)
+#define HIKARU_IPC_FLAG_MASK (HIKARU_IPC_FLAG_LOCKER | HIKARU_IPC_FLAG_RELOAD)
+
 typedef void (*hikaru_ipc_hook)(void *data);
 
 struct hikaru_ipc {

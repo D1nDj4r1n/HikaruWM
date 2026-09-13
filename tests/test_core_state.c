@@ -291,6 +291,9 @@ static void test_layout_sheets_groups_lock(void) {
     action.type = HIKARU_ACTION_LOCK_READY;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_LOCKED);
+    action.type = HIKARU_ACTION_LOCK;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.lock == HIKARU_LOCK_LOCKED);
     action.type = HIKARU_ACTION_UNLOCK;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_NORMAL && state.focus.view_index == 0);

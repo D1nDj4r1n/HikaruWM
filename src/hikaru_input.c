@@ -19,6 +19,7 @@
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
@@ -456,6 +457,89 @@ static void handle_frame(struct wl_listener *listener, void *data) {
     wlr_seat_pointer_notify_frame(adapter->shell->seat);
 }
 
+static void handle_swipe_begin(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_begin);
+    const struct wlr_pointer_swipe_begin_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    notify_idle(adapter);
+    wlr_pointer_gestures_v1_send_swipe_begin(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->fingers);
+}
+
+static void handle_swipe_update(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_update);
+    const struct wlr_pointer_swipe_update_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    wlr_pointer_gestures_v1_send_swipe_update(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->dx, event->dy);
+}
+
+static void handle_swipe_end(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_end);
+    const struct wlr_pointer_swipe_end_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    wlr_pointer_gestures_v1_send_swipe_end(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->cancelled);
+}
+
+static void handle_pinch_begin(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_begin);
+    const struct wlr_pointer_pinch_begin_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    notify_idle(adapter);
+    wlr_pointer_gestures_v1_send_pinch_begin(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->fingers);
+}
+
+static void handle_pinch_update(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_update);
+    const struct wlr_pointer_pinch_update_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    wlr_pointer_gestures_v1_send_pinch_update(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->dx, event->dy, event->scale, event->rotation);
+}
+
+static void handle_pinch_end(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_end);
+    const struct wlr_pointer_pinch_end_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    wlr_pointer_gestures_v1_send_pinch_end(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->cancelled);
+}
+
+static void handle_hold_begin(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, hold_begin);
+    const struct wlr_pointer_hold_begin_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    notify_idle(adapter);
+    wlr_pointer_gestures_v1_send_hold_begin(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->fingers);
+}
+
+static void handle_hold_end(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, hold_end);
+    const struct wlr_pointer_hold_end_event *event = data;
+    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    wlr_pointer_gestures_v1_send_hold_end(adapter->shell->gestures, adapter->shell->seat,
+        event->time_msec, event->cancelled);
+}
+
 static void handle_cursor_request(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, request_cursor);
     const struct wlr_seat_pointer_request_set_cursor_event *event = data;
@@ -628,7 +712,9 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     wl_list_init(&adapter->devices);
     struct wl_listener *listeners[] = { &adapter->new_input, &adapter->backend_destroy, &adapter->key,
         &adapter->modifiers, &adapter->keyboard_leave, &adapter->keyboard_enter, &adapter->motion, &adapter->absolute, &adapter->button,
-        &adapter->axis, &adapter->frame, &adapter->request_cursor, &adapter->cursor_shape, &adapter->shell_changed,
+        &adapter->axis, &adapter->frame, &adapter->swipe_begin, &adapter->swipe_update, &adapter->swipe_end,
+        &adapter->pinch_begin, &adapter->pinch_update, &adapter->pinch_end, &adapter->hold_begin, &adapter->hold_end,
+        &adapter->request_cursor, &adapter->cursor_shape, &adapter->shell_changed,
         &adapter->constraint_destroy };
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) wl_list_init(&listeners[index]->link);
     adapter->keyboards = wlr_keyboard_group_create();
@@ -652,6 +738,14 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->button.notify = handle_button;
     adapter->axis.notify = handle_axis;
     adapter->frame.notify = handle_frame;
+    adapter->swipe_begin.notify = handle_swipe_begin;
+    adapter->swipe_update.notify = handle_swipe_update;
+    adapter->swipe_end.notify = handle_swipe_end;
+    adapter->pinch_begin.notify = handle_pinch_begin;
+    adapter->pinch_update.notify = handle_pinch_update;
+    adapter->pinch_end.notify = handle_pinch_end;
+    adapter->hold_begin.notify = handle_hold_begin;
+    adapter->hold_end.notify = handle_hold_end;
     adapter->request_cursor.notify = handle_cursor_request;
     adapter->cursor_shape.notify = handle_cursor_shape;
     adapter->shell_changed.notify = handle_shell_changed;
@@ -666,6 +760,14 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     wl_signal_add(&adapter->cursor->events.button, &adapter->button);
     wl_signal_add(&adapter->cursor->events.axis, &adapter->axis);
     wl_signal_add(&adapter->cursor->events.frame, &adapter->frame);
+    wl_signal_add(&adapter->cursor->events.swipe_begin, &adapter->swipe_begin);
+    wl_signal_add(&adapter->cursor->events.swipe_update, &adapter->swipe_update);
+    wl_signal_add(&adapter->cursor->events.swipe_end, &adapter->swipe_end);
+    wl_signal_add(&adapter->cursor->events.pinch_begin, &adapter->pinch_begin);
+    wl_signal_add(&adapter->cursor->events.pinch_update, &adapter->pinch_update);
+    wl_signal_add(&adapter->cursor->events.pinch_end, &adapter->pinch_end);
+    wl_signal_add(&adapter->cursor->events.hold_begin, &adapter->hold_begin);
+    wl_signal_add(&adapter->cursor->events.hold_end, &adapter->hold_end);
     wl_signal_add(&shell->seat->events.request_set_cursor, &adapter->request_cursor);
     wl_signal_add(&shell->changed, &adapter->shell_changed);
     if (shell->cursor_shape != NULL) {
@@ -696,6 +798,14 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->button);
     reset_listener(&adapter->axis);
     reset_listener(&adapter->frame);
+    reset_listener(&adapter->swipe_begin);
+    reset_listener(&adapter->swipe_update);
+    reset_listener(&adapter->swipe_end);
+    reset_listener(&adapter->pinch_begin);
+    reset_listener(&adapter->pinch_update);
+    reset_listener(&adapter->pinch_end);
+    reset_listener(&adapter->hold_begin);
+    reset_listener(&adapter->hold_end);
     reset_listener(&adapter->request_cursor);
     if (adapter->children != NULL) wl_event_source_remove(adapter->children);
     if (adapter->cursor != NULL) wlr_cursor_destroy(adapter->cursor);

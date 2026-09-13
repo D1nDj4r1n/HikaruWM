@@ -15,6 +15,7 @@ struct wlr_relative_pointer_manager_v1;
 struct wlr_keyboard_shortcuts_inhibit_manager_v1;
 struct wlr_idle_notifier_v1;
 struct wlr_idle_inhibit_manager_v1;
+struct wlr_pointer_gestures_v1;
 struct wlr_cursor_shape_manager_v1;
 struct wlr_text_input_manager_v3;
 
@@ -32,6 +33,7 @@ struct hikaru_shell_adapter {
     struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
     struct wlr_idle_notifier_v1 *idle;
     struct wlr_idle_inhibit_manager_v1 *idle_inhibit;
+    struct wlr_pointer_gestures_v1 *gestures;
     struct wlr_cursor_shape_manager_v1 *cursor_shape;
     struct wlr_text_input_manager_v3 *text_input;
     struct wl_list clients;
@@ -50,6 +52,8 @@ struct hikaru_shell_adapter {
     struct wl_listener request_activate;
     struct wl_listener new_constraint;
     struct wl_listener new_inhibitor;
+    struct wl_listener new_idle_inhibitor;
+    struct wl_listener new_text_input;
     struct wl_listener cursor_shape_request;
     struct wl_signal changed;
 };

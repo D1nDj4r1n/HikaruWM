@@ -24,11 +24,14 @@ static void test_ipc_commands(void) {
     assert(strstr(reply, "name=a") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, "security", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "capture_advertised=0") != NULL);
-    int result = hikaru_ipc_handle_command(&state, NULL, "reload", reply, sizeof(reply));
-    assert((result & (1 << 30)) != 0);
+    int     result = hikaru_ipc_handle_command(&state, NULL, "reload", reply, sizeof(reply));
+    assert((result & HIKARU_IPC_FLAG_RELOAD) != 0);
+    assert((result & ~HIKARU_IPC_FLAG_MASK) < (int)sizeof(reply));
     assert(strstr(reply, "reload-requested") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, "lock", reply, sizeof(reply));
-    assert((result & (1 << 29)) != 0);
+    assert((result & HIKARU_IPC_FLAG_LOCKER) != 0);
+    assert((result & ~HIKARU_IPC_FLAG_MASK) == (int)strlen(reply));
+    assert((result & ~HIKARU_IPC_FLAG_MASK) < 64);
     assert(state.lock == HIKARU_LOCK_NORMAL);
     result = hikaru_ipc_handle_command(&state, NULL, "not-a-command", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR") != NULL);
