@@ -55,6 +55,15 @@ and repairs focus; `FOCUS_VIEW`, mark jump, maximize, fullscreen, and float
 restore it. Group toggle hides or shows the focused view's group; if that view
 has no group, it restores the most recently listed hidden group.
 
+## Clipboard and primary selection
+
+Clipboard and primary selection ownership live in Core as client IDs, never as
+payloads. `wl_data_device` and `zwp_primary_selection_device_v1` set-selection
+requests must come from the focused seat client with a valid serial while the
+session is NORMAL. Clearing the source, or disconnecting the owner, resets the
+Core owner. `hikaructl state` reports `selection=` and `primary=`. Hikaru is
+not a clipboard manager.
+
 ## Input and text
 
 Keyboard groups, XKB, repeat, pointer, touch, and tablet tools attach through

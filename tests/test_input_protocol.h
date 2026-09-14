@@ -43,6 +43,7 @@ struct test_input_reply {
     int pointer_confined;
     int ime;
     int ime_grab;
+    int primary_selection_client_id;
 };
 
 #endif

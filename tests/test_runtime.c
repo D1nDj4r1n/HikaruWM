@@ -19,6 +19,7 @@
 #include "relative-pointer-unstable-v1-client-protocol.h"
 #include "pointer-gestures-unstable-v1-client-protocol.h"
 #include "input-method-unstable-v2-client-protocol.h"
+#include "primary-selection-unstable-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -66,6 +67,13 @@ struct test_client {
     int offer_count;
     struct wl_data_offer *selection;
     bool selection_received;
+    struct zwp_primary_selection_device_manager_v1 *primary_manager;
+    struct zwp_primary_selection_device_v1 *primary_device;
+    struct zwp_primary_selection_source_v1 *primary_source;
+    struct zwp_primary_selection_offer_v1 *primary_offers[32];
+    int primary_offer_count;
+    struct zwp_primary_selection_offer_v1 *primary_selection;
+    bool primary_received;
     struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
     bool shortcuts_active;
     struct zwp_pointer_constraints_v1 *constraints;
@@ -393,6 +401,57 @@ static const struct wl_data_source_listener source_listener = {
     .target = source_target, .send = source_send, .cancelled = source_cancel
 };
 
+static void primary_offer_offer(void *data, struct zwp_primary_selection_offer_v1 *offer, const char *mime) {
+    (void)data;
+    (void)offer;
+    (void)mime;
+}
+
+static const struct zwp_primary_selection_offer_v1_listener primary_offer_listener = {
+    .offer = primary_offer_offer
+};
+
+static void primary_data_offer(void *data, struct zwp_primary_selection_device_v1 *device,
+        struct zwp_primary_selection_offer_v1 *offer) {
+    (void)device;
+    struct test_client *client = data;
+    assert(client->primary_offer_count < 32);
+    client->primary_offers[client->primary_offer_count++] = offer;
+    assert(zwp_primary_selection_offer_v1_add_listener(offer, &primary_offer_listener, client) == 0);
+}
+
+static void primary_selection(void *data, struct zwp_primary_selection_device_v1 *device,
+        struct zwp_primary_selection_offer_v1 *offer) {
+    (void)device;
+    struct test_client *client = data;
+    client->primary_selection = offer;
+    client->primary_received = offer != NULL;
+}
+
+static const struct zwp_primary_selection_device_v1_listener primary_device_listener = {
+    .data_offer = primary_data_offer, .selection = primary_selection
+};
+
+static void primary_source_send(void *data, struct zwp_primary_selection_source_v1 *source,
+        const char *mime, int32_t descriptor) {
+    (void)data;
+    (void)source;
+    assert(strcmp(mime, "text/plain;charset=utf-8") == 0);
+    const char payload[] = "hikaru primary regression";
+    assert(write(descriptor, payload, sizeof(payload)) == sizeof(payload));
+    close(descriptor);
+}
+
+static void primary_source_cancelled(void *data, struct zwp_primary_selection_source_v1 *source) {
+    bool *cancelled = data;
+    (void)source;
+    *cancelled = true;
+}
+
+static const struct zwp_primary_selection_source_v1_listener primary_source_listener = {
+    .send = primary_source_send, .cancelled = primary_source_cancelled
+};
+
 static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
     struct test_client *client = data;
     (void)inhibitor;
@@ -634,6 +693,10 @@ static void registry_global(void *data, struct wl_registry *registry,
     } else if (strcmp(interface, "wl_data_device_manager") == 0) {
         assert(version >= 3);
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0) {
+        client->primary_manager = wl_registry_bind(registry, name,
+            &zwp_primary_selection_device_manager_v1_interface, 1);
     } else if (strcmp(interface, "zwlr_output_manager_v1") == 0) {
         client->has_output_manager = true;
     } else if (strcmp(interface, "zxdg_output_manager_v1") == 0) {
@@ -1053,6 +1116,9 @@ static struct wl_display *connect_input_client(const char *socket, struct test_c
     assert(client->keymap != NULL && client->repeat_received && client->pointer != NULL);
     client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
     assert(wl_data_device_add_listener(client->data_device, &data_listener, client) == 0);
+    assert(client->primary_manager != NULL);
+    client->primary_device = zwp_primary_selection_device_manager_v1_get_device(client->primary_manager, client->seat);
+    assert(zwp_primary_selection_device_v1_add_listener(client->primary_device, &primary_device_listener, client) == 0);
     return display;
 }
 
@@ -1084,6 +1150,21 @@ static void disconnect_input_client(struct wl_display *display, struct wl_regist
     for (int index = 0; index < client->offer_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->offers[index]);
     wl_proxy_destroy((struct wl_proxy *)client->data_device);
     wl_proxy_destroy((struct wl_proxy *)client->data_manager);
+    for (int index = 0; index < client->primary_offer_count; ++index) {
+        zwp_primary_selection_offer_v1_destroy(client->primary_offers[index]);
+    }
+    if (client->primary_source != NULL) {
+        zwp_primary_selection_source_v1_destroy(client->primary_source);
+        client->primary_source = NULL;
+    }
+    if (client->primary_device != NULL) {
+        zwp_primary_selection_device_v1_destroy(client->primary_device);
+        client->primary_device = NULL;
+    }
+    if (client->primary_manager != NULL) {
+        zwp_primary_selection_device_manager_v1_destroy(client->primary_manager);
+        client->primary_manager = NULL;
+    }
     if (client->shortcuts != NULL) {
         zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(client->shortcuts);
     }
@@ -1148,6 +1229,16 @@ static int test_input_client(const char *socket, int control) {
     const int selection_owner = reply.selection_client_id;
     assert(selection_owner >= 0 && first.selection_received && first.selection != NULL);
 
+    bool primary_cancelled = false;
+    first.primary_source = zwp_primary_selection_device_manager_v1_create_source(first.primary_manager);
+    assert(zwp_primary_selection_source_v1_add_listener(first.primary_source, &primary_source_listener, &primary_cancelled) == 0);
+    zwp_primary_selection_source_v1_offer(first.primary_source, "text/plain;charset=utf-8");
+    zwp_primary_selection_device_v1_set_selection(first.primary_device, first.primary_source, first_serial);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    const int primary_owner = reply.primary_selection_client_id;
+    assert(primary_owner >= 0 && first.primary_received && first.primary_selection != NULL);
+
     struct wl_display *second_display = connect_input_client(socket, &second, &second_registry);
     struct wl_buffer *second_buffer = input_buffer(&second);
     create_window(second_display, &second, &second_window, NULL, false, false);
@@ -1156,6 +1247,7 @@ static int test_input_client(const char *socket, int control) {
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     const int second_view = reply.focus_view_id;
     assert(second_view != first_view && second.selection != NULL && first.keyboard_surface == NULL);
+    assert(second.primary_selection != NULL);
     wl_data_device_set_selection(first.data_device, NULL, first_serial);
     assert(wl_display_roundtrip(first_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
@@ -1169,6 +1261,18 @@ static int test_input_client(const char *socket, int control) {
     const ssize_t size = read(transfer[0], payload, sizeof(payload));
     close(transfer[0]);
     assert(size == sizeof("hikaru clipboard regression") && strcmp(payload, "hikaru clipboard regression") == 0);
+
+    int primary_transfer[2];
+    assert(pipe(primary_transfer) == 0);
+    zwp_primary_selection_offer_v1_receive(second.primary_selection, "text/plain;charset=utf-8", primary_transfer[1]);
+    close(primary_transfer[1]);
+    assert(wl_display_roundtrip(second_display) >= 0 && wl_display_roundtrip(first_display) >= 0);
+    char primary_payload[64];
+    const ssize_t primary_size = read(primary_transfer[0], primary_payload, sizeof(primary_payload));
+    close(primary_transfer[0]);
+    assert(primary_size == sizeof("hikaru primary regression") &&
+        strcmp(primary_payload, "hikaru primary regression") == 0);
+    assert(!primary_cancelled);
 
     send_key(control, 0, KEY_LEFTMETA, true);
     send_key(control, 0, KEY_TAB, true);
@@ -1412,6 +1516,7 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     assert(reply.clients == 1 && reply.views == 1 && reply.focus_view_id == first_view && reply.selection_client_id == -1);
+    assert(reply.primary_selection_client_id == primary_owner);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 1 });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -400, .y = 0 });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,

@@ -214,7 +214,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .pointer_confined = runtime->input.constraint != NULL &&
             runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED,
         .ime = hikaru_shell_input_method_bound(&runtime->shell),
-        .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL
+        .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL,
+        .primary_selection_client_id = runtime->core.primary_selection_client_id
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));

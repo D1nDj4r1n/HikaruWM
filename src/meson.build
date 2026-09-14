@@ -210,6 +210,14 @@ activation_protocol_code = custom_target('xdg-activation protocol code',
   input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
   output: 'xdg-activation-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+primary_selection_client_header = custom_target('primary-selection client header',
+  input: protocols_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
+  output: 'primary-selection-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+primary_selection_protocol_code = custom_target('primary-selection protocol code',
+  input: protocols_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
+  output: 'primary-selection-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 # wlroots 0.17 implements input-method-v2; wayland-protocols only ships v1.
 input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
 input_method_client_header = custom_target('input-method client header',

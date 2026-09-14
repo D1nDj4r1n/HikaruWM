@@ -169,7 +169,10 @@ static void test_client_ownership(void) {
     assert(state.clients[0].phase == HIKARU_CLIENT_MAPPED || state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
     assert(hikaru_state_request_selection(&state, first_client, true, &changes));
     assert(state.selection_client_id == first_client);
+    assert(hikaru_state_request_primary_selection(&state, first_client, true, &changes));
+    assert(state.primary_selection_client_id == first_client);
     assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
     assert(hikaru_state_surface_map(&state, dialog, true, &changes));
     assert(state.focus.view_index == 1);
     assert(hikaru_state_set_mark(&state, "dialog", dialog_view));
@@ -192,6 +195,7 @@ static void test_client_ownership(void) {
     assert(!hikaru_state_request_selection(&state, first_client, false, &changes));
     assert(hikaru_state_disconnect_client(&state, first_client, &changes));
     assert(state.selection_client_id == -1);
+    assert(state.primary_selection_client_id == -1);
     assert(state.client_count == 1 && state.surface_count == 1 && state.view_count == 1);
     assert(state.views[0].id == foreign_view && state.focus.view_index == 0 && state.mark_count == 0);
     assert(hikaru_state_is_valid(&state));
