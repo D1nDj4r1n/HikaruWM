@@ -30,6 +30,10 @@ test_runtime = executable(
   xdg_protocol_code,
   shortcuts_inhibit_client_header,
   shortcuts_inhibit_protocol_code,
+  pointer_constraints_client_header,
+  pointer_constraints_protocol_code,
+  relative_pointer_client_header,
+  relative_pointer_protocol_code,
   include_directories: hikaru_inc,
   dependencies: [dependency('wayland-client', version: '>=1.22'), xkb_dep],
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']

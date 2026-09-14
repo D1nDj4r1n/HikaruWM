@@ -34,6 +34,9 @@ struct test_input_reply {
     int pointers;
     int pressed_keys;
     int shortcut_inhibit;
+    int pointer_x;
+    int pointer_y;
+    int pointer_locked;
 };
 
 #endif

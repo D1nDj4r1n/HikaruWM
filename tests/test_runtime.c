@@ -15,6 +15,8 @@
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
+#include "pointer-constraints-unstable-v1-client-protocol.h"
+#include "relative-pointer-unstable-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -64,6 +66,12 @@ struct test_client {
     bool selection_received;
     struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
     bool shortcuts_active;
+    struct zwp_pointer_constraints_v1 *constraints;
+    struct zwp_relative_pointer_manager_v1 *relative_manager;
+    bool pointer_locked;
+    unsigned pointer_motions;
+    double relative_dx;
+    double relative_dy;
 };
 
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
@@ -168,7 +176,12 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
         wl_fixed_t position_x, wl_fixed_t position_y) {
-    (void)data; (void)pointer; (void)time; (void)position_x; (void)position_y;
+    struct test_client *client = data;
+    (void)pointer;
+    (void)time;
+    (void)position_x;
+    (void)position_y;
+    client->pointer_motions += 1;
 }
 
 static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
@@ -379,6 +392,39 @@ static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener shortcuts_liste
     .active = shortcuts_active, .inactive = shortcuts_inactive
 };
 
+static void pointer_locked(void *data, struct zwp_locked_pointer_v1 *locked) {
+    struct test_client *client = data;
+    (void)locked;
+    client->pointer_locked = true;
+}
+
+static void pointer_unlocked(void *data, struct zwp_locked_pointer_v1 *locked) {
+    struct test_client *client = data;
+    (void)locked;
+    client->pointer_locked = false;
+}
+
+static const struct zwp_locked_pointer_v1_listener locked_pointer_listener = {
+    .locked = pointer_locked, .unlocked = pointer_unlocked
+};
+
+static void relative_motion(void *data, struct zwp_relative_pointer_v1 *pointer,
+        uint32_t utime_hi, uint32_t utime_lo, wl_fixed_t dx, wl_fixed_t dy,
+        wl_fixed_t dx_unaccel, wl_fixed_t dy_unaccel) {
+    struct test_client *client = data;
+    (void)pointer;
+    (void)utime_hi;
+    (void)utime_lo;
+    (void)dx_unaccel;
+    (void)dy_unaccel;
+    client->relative_dx += wl_fixed_to_double(dx);
+    client->relative_dy += wl_fixed_to_double(dy);
+}
+
+static const struct zwp_relative_pointer_v1_listener relative_listener = {
+    .relative_motion = relative_motion
+};
+
 static void registry_global(void *data, struct wl_registry *registry,
         uint32_t name, const char *interface, uint32_t version) {
     struct test_client *client = data;
@@ -414,6 +460,13 @@ static void registry_global(void *data, struct wl_registry *registry,
         strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) == 0) {
         client->shortcuts = wl_registry_bind(registry, name,
             &zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0) {
+        client->constraints = wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1);
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_relative_pointer_manager_v1_interface.name) == 0) {
+        client->relative_manager = wl_registry_bind(registry, name,
+            &zwp_relative_pointer_manager_v1_interface, 1);
     }
 }
 
@@ -845,6 +898,12 @@ static void disconnect_input_client(struct wl_display *display, struct wl_regist
     if (client->shortcuts != NULL) {
         zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(client->shortcuts);
     }
+    if (client->constraints != NULL) {
+        zwp_pointer_constraints_v1_destroy(client->constraints);
+    }
+    if (client->relative_manager != NULL) {
+        zwp_relative_pointer_manager_v1_destroy(client->relative_manager);
+    }
     wl_proxy_destroy((struct wl_proxy *)client->keyboard);
     wl_proxy_destroy((struct wl_proxy *)client->pointer);
     wl_proxy_destroy((struct wl_proxy *)client->seat);
@@ -960,6 +1019,34 @@ static int test_input_client(const char *socket, int control) {
     assert(reply.focus_view_id == first_view);
 
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 32, .y = 32 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pointer_surface == first_window.surface);
+    assert(first.constraints != NULL && first.relative_manager != NULL && first.pointer != NULL);
+    struct zwp_relative_pointer_v1 *relative =
+        zwp_relative_pointer_manager_v1_get_relative_pointer(first.relative_manager, first.pointer);
+    assert(zwp_relative_pointer_v1_add_listener(relative, &relative_listener, &first) == 0);
+    struct zwp_locked_pointer_v1 *locked = zwp_pointer_constraints_v1_lock_pointer(
+        first.constraints, first_window.surface, first.pointer, NULL,
+        ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+    assert(zwp_locked_pointer_v1_add_listener(locked, &locked_pointer_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pointer_locked);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.pointer_locked == 1);
+    const int locked_x = reply.pointer_x;
+    const int locked_y = reply.pointer_y;
+    const unsigned motions_before_lock = first.pointer_motions;
+    first.relative_dx = 0;
+    first.relative_dy = 0;
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 80, .y = 0 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.pointer_x == locked_x && reply.pointer_y == locked_y && reply.pointer_locked == 1);
+    assert(first.relative_dx == 80 && first.relative_dy == 0);
+    assert(first.pointer_motions == motions_before_lock);
+    zwp_locked_pointer_v1_destroy(locked);
+    zwp_relative_pointer_v1_destroy(relative);
+    assert(wl_display_roundtrip(first_display) >= 0);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     assert(wl_display_roundtrip(first_display) >= 0);

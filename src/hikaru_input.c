@@ -410,7 +410,6 @@ static void handle_motion(struct wl_listener *listener, void *data) {
             event->delta_x, event->delta_y, event->unaccel_dx, event->unaccel_dy);
     }
     if (adapter->constraint != NULL && adapter->constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
-        wlr_seat_pointer_notify_motion(adapter->shell->seat, event->time_msec, adapter->last_sx, adapter->last_sy);
         return;
     }
     struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE,

@@ -60,7 +60,9 @@ has no group, it restores the most recently listed hidden group.
 Keyboard groups, XKB, repeat, pointer, touch, and tablet tools attach through
 the input adapter. Compositor bindings are skipped while the focused surface
 inhibits shortcuts. Pointer constraints are activated only by the input adapter
-when the constrained surface has pointer focus.
+when the constrained surface has pointer focus. Locked constraints do not
+update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
+pointer events are still sent.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still

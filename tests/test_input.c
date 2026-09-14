@@ -19,6 +19,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
 
 #include "hikaru_input.h"
 #include "test_input_protocol.h"
@@ -159,7 +160,11 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .selection_client_id = runtime->core.selection_client_id,
         .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
         .pressed_keys = (int)runtime->core.input.pressed_key_count,
-        .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell)
+        .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell),
+        .pointer_x = (int)runtime->core.input.pointer_x,
+        .pointer_y = (int)runtime->core.input.pointer_y,
+        .pointer_locked = runtime->input.constraint != NULL &&
+            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));

@@ -74,6 +74,22 @@ pointer_constraints_header = custom_target('pointer-constraints server header',
   input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
   output: 'pointer-constraints-unstable-v1-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+pointer_constraints_client_header = custom_target('pointer-constraints client header',
+  input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+  output: 'pointer-constraints-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+pointer_constraints_protocol_code = custom_target('pointer-constraints protocol code',
+  input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+  output: 'pointer-constraints-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+relative_pointer_client_header = custom_target('relative-pointer client header',
+  input: protocols_dir / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml',
+  output: 'relative-pointer-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+relative_pointer_protocol_code = custom_target('relative-pointer protocol code',
+  input: protocols_dir / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml',
+  output: 'relative-pointer-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 cursor_shape_header = custom_target('cursor-shape server header',
   input: protocols_dir / 'staging/cursor-shape/cursor-shape-v1.xml',
   output: 'cursor-shape-v1-protocol.h',
