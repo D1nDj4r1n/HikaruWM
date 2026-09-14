@@ -112,6 +112,21 @@ if weston_terminal.found()
   test('weston-terminal application lifecycle', test_application,
     args: [hikaru_runtime, '0', weston_terminal.full_path()], timeout: 30)
 endif
+weston_fullscreen = find_program('weston-fullscreen', required: false)
+if weston_fullscreen.found()
+  test('weston-fullscreen application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_fullscreen.full_path()], timeout: 40)
+endif
+weston_subsurfaces = find_program('weston-subsurfaces', required: false)
+if weston_subsurfaces.found()
+  test('weston-subsurfaces application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_subsurfaces.full_path()], timeout: 40)
+endif
+weston_simple_egl = find_program('weston-simple-egl', required: false)
+if weston_simple_egl.found()
+  test('weston-simple-egl application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_simple_egl.full_path()], timeout: 40)
+endif
 mousepad = find_program('mousepad', required: false)
 if mousepad.found()
   test('mousepad application lifecycle', test_application,

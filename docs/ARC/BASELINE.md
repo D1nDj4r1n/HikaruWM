@@ -36,7 +36,7 @@ This baseline records the current repository after runtime and output integratio
   IPC (inspect and allowlisted Core actions), configuration, and IME relay
   exist and have headless tests. Ghostty interactive use, Firefox, physical
   outputs, suspend/resume, and battery measurements are not recorded.
-- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present. xclip clipboard/primary UTF-8 is bridged when an XWayland surface is focused.
+- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present. xclip clipboard/primary UTF-8 is bridged when an XWayland surface is focused. weston-fullscreen, weston-subsurfaces, and weston-simple-egl mapped headlessly.
 
 ## What Is Broken or Absent
 

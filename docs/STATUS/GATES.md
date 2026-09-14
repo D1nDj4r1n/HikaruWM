@@ -12,7 +12,9 @@ physical hardware.
 
 ## Evidence
 
+- **E33 - Additional weston client map/teardown (2026-09-14):** Headless application harness mapped and tore down `weston-fullscreen`, `weston-subsurfaces`, and `weston-simple-egl` (EGL client against Pixman compositor). Map/teardown only. `weston-editor` connected then exited before mapping (`No text input manager global`; it wants text-input-v1, not v3) and is not in the suite. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 24-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, and no Qt client. Fullscreen scanout, subsurface interaction, and GLES presentation remain unvalidated.
 - **E32 - Drag cancelled while locked (2026-09-14):** After a successful pointer drag, the input protocol test starts a second drag and locks with `ext-session-lock-v1`. Core lock reconciliation destroys the seat drag source (`cancelled`). A later `start_drag` while still locked (serial from a pre-lock button press) is also cancelled. Unlock restores view focus. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 21-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, and no Qt client. Application-level DnD remains unvalidated.
+
 - **E31 - XWayland clipboard/primary bridge (2026-09-14):** Core `bridge_selection` / `bridge_primary_selection` let a connected XWayland client own clipboard or primary without native view focus; unknown IDs and non-NORMAL lock still refuse. Unfocused native `request_*` remains refused (unit-tested). Shell accepts XWM `request_set_selection` when the serial belongs to the XWayland `wl_client` or was never issued to a seat client. wlroots 0.17 XWM sets primary with `wlr_seat_set_primary_selection` directly; Core records that owner on `set_primary_selection`. Nested same-source requests are ignored. A live test compositor maps a native toplevel, sets Wayland clipboard/primary, maps xeyes so XWM will read/write, `xclip -o`s the Wayland payloads, `xclip -i`s X11 payloads, restores native keyboard focus, and `receive()`s both UTF-8 strings. Offers follow the focused client (Wayland protocol). Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 21-test suite. GCC `-fanalyzer -Dwerror=true` compiled. X11 sanitizer runs disable LSAN because distribution wlroots/libxcb leak on XWM teardown. This machine still has no Ghostty package, no GPU, and no Firefox. Hardware paste remains unvalidated.
 
 
@@ -69,7 +71,8 @@ GPU recovery, performance, or battery result is claimed.
 - **Live drag-and-drop transfer: SLICE COMPLETE** for pointer `start_drag` between two mapped SHM toplevels, `enter`/`drop`, and UTF-8 `receive()`. GTK/Firefox/application DnD remains unvalidated. Gate 12 remains IN PROGRESS.
 - **XWayland clipboard/primary bridge: SLICE COMPLETE** for xclip UTF-8 both ways while an XWayland surface is focused, Core owner bridging without native focus, unfocused native refusal, and native `receive()` after focus return. wlroots XWM still requires an XWayland surface focused to read/write X11 selections. Gate 12 and Gate 18 remain IN PROGRESS.
 - **Drag cancelled while locked: SLICE COMPLETE** for an in-progress pointer drag cancelled on `ext-session-lock-v1` lock and `start_drag` refused while locked. Application DnD remains unvalidated. Gate 12 and Gate 14 remain IN PROGRESS.
-- **Next selected slice:** Ghostty interactive validation on a machine with a GPU; physical hotplug; Firefox; Qt map/teardown (no Qt client on this host). Remaining headless work includes additional GTK/X11 clients such as weston-editor. Hardware menus and middle-click paste remain unvalidated.
+- **Additional weston map/teardown: SLICE COMPLETE** for weston-fullscreen, weston-subsurfaces, and weston-simple-egl under the existing application harness. weston-editor is not included (exits without mapping; wants text-input-v1). Gate 11 remains IN PROGRESS.
+- **Next selected slice:** Ghostty interactive validation on a machine with a GPU; physical hotplug; Firefox; Qt map/teardown (no Qt client on this host). Hardware menus, middle-click paste, and scanout remain unvalidated.
 
 ## Status Summary
 
@@ -77,7 +80,7 @@ GPU recovery, performance, or battery result is claimed.
 | --- | --- | --- | --- |
 | 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md). |
 | 1 | Hikaru identity | IN PROGRESS | hikaru, hikaructl, session file, config path, logs, and version strings use Hikaru. Packaging beyond Meson install remains thin. |
-| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E31: debug, GCC release werror, and GCC ASan/UBSan each ran the current 21-test suite. |
+| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E33: debug, GCC release werror, and GCC ASan/UBSan each ran the current 24-test suite. |
 | 3 | Runtime foundation | IN PROGRESS | Display, backend, seat, adapters, IPC socket, shutdown; physical/nested unvalidated. |
 | 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grab serial-checked; click-outside `popup_done` in the input protocol test; hardware menus unvalidated. |
 | 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures, IME pairing; primary-selection live transfer; IME deactivates while locked; real-device/Ghostty matrix outstanding. |
@@ -86,7 +89,7 @@ GPU recovery, performance, or battery result is claimed.
 | 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions, packed and explicit layout, wlr-output-management apply/test, mapped-client disable/re-enable and move-output; physical hotplug unvalidated. |
 | 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; headless client received preferred-scale ≥120. Mixed-scale hardware unvalidated. |
 | 10 | Rendering | IN PROGRESS | Scene damage path plus required presentation-time; session test observed idle submitted frames unchanged; scanout/video unvalidated. |
-| 11 | Application compatibility | IN PROGRESS | Headless map/teardown for foot, weston-terminal, mousepad, xfce4-terminal, xeyes, and xterm. No Ghostty/Firefox interactive matrix. |
+| 11 | Application compatibility | IN PROGRESS | Headless map/teardown for foot, weston-terminal, weston-fullscreen, weston-subsurfaces, weston-simple-egl, mousepad, xfce4-terminal, xeyes, and xterm. No Ghostty/Firefox interactive matrix. |
 | 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard, primary-selection, pointer DnD, and XWayland xclip bridging tested; popup grab serial-checked; click-outside dismissal asserted in the headless input protocol test; hardware menus/middle-click paste unvalidated. |
 | 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize plus protocol requested-state; content-type hint in Core; video/scanout unvalidated. |
 | 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; headless lock/unlock/fail-closed/replacement tested (E10); IME deactivate (E28); IM grab and swipe skipped while locked (E29). Hardware lock/unlock and suspend/resume unvalidated. |
@@ -135,7 +138,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Meson setup, compile, and test paths.
 - **Required tests:** Repeatable debug, release, ASan/UBSan, warning, and test commands documented and exercised.
 - **Required real-world validation:** Reproduction on another supported installation remains outstanding.
-- **Evidence:** E4/E5/E6/E10/E12/E13/E14/E15/E16/E17/E18/E19/E20/E21/E22/E23/E24/E25/E26/E27/E28/E29/E30/E31/E32: current 21-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled.
+- **Evidence:** E4/E5/E6/E10/E12/E13/E14/E15/E16/E17/E18/E19/E20/E21/E22/E23/E24/E25/E26/E27/E28/E29/E30/E31/E32/E33: current 24-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled.
 - **Known limitations:** CI is Ubuntu 24.04 only; distribution libraries are not sanitizer-instrumented; Clang ASan runtime was incomplete on one development image (GCC used for sanitizers).
 - **Blocking issues:** No observed critical build failure in the validated environment.
 - **Date:** 2026-09-14
@@ -243,8 +246,8 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete the protocols and policies needed by ordinary applications without app-specific behavior.
 - **Required tests:** Focus, resize, menus/dialogs, clipboard, fullscreen, scaling, keyboard, pointer, rapid creation/destruction.
 - **Required real-world validation:** Run the application matrix; Ghostty is the primary terminal target, never a dependency.
-- **Evidence:** E7 records earlier Ghostty 1.3.1 and foot map/teardown against headless/Pixman only. E12 adds a headless protocol client plus foot and weston-terminal map/teardown. E17 exercises idle-inhibit, shortcut-inhibit `active`, and xdg-activation focus transfer with SHM toplevels. E26 adds mousepad and xfce4-terminal Wayland map/teardown with inherited `DISPLAY` unset, plus xeyes and xterm X11 map/teardown through XWayland. No interactive Ghostty/Firefox matrix.
-- **Known limitations:** Interactive Ghostty/Firefox/GTK/Qt acceptance is not recorded on this machine. Ghostty is not installed here. emacs-gtk is not in the Meson suite (stdin is not a tty).
+- **Evidence:** E7 records earlier Ghostty 1.3.1 and foot map/teardown against headless/Pixman only. E12 adds a headless protocol client plus foot and weston-terminal map/teardown. E17 exercises idle-inhibit, shortcut-inhibit `active`, and xdg-activation focus transfer with SHM toplevels. E26 adds mousepad and xfce4-terminal Wayland map/teardown with inherited `DISPLAY` unset, plus xeyes and xterm X11 map/teardown through XWayland. E33 adds weston-fullscreen, weston-subsurfaces, and weston-simple-egl map/teardown. No interactive Ghostty/Firefox matrix.
+- **Known limitations:** Interactive Ghostty/Firefox/GTK/Qt acceptance is not recorded on this machine. Ghostty is not installed here. emacs-gtk is not in the Meson suite (stdin is not a tty). weston-editor is not in the suite (exits without mapping; wants text-input-v1).
 - **Blocking issues:** GPU session and interactive application matrix outstanding.
 - **Date:** 2026-09-14
 
@@ -267,7 +270,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Output selection, geometry/focus restoration, stacking, input, efficient damage, and a scanout-compatible design.
 - **Required tests:** Entry/exit, output loss, focus/input, restoration, and playback scenarios.
 - **Required real-world validation:** Fullscreen Ghostty/Firefox, video, and representative fullscreen applications.
-- **Evidence:** E1/E11/E13: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. Committed content-type is stored on the view; `scanout_candidate` is reported for fullscreen video/game. Pixman headless `scanout=` remains 0. No video or GPU scanout run.
+- **Evidence:** E1/E11/E13/E33: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. Committed content-type is stored on the view; `scanout_candidate` is reported for fullscreen video/game. Pixman headless `scanout=` remains 0. weston-fullscreen mapped and tore down headlessly. No video or GPU scanout run.
 - **Known limitations:** Using the wlroots scene API does not prove direct scanout or video support.
 - **Blocking issues:** Video/scanout and hardware fullscreen acceptance outstanding.
 - **Date:** 2026-09-14
@@ -291,7 +294,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete security controls and a documented threat-model review for all exposed paths.
 - **Required tests:** ASan/UBSan/static analysis exist; fault injection, relevant fuzz/property tests, and security regressions remain required.
 - **Required real-world validation:** Review deployment privileges, dependencies, isolation, and locking on supported systems.
-- **Evidence:** E2/E4/E5/E12/E13/E14/E16/E17/E18/E26/E28/E29/E31/E32; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 21/21 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions or typed output enable/disable by ID, refused while locked, and never execute a command string. xdg-activation is a focus-stealing path gated by lock phase and seat match. Inherited `DISPLAY` is unset until XWayland publishes its reserved display. Compositor SIGCHLD does not `waitpid(-1)`. IME activate/commit and IM keyboard-grab forwarding are skipped while lock is not NORMAL; IM popups are hidden. Input protocol: IM-grab Super+Tab and swipe are not delivered while locked. An in-progress pointer drag is cancelled on lock. XWayland selection bridge stores owner IDs only; unfocused native clients cannot take clipboard ownership.
+- **Evidence:** E2/E4/E5/E12/E13/E14/E16/E17/E18/E26/E28/E29/E31/E32/E33; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 24/24 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions or typed output enable/disable by ID, refused while locked, and never execute a command string. xdg-activation is a focus-stealing path gated by lock phase and seat match. Inherited `DISPLAY` is unset until XWayland publishes its reserved display. Compositor SIGCHLD does not `waitpid(-1)`. IME activate/commit and IM keyboard-grab forwarding are skipped while lock is not NORMAL; IM popups are hidden. Input protocol: IM-grab Super+Tab and swipe are not delivered while locked. An in-progress pointer drag is cancelled on lock. XWayland selection bridge stores owner IDs only; unfocused native clients cannot take clipboard ownership.
 - **Known limitations:** System libraries uninstrumented; no complete security review or real lock.
 - **Blocking issues:** Security-critical product paths remain missing and must not be self-certified.
 - **Date:** 2026-09-14

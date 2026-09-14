@@ -23,7 +23,8 @@ and pointer drag-and-drop transfer), Core model
 tests, session diagnostics (`hikaructl` content-type, minimize, idle frames,
 security-context filter, two-window Core actions), foot/weston-terminal/
 mousepad/xfce4-terminal Wayland map/teardown, xeyes/xterm XWayland
-map/teardown, and X11↔Wayland clipboard/primary bridging through xclip exist.
+map/teardown, X11↔Wayland clipboard/primary bridging through xclip, and
+weston-fullscreen/subsurfaces/simple-egl map/teardown exist.
 Ghostty, Firefox, physical outputs, suspend/resume, and battery measurements
 are not claimed by this tree. Do not treat an unvalidated lock path as a
 security audit.
