@@ -75,6 +75,9 @@ test_protocols = executable('test_protocols', 'test_protocols.c',
   text_input_client_header, text_input_protocol_code,
   idle_notify_client_header, idle_notify_protocol_code,
   viewporter_client_header, viewporter_protocol_code,
+  idle_inhibit_client_header, idle_inhibit_protocol_code,
+  shortcuts_inhibit_client_header, shortcuts_inhibit_protocol_code,
+  activation_client_header, activation_protocol_code,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)

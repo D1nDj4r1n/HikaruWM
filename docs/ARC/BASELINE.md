@@ -123,6 +123,7 @@ operation. Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
+Next: live proof that shortcut inhibit skips compositor bindings, then
+Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
 `Xwayland` is installed, in-process IME client pairing, and remaining
 video/scanout work. Headless protocol coverage is not daily-driver certification.

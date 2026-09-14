@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -17,6 +18,9 @@
 #include "text-input-unstable-v3-client-protocol.h"
 #include "ext-idle-notify-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
+#include "idle-inhibit-unstable-v1-client-protocol.h"
+#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 
 struct proto_client {
     struct wl_compositor *compositor;
@@ -29,6 +33,9 @@ struct proto_client {
     struct zwp_text_input_manager_v3 *text_input;
     struct ext_idle_notifier_v1 *idle;
     struct wp_viewporter *viewporter;
+    struct zwp_idle_inhibit_manager_v1 *idle_inhibit;
+    struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
+    struct xdg_activation_v1 *activation;
     bool has_input_method;
     bool has_tablet;
     bool has_primary;
@@ -36,9 +43,9 @@ struct proto_client {
     bool has_content_type;
     bool has_security_context;
     bool has_single_pixel;
-    bool has_idle_inhibit;
     uint32_t configure_serial;
     bool configured;
+    bool activated;
     uint32_t decoration_mode;
     bool decoration_configured;
     uint32_t preferred_scale;
@@ -46,6 +53,9 @@ struct proto_client {
     bool presentation_done;
     bool text_entered;
     bool idle_notified;
+    bool shortcuts_active;
+    bool activation_token_ready;
+    char *activation_token;
     struct wl_surface *surface;
 };
 
@@ -74,11 +84,17 @@ static const struct xdg_surface_listener xdg_surface_listener = { .configure = x
 
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
         struct wl_array *states) {
-    (void)data;
+    struct proto_client *client = data;
+    uint32_t *state;
     (void)toplevel;
     (void)width;
     (void)height;
-    (void)states;
+    client->activated = false;
+    wl_array_for_each(state, states) {
+        if (*state == XDG_TOPLEVEL_STATE_ACTIVATED) {
+            client->activated = true;
+        }
+    }
 }
 
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
@@ -223,6 +239,70 @@ static const struct ext_idle_notification_v1_listener idle_listener = {
     .idled = idle_idled, .resumed = idle_resumed
 };
 
+struct extra_window {
+    uint32_t serial;
+    bool configured;
+    bool activated;
+};
+
+static void extra_xdg_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+    struct extra_window *window = data;
+    (void)xdg;
+    window->serial = serial;
+    window->configured = true;
+}
+
+static const struct xdg_surface_listener extra_xdg_listener = { .configure = extra_xdg_configure };
+
+static void extra_toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
+        struct wl_array *states) {
+    struct extra_window *window = data;
+    uint32_t *state;
+    (void)toplevel;
+    (void)width;
+    (void)height;
+    window->activated = false;
+    wl_array_for_each(state, states) {
+        if (*state == XDG_TOPLEVEL_STATE_ACTIVATED) {
+            window->activated = true;
+        }
+    }
+}
+
+static const struct xdg_toplevel_listener extra_toplevel_listener = {
+    .configure = extra_toplevel_configure, .close = toplevel_close,
+    .configure_bounds = toplevel_configure_bounds, .wm_capabilities = toplevel_wm_capabilities
+};
+
+static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct proto_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = true;
+}
+
+static void shortcuts_inactive(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct proto_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = false;
+}
+
+static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener shortcuts_listener = {
+    .active = shortcuts_active, .inactive = shortcuts_inactive
+};
+
+static void activation_token_done(void *data, struct xdg_activation_token_v1 *token, const char *token_string) {
+    struct proto_client *client = data;
+    (void)token;
+    free(client->activation_token);
+    client->activation_token = strdup(token_string);
+    assert(client->activation_token != NULL);
+    client->activation_token_ready = true;
+}
+
+static const struct xdg_activation_token_v1_listener activation_token_listener = {
+    .done = activation_token_done
+};
+
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     struct proto_client *client = data;
@@ -248,6 +328,12 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->idle = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, 1);
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
         client->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+    } else if (strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name) == 0) {
+        client->idle_inhibit = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) == 0) {
+        client->shortcuts = wl_registry_bind(registry, name, &zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
+    } else if (strcmp(interface, xdg_activation_v1_interface.name) == 0) {
+        client->activation = wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
     } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
         client->has_input_method = true;
     } else if (strcmp(interface, "zwp_tablet_manager_v2") == 0) {
@@ -262,8 +348,6 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->has_security_context = true;
     } else if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0) {
         client->has_single_pixel = true;
-    } else if (strcmp(interface, "zwp_idle_inhibit_manager_v1") == 0) {
-        client->has_idle_inhibit = true;
     }
 }
 
@@ -299,6 +383,24 @@ static void wait_flag(struct wl_display *display, const bool *flag) {
         assert(wl_display_dispatch(display) >= 0);
     }
     assert(*flag);
+}
+
+static void pump_ms(struct wl_display *display, int timeout_ms) {
+    const int fd = wl_display_get_fd(display);
+    int remaining = timeout_ms;
+    while (remaining > 0) {
+        assert(wl_display_flush(display) >= 0);
+        assert(wl_display_dispatch_pending(display) >= 0);
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        const int slice = remaining > 50 ? 50 : remaining;
+        const int ready = poll(&pfd, 1, slice);
+        if (ready > 0) {
+            assert(wl_display_dispatch(display) >= 0);
+        } else {
+            assert(ready == 0);
+        }
+        remaining -= slice;
+    }
 }
 
 static pid_t start_runtime(const char *executable, const char *directory, int *readiness_fd) {
@@ -350,9 +452,10 @@ int main(int argc, char **argv) {
     assert(client.compositor && client.shm && client.seat && client.wm_base);
     assert(client.decorations && client.fractional && client.presentation);
     assert(client.text_input && client.idle && client.viewporter);
+    assert(client.idle_inhibit && client.shortcuts && client.activation);
     assert(client.has_input_method && client.has_tablet && client.has_primary);
     assert(client.has_cursor_shape && client.has_content_type && client.has_security_context);
-    assert(client.has_single_pixel && client.has_idle_inhibit);
+    assert(client.has_single_pixel);
 
     client.surface = wl_compositor_create_surface(client.compositor);
     struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);
@@ -383,6 +486,70 @@ int main(int argc, char **argv) {
     assert(client.preferred_scale >= 120);
     wait_flag(display, &client.presentation_done);
 
+    struct zwp_idle_inhibitor_v1 *idle_inhibitor =
+        zwp_idle_inhibit_manager_v1_create_inhibitor(client.idle_inhibit, client.surface);
+    assert(wl_display_roundtrip(display) >= 0);
+    struct ext_idle_notification_v1 *idle =
+        ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
+    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
+    pump_ms(display, 200);
+    assert(!client.idle_notified);
+    zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
+    ext_idle_notification_v1_destroy(idle);
+    assert(wl_display_roundtrip(display) >= 0);
+    idle = ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
+    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
+    wait_flag(display, &client.idle_notified);
+
+    struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
+        zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(client.shortcuts, client.surface, client.seat);
+    assert(zwp_keyboard_shortcuts_inhibitor_v1_add_listener(shortcut_inhibitor, &shortcuts_listener, &client) == 0);
+    wait_flag(display, &client.shortcuts_active);
+
+    struct extra_window extra = {0};
+    struct wl_surface *surface2 = wl_compositor_create_surface(client.compositor);
+    struct xdg_surface *xdg2 = xdg_wm_base_get_xdg_surface(client.wm_base, surface2);
+    struct xdg_toplevel *toplevel2 = xdg_surface_get_toplevel(xdg2);
+    assert(xdg_surface_add_listener(xdg2, &extra_xdg_listener, &extra) == 0);
+    assert(xdg_toplevel_add_listener(toplevel2, &extra_toplevel_listener, &extra) == 0);
+    xdg_toplevel_set_title(toplevel2, "protocol-client-2");
+    wl_surface_commit(surface2);
+    wait_flag(display, &extra.configured);
+    xdg_surface_ack_configure(xdg2, extra.serial);
+    extra.configured = false;
+    struct wl_buffer *buffer2 = make_buffer(client.shm);
+    wl_surface_attach(surface2, buffer2, 0, 0);
+    wl_surface_damage_buffer(surface2, 0, 0, 64, 64);
+    wl_surface_commit(surface2);
+    assert(wl_display_roundtrip(display) >= 0);
+    wait_flag(display, &extra.activated);
+
+    struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(client.activation);
+    assert(xdg_activation_token_v1_add_listener(token, &activation_token_listener, &client) == 0);
+    xdg_activation_token_v1_set_surface(token, surface2);
+    xdg_activation_token_v1_commit(token);
+    wait_flag(display, &client.activation_token_ready);
+    assert(client.activation_token != NULL && client.activation_token[0] != '\0');
+    extra.configured = false;
+    client.configured = false;
+    xdg_activation_v1_activate(client.activation, client.activation_token, client.surface);
+    wait_flag(display, &client.activated);
+    pump_ms(display, 100);
+    if (extra.configured) {
+        xdg_surface_ack_configure(xdg2, extra.serial);
+        extra.configured = false;
+        wl_surface_commit(surface2);
+        pump_ms(display, 100);
+    }
+    if (client.configured) {
+        xdg_surface_ack_configure(xdg, client.configure_serial);
+        client.configured = false;
+        wl_surface_commit(client.surface);
+        pump_ms(display, 100);
+    }
+    assert(client.activated);
+    assert(!extra.activated);
+
     struct zwp_text_input_v3 *text = zwp_text_input_manager_v3_get_text_input(client.text_input, client.seat);
     assert(zwp_text_input_v3_add_listener(text, &text_listener, &client) == 0);
     assert(wl_display_roundtrip(display) >= 0);
@@ -392,17 +559,18 @@ int main(int argc, char **argv) {
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_get_error(display) == 0);
 
-    struct ext_idle_notification_v1 *idle =
-        ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
-    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
-    wait_flag(display, &client.idle_notified);
-
     zxdg_toplevel_decoration_v1_destroy(decoration);
     wp_fractional_scale_v1_destroy(scale);
     wp_viewport_destroy(viewport);
     zwp_text_input_v3_destroy(text);
+    zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
+    xdg_activation_token_v1_destroy(token);
     ext_idle_notification_v1_destroy(idle);
     wp_presentation_feedback_destroy(feedback);
+    xdg_toplevel_destroy(toplevel2);
+    xdg_surface_destroy(xdg2);
+    wl_surface_destroy(surface2);
+    wl_buffer_destroy(buffer2);
     xdg_toplevel_destroy(toplevel);
     xdg_surface_destroy(xdg);
     wl_surface_destroy(client.surface);
@@ -412,12 +580,16 @@ int main(int argc, char **argv) {
     wp_presentation_destroy(client.presentation);
     zwp_text_input_manager_v3_destroy(client.text_input);
     ext_idle_notifier_v1_destroy(client.idle);
+    zwp_idle_inhibit_manager_v1_destroy(client.idle_inhibit);
+    zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(client.shortcuts);
+    xdg_activation_v1_destroy(client.activation);
     wp_viewporter_destroy(client.viewporter);
     xdg_wm_base_destroy(client.wm_base);
     wl_seat_destroy(client.seat);
     wl_shm_destroy(client.shm);
     wl_compositor_destroy(client.compositor);
     wl_registry_destroy(registry);
+    free(client.activation_token);
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_get_error(display) == 0);
     wl_display_disconnect(display);
@@ -426,7 +598,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, text-input, and idle notify exercised.");
+    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }

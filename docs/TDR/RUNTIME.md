@@ -62,6 +62,12 @@ the input adapter. Compositor bindings are skipped while the focused surface
 inhibits shortcuts. Pointer constraints are activated only by the input adapter
 when the constrained surface has pointer focus.
 
+Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
+Refreshing idle during inhibitor destroy skips the dying object, which is still
+linked in wlroots. `xdg-activation-v1` applies Core `FOCUS_VIEW` for a mapped
+view. Tokens with a seat must match this seat; NULL-seat tokens that survived
+wlroots commit are allowed. Activation is refused while lock is not NORMAL.
+
 `text-input-v3` enter/leave is scoped to the focused surface's client.
 `input-method-v2` is an external client; Hikaru does not implement an IME.
 

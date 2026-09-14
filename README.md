@@ -16,7 +16,8 @@ packed or explicit layout, and `zwlr_output_manager_v1`. Session locking uses
 `ext-session-lock-v1`. An optional XWayland adapter is compiled when wlroots
 provides it; native Wayland does not depend on the `Xwayland` binary.
 
-**This is not yet a certified daily-driver session.** Headless protocol tests,
+**This is not yet a certified daily-driver session.** Headless protocol tests
+(including idle-inhibit, shortcut-inhibit `active`, and xdg-activation focus),
 Core model tests, session diagnostics (`hikaructl` content-type, minimize, idle
 frames, security-context filter, two-window Core actions), and foot/weston-terminal
 map/teardown exist. Ghostty, Firefox, physical outputs, suspend/resume, and

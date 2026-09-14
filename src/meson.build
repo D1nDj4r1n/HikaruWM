@@ -162,6 +162,30 @@ security_context_protocol_code = custom_target('security-context protocol code',
   input: protocols_dir / 'staging/security-context/security-context-v1.xml',
   output: 'security-context-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+idle_inhibit_client_header = custom_target('idle-inhibit client header',
+  input: protocols_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml',
+  output: 'idle-inhibit-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+idle_inhibit_protocol_code = custom_target('idle-inhibit protocol code',
+  input: protocols_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml',
+  output: 'idle-inhibit-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+shortcuts_inhibit_client_header = custom_target('shortcuts-inhibit client header',
+  input: protocols_dir / 'unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml',
+  output: 'keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+shortcuts_inhibit_protocol_code = custom_target('shortcuts-inhibit protocol code',
+  input: protocols_dir / 'unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml',
+  output: 'keyboard-shortcuts-inhibit-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+activation_client_header = custom_target('xdg-activation client header',
+  input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
+  output: 'xdg-activation-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+activation_protocol_code = custom_target('xdg-activation protocol code',
+  input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
+  output: 'xdg-activation-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland

@@ -152,12 +152,21 @@ static void reconcile_all(struct hikaru_shell_adapter *adapter) {
     hikaru_shell_reconcile(adapter, &changes);
 }
 
-static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {
+struct hikaru_idle_inhibitor {
+    struct hikaru_shell_adapter *adapter;
+    struct wlr_idle_inhibitor_v1 *inhibitor;
+    struct wl_listener destroy;
+    struct wl_listener map;
+    struct wl_listener unmap;
+};
+
+static void hikaru_shell_refresh_idle_except(struct hikaru_shell_adapter *adapter,
+        const struct wlr_idle_inhibitor_v1 *except) {
     bool inhibited = false;
     if (adapter->idle_inhibit != NULL && adapter->core->lock == HIKARU_LOCK_NORMAL) {
         struct wlr_idle_inhibitor_v1 *inhibitor;
         wl_list_for_each(inhibitor, &adapter->idle_inhibit->inhibitors, link) {
-            if (inhibitor->surface == NULL || !inhibitor->surface->mapped) {
+            if (inhibitor == except || inhibitor->surface == NULL || !inhibitor->surface->mapped) {
                 continue;
             }
             struct hikaru_surface_tree tree;
@@ -178,6 +187,10 @@ static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {
     if (adapter->idle != NULL) {
         wlr_idle_notifier_v1_set_inhibited(adapter->idle, inhibited);
     }
+}
+
+static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {
+    hikaru_shell_refresh_idle_except(adapter, NULL);
 }
 
 static void hikaru_shell_focus_text_inputs(struct hikaru_shell_adapter *adapter,
@@ -1143,7 +1156,10 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_activate);
     const struct wlr_xdg_activation_v1_request_activate_event *event = data;
     if (event == NULL || event->surface == NULL || event->token == NULL ||
-        event->token->seat != adapter->seat || adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        return;
+    }
+    if (event->token->seat != NULL && event->token->seat != adapter->seat) {
         return;
     }
     struct hikaru_surface_binding *binding = find_surface(adapter, event->surface);
@@ -1166,22 +1182,16 @@ static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
     }
 }
 
-struct hikaru_idle_inhibitor {
-    struct hikaru_shell_adapter *adapter;
-    struct wl_listener destroy;
-    struct wl_listener map;
-    struct wl_listener unmap;
-};
-
 static void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_idle_inhibitor *watch = wl_container_of(listener, watch, destroy);
     (void)data;
     struct hikaru_shell_adapter *adapter = watch->adapter;
+    struct wlr_idle_inhibitor_v1 *dying = watch->inhibitor;
     remove_listener(&watch->map);
     remove_listener(&watch->unmap);
     remove_listener(&watch->destroy);
     free(watch);
-    hikaru_shell_refresh_idle(adapter);
+    hikaru_shell_refresh_idle_except(adapter, dying);
 }
 
 static void handle_idle_inhibitor_map(struct wl_listener *listener, void *data) {
@@ -1199,6 +1209,7 @@ static void handle_new_idle_inhibitor(struct wl_listener *listener, void *data) 
         return;
     }
     watch->adapter = adapter;
+    watch->inhibitor = inhibitor;
     watch->destroy.notify = handle_idle_inhibitor_destroy;
     watch->map.notify = handle_idle_inhibitor_map;
     watch->unmap.notify = handle_idle_inhibitor_map;
