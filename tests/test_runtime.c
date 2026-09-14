@@ -17,6 +17,7 @@
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
 #include "relative-pointer-unstable-v1-client-protocol.h"
+#include "pointer-gestures-unstable-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -68,11 +69,15 @@ struct test_client {
     bool shortcuts_active;
     struct zwp_pointer_constraints_v1 *constraints;
     struct zwp_relative_pointer_manager_v1 *relative_manager;
+    struct zwp_pointer_gestures_v1 *gestures;
     bool pointer_locked;
     bool pointer_confined;
     unsigned pointer_motions;
     double relative_dx;
     double relative_dy;
+    unsigned swipe_begins;
+    unsigned swipe_updates;
+    unsigned swipe_ends;
 };
 
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
@@ -442,6 +447,41 @@ static const struct zwp_relative_pointer_v1_listener relative_listener = {
     .relative_motion = relative_motion
 };
 
+static void swipe_begin(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture, uint32_t serial,
+        uint32_t time, struct wl_surface *surface, uint32_t fingers) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    (void)surface;
+    assert(fingers == 3);
+    client->swipe_begins += 1;
+}
+
+static void swipe_update(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture, uint32_t time,
+        wl_fixed_t dx, wl_fixed_t dy) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)time;
+    (void)dy;
+    assert(wl_fixed_to_double(dx) == 24);
+    client->swipe_updates += 1;
+}
+
+static void swipe_end(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture, uint32_t serial,
+        uint32_t time, int32_t cancelled) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    assert(cancelled == 0);
+    client->swipe_ends += 1;
+}
+
+static const struct zwp_pointer_gesture_swipe_v1_listener swipe_listener = {
+    .begin = swipe_begin, .update = swipe_update, .end = swipe_end
+};
+
 static void registry_global(void *data, struct wl_registry *registry,
         uint32_t name, const char *interface, uint32_t version) {
     struct test_client *client = data;
@@ -484,6 +524,10 @@ static void registry_global(void *data, struct wl_registry *registry,
         strcmp(interface, zwp_relative_pointer_manager_v1_interface.name) == 0) {
         client->relative_manager = wl_registry_bind(registry, name,
             &zwp_relative_pointer_manager_v1_interface, 1);
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_pointer_gestures_v1_interface.name) == 0) {
+        client->gestures = wl_registry_bind(registry, name, &zwp_pointer_gestures_v1_interface,
+            version >= 3 ? 3 : version);
     }
 }
 
@@ -921,6 +965,9 @@ static void disconnect_input_client(struct wl_display *display, struct wl_regist
     if (client->relative_manager != NULL) {
         zwp_relative_pointer_manager_v1_destroy(client->relative_manager);
     }
+    if (client->gestures != NULL) {
+        zwp_pointer_gestures_v1_release(client->gestures);
+    }
     wl_proxy_destroy((struct wl_proxy *)client->keyboard);
     wl_proxy_destroy((struct wl_proxy *)client->pointer);
     wl_proxy_destroy((struct wl_proxy *)client->seat);
@@ -1083,6 +1130,15 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0);
     zwp_confined_pointer_v1_destroy(confined);
     assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.gestures != NULL);
+    struct zwp_pointer_gesture_swipe_v1 *swipe =
+        zwp_pointer_gestures_v1_get_swipe_gesture(first.gestures, first.pointer);
+    assert(zwp_pointer_gesture_swipe_v1_add_listener(swipe, &swipe_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
+    zwp_pointer_gesture_swipe_v1_destroy(swipe);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     assert(wl_display_roundtrip(first_display) >= 0);

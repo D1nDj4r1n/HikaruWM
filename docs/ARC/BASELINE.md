@@ -123,7 +123,7 @@ operation. Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: pointer-gestures forwarding if still uncovered, then Ghostty/Firefox
-interactive acceptance, physical outputs, X11 apps when `Xwayland` is
-installed, in-process IME client pairing, and remaining video/scanout work.
-Headless protocol coverage is not daily-driver certification.
+Next: IME pairing if an input-method-v2 client is available, then
+Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
+`Xwayland` is installed, and remaining video/scanout work. Headless
+protocol coverage is not daily-driver certification.

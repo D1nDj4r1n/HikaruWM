@@ -11,7 +11,8 @@ enum test_input_command {
     TEST_INPUT_AXIS,
     TEST_INPUT_REMOVE_KEYBOARD,
     TEST_INPUT_ADD_HELD_KEYBOARD,
-    TEST_INPUT_REMOVE_POINTER
+    TEST_INPUT_REMOVE_POINTER,
+    TEST_INPUT_SWIPE
 };
 
 struct test_input_request {

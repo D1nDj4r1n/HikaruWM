@@ -17,6 +17,7 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
@@ -149,6 +150,22 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wlr_pointer_finish(&runtime->pointer);
         runtime->pointer_alive = false;
         break;
+    case TEST_INPUT_SWIPE: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_swipe_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 100, .fingers = 3
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_begin, &begin);
+        struct wlr_pointer_swipe_update_event update = {
+            .pointer = &runtime->pointer, .time_msec = 110, .fingers = 3, .dx = 24, .dy = 0
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_update, &update);
+        struct wlr_pointer_swipe_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 120, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_end, &end);
+        break;
+    }
     }
     assert(hikaru_state_is_valid(&runtime->core));
     const int focus_index = runtime->core.focus.view_index;
