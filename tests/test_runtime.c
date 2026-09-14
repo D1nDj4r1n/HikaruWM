@@ -932,6 +932,7 @@ static int test_input_client(const char *socket, int control) {
     assert(menu.popup_done);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 0, .y = -400 });
     assert(wl_display_roundtrip(first_display) >= 0);
     destroy_window(&menu, false);
     wl_proxy_destroy((struct wl_proxy *)menu_buffer);
