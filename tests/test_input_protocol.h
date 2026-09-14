@@ -39,6 +39,8 @@ struct test_input_reply {
     int pointer_y;
     int pointer_locked;
     int pointer_confined;
+    int ime;
+    int ime_grab;
 };
 
 #endif

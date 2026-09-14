@@ -102,8 +102,9 @@ Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
 a reply begins with `ERR`.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `input` reports `shortcut_inhibit=` when the focused
-surface has an active keyboard-shortcuts inhibitor, and `ime=` when an
-`input-method-v2` client is bound. `renderer`/`damage`/`outputs`
+surface has an active keyboard-shortcuts inhibitor, `ime=` when an
+`input-method-v2` client is bound, and `ime_grab=` when that IM holds a
+keyboard grab. `renderer`/`damage`/`outputs`
 include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headless).
 
 ## Content type

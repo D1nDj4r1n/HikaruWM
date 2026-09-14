@@ -55,8 +55,9 @@ It does not run a shell. `action terminal` launches the configured terminal
 name; `action stop` terminates the session. `output-disable ID` and
 `output-enable ID` toggle a Core output through the same transaction path as
 wlr-output-management apply. `input` includes `shortcut_inhibit=` when the
-focused surface has an active keyboard-shortcuts inhibitor, and `ime=` when
-an input-method-v2 client is bound. hikaructl exits 1
+focused surface has an active keyboard-shortcuts inhibitor, `ime=` when
+an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
+keyboard grab. hikaructl exits 1
 when the compositor replies `ERR`.
 
 ## Failure

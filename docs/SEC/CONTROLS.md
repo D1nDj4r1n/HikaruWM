@@ -21,7 +21,7 @@ failure, optional XWayland, and accidental capture exposure.
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Not a substitute for seat isolation |
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
-| Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate skipped while lock is not NORMAL | Sensitive text is relayed, not logged; no in-process IME |
+| Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings or the focused client | Sensitive text is relayed, not logged; no in-process IME |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; arrangement/move/resize refused while locked | No X11 application evidence in this tree |
 | Memory | ASan/UBSan and GCC `-fanalyzer` used in development | Distribution wlroots/Wayland are not instrumented |

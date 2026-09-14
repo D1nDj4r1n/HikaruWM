@@ -18,6 +18,7 @@
 #include "pointer-constraints-unstable-v1-client-protocol.h"
 #include "relative-pointer-unstable-v1-client-protocol.h"
 #include "pointer-gestures-unstable-v1-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -70,6 +71,11 @@ struct test_client {
     struct zwp_pointer_constraints_v1 *constraints;
     struct zwp_relative_pointer_manager_v1 *relative_manager;
     struct zwp_pointer_gestures_v1 *gestures;
+    struct zwp_input_method_manager_v2 *im_manager;
+    bool im_keymap_received;
+    bool im_repeat_received;
+    unsigned im_presses[768];
+    unsigned im_releases[768];
     bool pointer_locked;
     bool pointer_confined;
     unsigned pointer_motions;
@@ -398,6 +404,58 @@ static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener shortcuts_liste
     .active = shortcuts_active, .inactive = shortcuts_inactive
 };
 
+static void im_grab_keymap(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+        uint32_t format, int32_t descriptor, uint32_t size) {
+    struct test_client *client = data;
+    (void)grab;
+    (void)format;
+    (void)size;
+    assert(descriptor >= 0);
+    close(descriptor);
+    client->im_keymap_received = true;
+}
+
+static void im_grab_key(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+        uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
+    struct test_client *client = data;
+    (void)grab;
+    (void)serial;
+    (void)time;
+    assert(key < 768);
+    if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        client->im_presses[key] += 1;
+    } else {
+        client->im_releases[key] += 1;
+    }
+}
+
+static void im_grab_modifiers(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+        uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
+    (void)data;
+    (void)grab;
+    (void)serial;
+    (void)depressed;
+    (void)latched;
+    (void)locked;
+    (void)group;
+}
+
+static void im_grab_repeat(void *data, struct zwp_input_method_keyboard_grab_v2 *grab,
+        int32_t rate, int32_t delay) {
+    struct test_client *client = data;
+    (void)grab;
+    (void)rate;
+    (void)delay;
+    client->im_repeat_received = true;
+}
+
+static const struct zwp_input_method_keyboard_grab_v2_listener im_grab_listener = {
+    .keymap = im_grab_keymap,
+    .key = im_grab_key,
+    .modifiers = im_grab_modifiers,
+    .repeat_info = im_grab_repeat
+};
+
 static void pointer_locked(void *data, struct zwp_locked_pointer_v1 *locked) {
     struct test_client *client = data;
     (void)locked;
@@ -528,6 +586,9 @@ static void registry_global(void *data, struct wl_registry *registry,
         strcmp(interface, zwp_pointer_gestures_v1_interface.name) == 0) {
         client->gestures = wl_registry_bind(registry, name, &zwp_pointer_gestures_v1_interface,
             version >= 3 ? 3 : version);
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_input_method_manager_v2_interface.name) == 0) {
+        client->im_manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, 1);
     }
 }
 
@@ -968,6 +1029,9 @@ static void disconnect_input_client(struct wl_display *display, struct wl_regist
     if (client->gestures != NULL) {
         zwp_pointer_gestures_v1_release(client->gestures);
     }
+    if (client->im_manager != NULL) {
+        zwp_input_method_manager_v2_destroy(client->im_manager);
+    }
     wl_proxy_destroy((struct wl_proxy *)client->keyboard);
     wl_proxy_destroy((struct wl_proxy *)client->pointer);
     wl_proxy_destroy((struct wl_proxy *)client->seat);
@@ -1048,6 +1112,32 @@ static int test_input_client(const char *socket, int control) {
     assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+
+    assert(first.im_manager != NULL);
+    struct zwp_input_method_v2 *input_method =
+        zwp_input_method_manager_v2_get_input_method(first.im_manager, first.seat);
+    struct zwp_input_method_keyboard_grab_v2 *im_grab =
+        zwp_input_method_v2_grab_keyboard(input_method);
+    assert(zwp_input_method_keyboard_grab_v2_add_listener(im_grab, &im_grab_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.im_keymap_received && first.im_repeat_received);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.ime == 1 && reply.ime_grab == 1);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
+    assert(first.im_presses[KEY_TAB] == 1 && first.im_releases[KEY_TAB] == 1);
+    assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
+    assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+    zwp_input_method_keyboard_grab_v2_release(im_grab);
+    zwp_input_method_v2_destroy(input_method);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.ime == 0 && reply.ime_grab == 0);
 
     assert(first.shortcuts != NULL && first.keyboard_surface == first_window.surface);
     struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
