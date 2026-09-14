@@ -1,0 +1,414 @@
+#ifndef HIKARU_CORE_H
+#define HIKARU_CORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define HIKARU_MAX_WORKSPACES 8
+#define HIKARU_MAX_SHEETS 64
+#define HIKARU_MAX_VIEWS 128
+#define HIKARU_MAX_OUTPUTS 8
+#define HIKARU_MAX_MARKS 64
+#define HIKARU_MAX_CLIENTS 128
+#define HIKARU_MAX_SURFACES 1024
+#define HIKARU_MAX_GROUPS 32
+
+#define HIKARU_NAME_LEN 32
+#define HIKARU_TITLE_LEN 256
+
+enum hikaru_layout_mode {
+    HIKARU_LAYOUT_SPLIT = 0,
+    HIKARU_LAYOUT_STACK,
+    HIKARU_LAYOUT_FULL
+};
+
+enum hikaru_view_arrangement {
+    HIKARU_ARRANGE_TILED = 0,
+    HIKARU_ARRANGE_FLOATING,
+    HIKARU_ARRANGE_MAXIMIZED,
+    HIKARU_ARRANGE_FULLSCREEN
+};
+
+enum hikaru_input_mode {
+    HIKARU_MODE_NORMAL = 0,
+    HIKARU_MODE_MOVE,
+    HIKARU_MODE_RESIZE,
+    HIKARU_MODE_MARK,
+    HIKARU_MODE_MARK_JUMP,
+    HIKARU_MODE_GROUP,
+    HIKARU_MODE_SHEET,
+    HIKARU_MODE_WORKSPACE
+};
+
+enum hikaru_lock_phase {
+    HIKARU_LOCK_NORMAL = 0,
+    HIKARU_LOCK_LOCKING,
+    HIKARU_LOCK_LOCKED,
+    HIKARU_LOCK_UNLOCKING
+};
+
+enum hikaru_client_phase {
+    HIKARU_CLIENT_CONNECTING = 0,
+    HIKARU_CLIENT_CONNECTED,
+    HIKARU_CLIENT_SURFACES_CREATED,
+    HIKARU_CLIENT_MAPPED,
+    HIKARU_CLIENT_ACTIVE,
+    HIKARU_CLIENT_UNMAPPING,
+    HIKARU_CLIENT_DESTROYING,
+    HIKARU_CLIENT_DESTROYED
+};
+
+struct hikaru_workspace {
+    char name[HIKARU_NAME_LEN];
+    int id;
+    int last_sheet_index;
+};
+
+struct hikaru_sheet {
+    char name[HIKARU_NAME_LEN];
+    int workspace_index;
+    int id;
+    int last_view_id;
+    enum hikaru_layout_mode layout;
+};
+
+struct hikaru_group {
+    char name[HIKARU_NAME_LEN];
+    int id;
+    bool hidden;
+};
+
+enum hikaru_surface_role {
+    HIKARU_SURFACE_NONE,
+    HIKARU_SURFACE_TOPLEVEL,
+    HIKARU_SURFACE_POPUP,
+    HIKARU_SURFACE_SUBSURFACE
+};
+
+enum hikaru_surface_phase {
+    HIKARU_SURFACE_CREATED,
+    HIKARU_SURFACE_MAPPED,
+    HIKARU_SURFACE_UNMAPPED
+};
+
+struct hikaru_client {
+    int id;
+    enum hikaru_client_phase phase;
+};
+
+struct hikaru_surface_node {
+    int id;
+    int client_id;
+    int parent_id;
+    enum hikaru_surface_role role;
+    enum hikaru_surface_phase phase;
+};
+
+struct hikaru_surface_tree {
+    int root_id;
+    int client_id;
+    int view_id;
+};
+
+struct hikaru_view {
+    char title[HIKARU_TITLE_LEN];
+    char app_id[HIKARU_TITLE_LEN];
+    int id;
+    int surface_id;
+    int parent_view_id;
+    int width;
+    int height;
+    int workspace_index;
+    int sheet_index;
+    int group_id;
+    int stack_rank;
+    int floating_x;
+    int floating_y;
+    enum hikaru_view_arrangement arrangement;
+    enum hikaru_view_arrangement restored_arrangement;
+    bool mapped;
+    bool focused;
+    bool close_requested;
+};
+
+typedef enum hikaru_output_state {
+    HIKARU_OUTPUT_DETECTED = 0,
+    HIKARU_OUTPUT_CREATED,
+    HIKARU_OUTPUT_CONFIGURED,
+    HIKARU_OUTPUT_ACTIVE,
+    HIKARU_OUTPUT_RECONFIGURING,
+    HIKARU_OUTPUT_DISABLED,
+    HIKARU_OUTPUT_DESTROYED
+} hikaru_output_state;
+
+enum hikaru_output_transform {
+    HIKARU_TRANSFORM_NORMAL,
+    HIKARU_TRANSFORM_90,
+    HIKARU_TRANSFORM_180,
+    HIKARU_TRANSFORM_270,
+    HIKARU_TRANSFORM_FLIPPED,
+    HIKARU_TRANSFORM_FLIPPED_90,
+    HIKARU_TRANSFORM_FLIPPED_180,
+    HIKARU_TRANSFORM_FLIPPED_270
+};
+
+struct hikaru_output_config {
+    int width;
+    int height;
+    int refresh_mhz;
+    float scale;
+    enum hikaru_output_transform transform;
+    bool enabled;
+    int x;
+    int y;
+    bool custom_position;
+};
+
+struct hikaru_box {
+    int x;
+    int y;
+    int width;
+    int height;
+};
+
+struct hikaru_view_presentation {
+    struct hikaru_box geometry;
+    int output_id;
+    bool visible;
+    bool activated;
+    unsigned tiled_edges;
+};
+
+enum hikaru_change_flag {
+    HIKARU_CHANGE_OUTPUT_CONFIGURE = 1 << 0,
+    HIKARU_CHANGE_VIEWS = 1 << 1,
+    HIKARU_CHANGE_FOCUS = 1 << 2,
+    HIKARU_CHANGE_SELECTION = 1 << 3,
+    HIKARU_CHANGE_CURSOR = 1 << 4,
+    HIKARU_CHANGE_CLOSE = 1 << 5,
+    HIKARU_CHANGE_STOP = 1 << 6,
+    HIKARU_CHANGE_TERMINAL = 1 << 7,
+    HIKARU_CHANGE_LOCK = 1 << 8,
+    HIKARU_CHANGE_MODE = 1 << 9,
+    HIKARU_CHANGE_RELOAD = 1 << 10,
+    HIKARU_CHANGE_PRIMARY = 1 << 11,
+    HIKARU_CHANGE_LOCKER = 1 << 12,
+    HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13
+};
+
+struct hikaru_change_set {
+    unsigned flags;
+    int output_id;
+    int view_id;
+    uint64_t serial;
+};
+
+struct hikaru_output {
+    char name[HIKARU_NAME_LEN];
+    int width;
+    int height;
+    int refresh_mhz;
+    float scale;
+    enum hikaru_output_transform transform;
+    int id;
+    int workspace_index;
+    int layout_x;
+    int layout_y;
+    bool layout_explicit;
+    hikaru_output_state state;
+    hikaru_output_state previous_state;
+    struct hikaru_output_config pending;
+    uint64_t config_serial;
+};
+
+struct hikaru_mark {
+    char name[HIKARU_NAME_LEN];
+    int view_id;
+    bool valid;
+};
+
+struct hikaru_focus {
+    int output_id;
+    int workspace_index;
+    int sheet_index;
+    int view_index;
+};
+
+enum hikaru_action_type {
+    HIKARU_ACTION_FOCUS_VIEW,
+    HIKARU_ACTION_FOCUS_NEXT,
+    HIKARU_ACTION_FOCUS_PREVIOUS,
+    HIKARU_ACTION_CLOSE,
+    HIKARU_ACTION_STOP,
+    HIKARU_ACTION_TERMINAL,
+    HIKARU_ACTION_POINTER_MOVE,
+    HIKARU_ACTION_POINTER_SURFACE,
+    HIKARU_ACTION_WORKSPACE,
+    HIKARU_ACTION_SHEET,
+    HIKARU_ACTION_MOVE_SHEET,
+    HIKARU_ACTION_MOVE_WORKSPACE,
+    HIKARU_ACTION_MOVE_OUTPUT,
+    HIKARU_ACTION_MARK_SET,
+    HIKARU_ACTION_MARK_JUMP,
+    HIKARU_ACTION_MARK_CLEAR,
+    HIKARU_ACTION_GROUP_ASSIGN,
+    HIKARU_ACTION_GROUP_TOGGLE,
+    HIKARU_ACTION_LAYOUT_CYCLE,
+    HIKARU_ACTION_TOGGLE_FLOAT,
+    HIKARU_ACTION_MAXIMIZE,
+    HIKARU_ACTION_FULLSCREEN,
+    HIKARU_ACTION_MODE,
+    HIKARU_ACTION_MODE_SYMBOL,
+    HIKARU_ACTION_LOCK,
+    HIKARU_ACTION_LOCK_READY,
+    HIKARU_ACTION_UNLOCK,
+    HIKARU_ACTION_LOCKER,
+    HIKARU_ACTION_RELOAD,
+    HIKARU_ACTION_RESIZE_EDGES
+};
+
+struct hikaru_action {
+    enum hikaru_action_type type;
+    int target_id;
+    double x;
+    double y;
+    uint32_t edges;
+};
+
+struct hikaru_input_state {
+    int keyboard_count;
+    int pointer_count;
+    int touch_count;
+    double pointer_x;
+    double pointer_y;
+    int pointer_surface_id;
+    bool stop_requested;
+    uint32_t pressed_keys[32];
+    size_t pressed_key_count;
+    int grab_view_id;
+    int grab_origin_x;
+    int grab_origin_y;
+    int grab_geom_x;
+    int grab_geom_y;
+    int grab_width;
+    int grab_height;
+    uint32_t resize_edges;
+};
+
+struct hikaru_security_state {
+    bool capture_advertised;
+    bool session_contents_exposed;
+};
+
+typedef struct hikaru_state {
+    struct hikaru_client clients[HIKARU_MAX_CLIENTS];
+    struct hikaru_surface_node surfaces[HIKARU_MAX_SURFACES];
+    struct hikaru_workspace workspaces[HIKARU_MAX_WORKSPACES];
+    struct hikaru_sheet sheets[HIKARU_MAX_SHEETS];
+    struct hikaru_view views[HIKARU_MAX_VIEWS];
+    struct hikaru_output outputs[HIKARU_MAX_OUTPUTS];
+    struct hikaru_mark marks[HIKARU_MAX_MARKS];
+    struct hikaru_group groups[HIKARU_MAX_GROUPS];
+    int workspace_count;
+    int sheet_count;
+    int view_count;
+    int next_view_id;
+    int output_count;
+    int next_output_id;
+    int mark_count;
+    int client_count;
+    int next_client_id;
+    int surface_count;
+    int next_surface_id;
+    int group_count;
+    int next_group_id;
+    int next_stack_rank;
+    int selection_client_id;
+    int primary_selection_client_id;
+    enum hikaru_input_mode mode;
+    int mode_target;
+    enum hikaru_lock_phase lock;
+    struct hikaru_security_state security;
+    struct hikaru_focus focus;
+    struct hikaru_input_state input;
+} hikaru_state;
+
+void hikaru_state_init(struct hikaru_state *state);
+bool hikaru_state_is_valid(const struct hikaru_state *state);
+int hikaru_state_client_index_from_id(const struct hikaru_state *state, int client_id);
+int hikaru_state_surface_index_from_id(const struct hikaru_state *state, int surface_id);
+int hikaru_state_view_index_from_id(const struct hikaru_state *state, int view_id);
+int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group_id);
+int hikaru_state_first_sheet(const struct hikaru_state *state, int workspace_index);
+int hikaru_state_sheet_ordinal(const struct hikaru_state *state, int workspace_index, int ordinal);
+int hikaru_state_connect_client(struct hikaru_state *state);
+int hikaru_state_create_surface(struct hikaru_state *state, int client_id);
+bool hikaru_state_surface_tree(const struct hikaru_state *state, int surface_id,
+    struct hikaru_surface_tree *tree);
+bool hikaru_state_surface_role(struct hikaru_state *state, int surface_id,
+    enum hikaru_surface_role role, int parent_id);
+int hikaru_state_manage_view(struct hikaru_state *state, int surface_id,
+    struct hikaru_change_set *changes);
+bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool mapped,
+    struct hikaru_change_set *changes);
+bool hikaru_state_destroy_surface(struct hikaru_state *state, int surface_id,
+    struct hikaru_change_set *changes);
+bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
+    struct hikaru_change_set *changes);
+bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
+bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
+    struct hikaru_change_set *changes);
+bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int y, int width, int height,
+    struct hikaru_change_set *changes);
+bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
+    enum hikaru_view_arrangement arrangement, struct hikaru_change_set *changes);
+bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
+bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id);
+bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
+    struct hikaru_view_presentation *presentation);
+bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, bool has_source,
+    struct hikaru_change_set *changes);
+bool hikaru_state_request_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
+    struct hikaru_change_set *changes);
+void hikaru_state_clear_selection(struct hikaru_state *state);
+void hikaru_state_clear_primary_selection(struct hikaru_state *state);
+bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
+    struct hikaru_change_set *changes);
+bool hikaru_state_input_devices(struct hikaru_state *state, int keyboards, int pointers);
+bool hikaru_state_input_touches(struct hikaru_state *state, int touches);
+void hikaru_state_input_key(struct hikaru_state *state, uint32_t keycode, bool pressed);
+bool hikaru_state_add_workspace(struct hikaru_state *state, const char *name);
+bool hikaru_state_add_sheet(struct hikaru_state *state, int workspace_index, const char *name);
+bool hikaru_state_ensure_sheets(struct hikaru_state *state, int workspace_index, int count);
+bool hikaru_state_set_sheet_layout(struct hikaru_state *state, int sheet_index,
+    enum hikaru_layout_mode layout);
+bool hikaru_state_add_view(struct hikaru_state *state, const char *title, int workspace_index, int sheet_index);
+bool hikaru_state_destroy_view(struct hikaru_state *state, int view_index);
+bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int sheet_index, int view_index);
+int hikaru_state_output_index_from_id(const struct hikaru_state *state, int output_id);
+bool hikaru_state_detect_output(struct hikaru_state *state, const char *name);
+bool hikaru_state_create_output(struct hikaru_state *state, int output_id);
+bool hikaru_output_config_is_valid(const struct hikaru_output_config *config);
+bool hikaru_state_prepare_output(struct hikaru_state *state, int output_id,
+    const struct hikaru_output_config *config, struct hikaru_change_set *changes);
+bool hikaru_state_finish_output(struct hikaru_state *state,
+    const struct hikaru_change_set *changes, bool accepted);
+bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_id,
+    struct hikaru_box *geometry);
+bool hikaru_state_add_output(struct hikaru_state *state, const char *name, int width, int height);
+bool hikaru_state_configure_output(struct hikaru_state *state, int output_index, int width, int height);
+bool hikaru_state_disable_output(struct hikaru_state *state, int output_index);
+bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index);
+bool hikaru_state_reassign_output_workspace(struct hikaru_state *state, int output_index, int workspace_index);
+bool hikaru_state_set_mark(struct hikaru_state *state, const char *name, int view_id);
+bool hikaru_state_clear_mark(struct hikaru_state *state, const char *name);
+int hikaru_state_mark_view(const struct hikaru_state *state, const char *name);
+int hikaru_state_ensure_group(struct hikaru_state *state, const char *name);
+bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int group_id);
+bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase phase,
+    struct hikaru_change_set *changes);
+bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mode,
+    struct hikaru_change_set *changes);
+
+#endif

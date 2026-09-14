@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hikaru
+Comment=Hikaru Wayland compositor
+Exec=hikaru
+Type=Application
+DesktopNames=Hikaru

@@ -1,0 +1,20 @@
+#ifndef HIKARU_XWAYLAND_H
+#define HIKARU_XWAYLAND_H
+
+#include "hikaru_shell.h"
+
+struct wlr_xwayland;
+
+struct hikaru_xwayland_adapter {
+    struct hikaru_shell_adapter *shell;
+    struct wlr_xwayland *server;
+    struct wl_listener ready;
+    struct wl_listener new_surface;
+    struct wl_listener destroy;
+};
+
+bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter,
+    struct hikaru_shell_adapter *shell);
+void hikaru_xwayland_finish(struct hikaru_xwayland_adapter *adapter);
+
+#endif

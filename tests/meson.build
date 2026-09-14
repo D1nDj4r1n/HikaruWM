@@ -1,0 +1,70 @@
+test_core = executable(
+  'test_core',
+  'test_core_state.c',
+  dependencies: hikaru_dep,
+  c_args: ['-UNDEBUG']
+)
+
+test('core state model', test_core)
+
+test_config = executable(
+  'test_config',
+  'test_config.c',
+  dependencies: hikaru_config_dep,
+  c_args: ['-UNDEBUG']
+)
+test('configuration parser', test_config)
+
+test_ipc = executable(
+  'test_ipc',
+  'test_ipc.c',
+  dependencies: hikaru_ipc_dep,
+  c_args: ['-UNDEBUG']
+)
+test('ipc diagnostics', test_ipc)
+
+test_runtime = executable(
+  'test_runtime',
+  'test_runtime.c',
+  xdg_client_header,
+  xdg_protocol_code,
+  include_directories: hikaru_inc,
+  dependencies: [dependency('wayland-client', version: '>=1.22'), xkb_dep],
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
+)
+
+test('headless runtime lifecycle', test_runtime,
+  args: [hikaru_runtime], timeout: 30)
+test('runtime version', hikaru_runtime, args: ['--version'])
+test('runtime help', hikaru_runtime, args: ['--help'])
+test('hikaructl version', hikaructl, args: ['--version'])
+test('hikaructl help', hikaructl, args: ['--help'])
+
+test_output = executable(
+  'test_output',
+  'test_output_lifecycle.c',
+  dependencies: hikaru_output_dep,
+  c_args: ['-UNDEBUG']
+)
+test('headless output lifecycle', test_output, timeout: 15)
+
+test_input = executable('test_input', 'test_input.c',
+  dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
+
+test_lock = executable('test_lock', 'test_lock.c',
+  session_lock_client_header,
+  session_lock_protocol_code,
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
+
+test_application = executable('test_application', 'test_application.c',
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+foot = find_program('foot', required: false)
+if foot.found()
+  test('foot application lifecycle', test_application,
+    args: [hikaru_runtime, '230', foot.full_path(), '--config=/dev/null', '/usr/bin/cat'], timeout: 30)
+  test('foot keyboard input', test_input,
+    args: ['--application', foot.full_path(), '--config=/dev/null', test_application, '--input-sink'], timeout: 30)
+endif

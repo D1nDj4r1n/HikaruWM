@@ -1,0 +1,278 @@
+#include <assert.h>
+#include <fcntl.h>
+#include <ftw.h>
+#include <linux/input-event-codes.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/interfaces/wlr_pointer.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/pixman.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+
+#include "hikaru_input.h"
+#include "test_input_protocol.h"
+
+struct test_runtime {
+    hikaru_state core;
+    struct wl_display *display;
+    struct hikaru_output_adapter outputs;
+    struct hikaru_shell_adapter shell;
+    struct hikaru_input_adapter input;
+    struct wlr_keyboard keyboards[2];
+    struct wlr_pointer pointer;
+    bool keyboard_alive[2];
+    bool pointer_alive;
+    pid_t application;
+    int application_status;
+    bool application_finished;
+    struct wl_event_source *typing;
+    size_t typing_step;
+    unsigned typed_keys;
+};
+
+static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
+static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+
+static int type_application_text(void *data) {
+    struct test_runtime *runtime = data;
+    const uint32_t text_keys[] = {KEY_H, KEY_I, KEY_K, KEY_A, KEY_R, KEY_U, KEY_ENTER};
+    if (runtime->core.focus.view_index >= 0) {
+        if (runtime->typing_step < 8) {
+            runtime->typing_step += 1;
+        } else if (runtime->typed_keys < sizeof(text_keys) / sizeof(text_keys[0])) {
+            struct wlr_keyboard_key_event event = { .time_msec = (uint32_t)runtime->typing_step * 25,
+                .keycode = text_keys[runtime->typed_keys++], .state = WL_KEYBOARD_KEY_STATE_PRESSED, .update_state = true };
+            wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+            event.state = WL_KEYBOARD_KEY_STATE_RELEASED;
+            wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+            runtime->typing_step += 1;
+        }
+    }
+    if (runtime->typed_keys < sizeof(text_keys) / sizeof(text_keys[0])) {
+        assert(wl_event_source_timer_update(runtime->typing, 25) == 0);
+    }
+    return 0;
+}
+
+static int application_exited(int signal_number, void *data) {
+    struct test_runtime *runtime = data;
+    (void)signal_number;
+    if (waitpid(runtime->application, &runtime->application_status, WNOHANG) == runtime->application) {
+        runtime->application_finished = true;
+        wl_display_terminate(runtime->display);
+    }
+    return 0;
+}
+
+static int remove_test_entry(const char *path, const struct stat *metadata, int type, struct FTW *walk) {
+    (void)metadata; (void)type; (void)walk;
+    return remove(path);
+}
+
+static int dispatch_control(int descriptor, uint32_t mask, void *data) {
+    struct test_runtime *runtime = data;
+    (void)mask;
+    struct test_input_request request;
+    ssize_t bytes = recv(descriptor, &request, sizeof(request), 0);
+    if (bytes == 0) {
+        wl_display_terminate(runtime->display);
+        return 0;
+    }
+    assert(bytes == sizeof(request));
+    switch (request.command) {
+    case TEST_INPUT_SNAPSHOT:
+        break;
+    case TEST_INPUT_KEY: {
+        assert(request.device >= 0 && request.device < 2 && runtime->keyboard_alive[request.device]);
+        struct wlr_keyboard_key_event event = {
+            .time_msec = 100, .keycode = request.code, .state = request.state, .update_state = true
+        };
+        wlr_keyboard_notify_key(&runtime->keyboards[request.device], &event);
+        break;
+    }
+    case TEST_INPUT_MOTION: {
+        assert(runtime->pointer_alive);
+        struct wlr_pointer_motion_event event = { .pointer = &runtime->pointer, .time_msec = 100,
+            .delta_x = request.x, .delta_y = request.y, .unaccel_dx = request.x, .unaccel_dy = request.y };
+        wl_signal_emit_mutable(&runtime->pointer.events.motion, &event);
+        wl_signal_emit_mutable(&runtime->pointer.events.frame, &runtime->pointer);
+        break;
+    }
+    case TEST_INPUT_BUTTON: {
+        assert(runtime->pointer_alive);
+        struct wlr_pointer_button_event event = { .pointer = &runtime->pointer, .time_msec = 100,
+            .button = request.code, .state = request.state };
+        wl_signal_emit_mutable(&runtime->pointer.events.button, &event);
+        wl_signal_emit_mutable(&runtime->pointer.events.frame, &runtime->pointer);
+        break;
+    }
+    case TEST_INPUT_AXIS: {
+        assert(runtime->pointer_alive);
+        struct wlr_pointer_axis_event event = { .pointer = &runtime->pointer, .time_msec = 100,
+            .orientation = WLR_AXIS_ORIENTATION_VERTICAL, .source = WLR_AXIS_SOURCE_WHEEL,
+            .delta = 10, .delta_discrete = WLR_POINTER_AXIS_DISCRETE_STEP };
+        wl_signal_emit_mutable(&runtime->pointer.events.axis, &event);
+        wl_signal_emit_mutable(&runtime->pointer.events.frame, &runtime->pointer);
+        break;
+    }
+    case TEST_INPUT_REMOVE_KEYBOARD:
+        assert(request.device >= 0 && request.device < 2 && runtime->keyboard_alive[request.device]);
+        wlr_keyboard_finish(&runtime->keyboards[request.device]);
+        runtime->keyboard_alive[request.device] = false;
+        break;
+    case TEST_INPUT_ADD_HELD_KEYBOARD: {
+        assert(request.device >= 0 && request.device < 2 && !runtime->keyboard_alive[request.device]);
+        wlr_keyboard_init(&runtime->keyboards[request.device], &keyboard_impl, "Hikaru test keyboard");
+        runtime->keyboard_alive[request.device] = true;
+        assert(wlr_keyboard_set_keymap(&runtime->keyboards[request.device], runtime->input.keymap));
+        struct wlr_keyboard_key_event event = {
+            .time_msec = 100, .keycode = request.code, .state = WL_KEYBOARD_KEY_STATE_PRESSED, .update_state = true
+        };
+        wlr_keyboard_notify_key(&runtime->keyboards[request.device], &event);
+        runtime->input.new_input.notify(&runtime->input.new_input, &runtime->keyboards[request.device].base);
+        break;
+    }
+    case TEST_INPUT_REMOVE_POINTER:
+        assert(runtime->pointer_alive);
+        wlr_pointer_finish(&runtime->pointer);
+        runtime->pointer_alive = false;
+        break;
+    }
+    assert(hikaru_state_is_valid(&runtime->core));
+    const int focus_index = runtime->core.focus.view_index;
+    const struct test_input_reply reply = {
+        .clients = runtime->core.client_count, .surfaces = runtime->core.surface_count,
+        .views = runtime->core.view_count,
+        .focus_view_id = focus_index >= 0 ? runtime->core.views[focus_index].id : -1,
+        .pointer_surface_id = runtime->core.input.pointer_surface_id,
+        .selection_client_id = runtime->core.selection_client_id,
+        .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
+        .pressed_keys = (int)runtime->core.input.pressed_key_count
+    };
+    wl_display_flush_clients(runtime->display);
+    assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const bool application_mode = argc >= 3 && strcmp(argv[1], "--application") == 0;
+    assert(application_mode || argc == 2);
+    alarm(20);
+    char directory[] = "/tmp/hikaru-input-XXXXXX";
+    assert(mkdtemp(directory) != NULL && setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
+    assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0 && setenv("XDG_CACHE_HOME", directory, 1) == 0);
+    assert(setenv("XKB_DEFAULT_LAYOUT", "us", 1) == 0);
+    struct test_runtime runtime = {0};
+    hikaru_state_init(&runtime.core);
+    runtime.display = wl_display_create();
+    assert(runtime.display != NULL);
+    struct wlr_backend *backend = wlr_headless_backend_create(runtime.display);
+    assert(backend != NULL);
+    struct wlr_renderer *renderer = wlr_pixman_renderer_create();
+    assert(renderer != NULL && wlr_renderer_init_wl_display(renderer, runtime.display));
+    struct wlr_allocator *allocator = wlr_allocator_autocreate(backend, renderer);
+    assert(allocator != NULL);
+    assert(hikaru_output_adapter_init(&runtime.outputs, &runtime.core, runtime.display, backend, allocator, renderer));
+    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, renderer);
+    struct wlr_seat *seat = wlr_seat_create(runtime.display, "seat0");
+    assert(compositor != NULL && seat != NULL && wlr_subcompositor_create(runtime.display) != NULL);
+    assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
+    wl_event_source_remove(runtime.input.children);
+    runtime.input.children = NULL;
+    assert(wlr_backend_start(backend));
+    assert(wlr_headless_add_output(backend, 800, 600) != NULL);
+    for (int index = 0; index < 2; ++index) {
+        wlr_keyboard_init(&runtime.keyboards[index], &keyboard_impl, "Hikaru test keyboard");
+        runtime.keyboard_alive[index] = true;
+        wl_signal_emit_mutable(&backend->events.new_input, &runtime.keyboards[index].base);
+    }
+    wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
+    runtime.pointer_alive = true;
+    wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);
+    const char *socket = wl_display_add_socket_auto(runtime.display);
+    assert(socket != NULL);
+    assert(setenv("WAYLAND_DISPLAY", socket, 1) == 0 && unsetenv("WAYLAND_SOCKET") == 0);
+    assert(setenv("GDK_BACKEND", "wayland", 1) == 0 && setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1) == 0);
+    char result_path[256];
+    assert(snprintf(result_path, sizeof(result_path), "%s/input-result", directory) > 0);
+    assert(setenv("HIKARU_TEST_INPUT_RESULT", result_path, 1) == 0);
+    int control[2];
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, control) == 0);
+    const pid_t parent = getpid();
+    pid_t client = fork();
+    assert(client >= 0);
+    if (client == 0) {
+        assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+        if (getppid() != parent) _exit(127);
+        close(control[0]);
+        if (application_mode) {
+            close(control[1]);
+            execvp(argv[2], &argv[2]);
+            _exit(127);
+        }
+        assert(fcntl(control[1], F_SETFD, 0) == 0);
+        char descriptor[32];
+        assert(snprintf(descriptor, sizeof(descriptor), "%d", control[1]) > 0);
+        execl(argv[1], argv[1], "--input-client", socket, descriptor, (char *)NULL);
+        _exit(127);
+    }
+    close(control[1]);
+    struct wl_event_loop *loop = wl_display_get_event_loop(runtime.display);
+    runtime.application = client;
+    struct wl_event_source *source = application_mode ?
+        wl_event_loop_add_signal(loop, SIGCHLD, application_exited, &runtime) :
+        wl_event_loop_add_fd(loop, control[0], WL_EVENT_READABLE, dispatch_control, &runtime);
+    assert(source != NULL);
+    if (application_mode) {
+        runtime.typing = wl_event_loop_add_timer(loop, type_application_text, &runtime);
+        assert(runtime.typing != NULL && wl_event_source_timer_update(runtime.typing, 25) == 0);
+    }
+    wl_display_run(runtime.display);
+    int status;
+    if (application_mode) {
+        assert(runtime.application_finished && runtime.typed_keys == 7);
+        status = runtime.application_status;
+        wl_event_source_remove(runtime.typing);
+        FILE *result = fopen(result_path, "r");
+        assert(result != NULL);
+        char text[64];
+        assert(fgets(text, sizeof(text), result) != NULL && strcmp(text, "hikaru\n") == 0);
+        assert(fclose(result) == 0);
+        puts("Backend key events reached the real terminal child process.");
+    } else {
+        assert(waitpid(client, &status, 0) == client);
+    }
+    wl_event_source_remove(source);
+    close(control[0]);
+    wl_display_destroy_clients(runtime.display);
+    for (int index = 0; index < 2; ++index) {
+        if (runtime.keyboard_alive[index]) wlr_keyboard_finish(&runtime.keyboards[index]);
+    }
+    if (runtime.pointer_alive) wlr_pointer_finish(&runtime.pointer);
+    hikaru_input_finish(&runtime.input);
+    hikaru_shell_finish(&runtime.shell);
+    assert(runtime.core.client_count == 0 && runtime.core.surface_count == 0 && runtime.core.view_count == 0);
+    assert(runtime.core.input.keyboard_count == 0 && runtime.core.input.pointer_count == 0);
+    wlr_seat_destroy(seat);
+    hikaru_output_adapter_finish(&runtime.outputs);
+    wlr_backend_destroy(backend);
+    wlr_allocator_destroy(allocator);
+    wlr_renderer_destroy(renderer);
+    wl_display_destroy(runtime.display);
+    assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    alarm(0);
+    return 0;
+}

@@ -1,0 +1,46 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  meson:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config \
+            libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
+            libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
+            libgbm-dev libdrm-dev libseat-dev libudev-dev \
+            libxcb-dev libxcb-icccm4-dev libxcb-ewmh-dev
+      - name: Configure
+        run: meson setup build --buildtype=debug
+      - name: Compile
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs
+  sanitize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build pkg-config gcc \
+            libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
+            libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
+            libgbm-dev libdrm-dev libseat-dev libudev-dev \
+            libxcb-dev libxcb-icccm4-dev libxcb-ewmh-dev
+      - name: Configure
+        run: |
+          CC=gcc meson setup build/sanitize --buildtype=debug \
+            -Db_sanitize=address,undefined -Db_lundef=false \
+            -Dwarning_level=3 -Dwerror=true
+      - name: Compile
+        run: meson compile -C build/sanitize
+      - name: Test
+        run: meson test -C build/sanitize --print-errorlogs

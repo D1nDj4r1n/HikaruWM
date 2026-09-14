@@ -1,0 +1,125 @@
+# Hikaru Repository Baseline
+
+**Date:** 2026-09-13
+**Status:** TESTED for the documented baseline
+
+## Scope
+
+This baseline records the current repository after runtime and output integration. It is descriptive, not a claim of daily usability. The original model has been preserved and extended, not replaced.
+
+## What Works
+
+- Meson configures a C11 project named `Hikaru`.
+- The core library builds from `src/hikaru_core.c` and `src/hikaru_core.h`.
+- The `hikaru` executable and three test executables build through Meson.
+- A headless wlroots backend, Pixman renderer, Wayland display, surface globals, and a zero-capability seat initialize and shut down cleanly.
+- Independent clients connect over the Wayland socket, commit shared-memory surfaces and subsurfaces, and disconnect; SIGINT/SIGTERM cleanup is tested with and without a live client.
+- The in-memory state model covers:
+  - one or more workspaces
+  - sheets associated with workspaces
+  - views associated with workspaces and sheets
+  - a single explicit focus record
+  - marks with clear/replace behavior
+  - output records with active, reconfiguring, disabled, and destruction operations
+  - output-to-workspace reassignment
+- View destruction removes marks targeting the destroyed view, compacts storage without changing surviving IDs, and repairs focus indexes. View IDs are monotonic within a state lifetime, never reused, and creation fails before integer overflow. Mark targets are resolved by ID, not by array index.
+- The current regression test covers core initialization, focus, mark clearing, output configuration, disable, destruction, and reassignment.
+- Output IDs are stable across compaction and not reused after reconnect. Core configuration transactions reject invalid requests, detect stale completion tokens, and retain the previous committed configuration on rejection.
+- The shared wlroots adapter handles real headless output add/destroy and backend request-state events. Tests verify output publication, resize, refresh, transforms, fractional geometry, disable/re-enable, capacity rejection, and twenty reconnect cycles.
+- Core focus includes a stable output ID. Removing the focused output preserves its workspace on a surviving output; removing the last output clears view focus without deleting contexts, views, or marks. Focus and view mutations enforce workspace/sheet ownership.
+- The scene renders a background only when there is output work. Tests inspect submitted pixels and observe no further buffer submissions during a bounded idle interval or after a no-op configuration. This is not a CPU, GPU, or battery benchmark.
+
+## What Is Partial
+
+- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
+- xdg-shell toplevels, popups, transients, clipboard, lock, IPC, and configuration exist and have headless tests. Ghostty interactive use, Firefox, physical outputs, suspend/resume, and battery measurements are not recorded.
+- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
+
+## What Is Broken or Absent
+
+Missing or unvalidated product functionality:
+
+- Ghostty/Firefox interactive acceptance on GPU hardware
+- video/direct scanout certification
+- session lock on a real locker plus suspend/resume
+- performance and battery measurements
+- GPU/backend recovery that continues the session
+- X11 application compatibility evidence
+
+Known model debt: legacy per-view focus flags remain as a checked cache of the
+focus record. Fixed-capacity storage is bounded but not yet configurable. New
+outputs use the default workspace unless context preservation or explicit
+reassignment selects another; packed layout is the default when no explicit
+position is set.
+
+## Inherited Hikari Material
+
+The repository contains guidance referencing Hikari concepts, but inspection of
+the working source and available history found only the small C core and its
+tests, not a substantial upstream compositor implementation. No upstream code
+has been removed by this runtime slice. Historical guidance and attribution
+remain intact; complete provenance cannot be inferred from identifier names.
+
+## Architecture Map
+
+```text
+Meson
+  -> hikaru_core private static library
+       -> explicit in-memory Hikaru state (workspaces, sheets, groups, marks, lock, layout)
+  -> hikaru_config / hikaru_ipc private libraries and hikaructl
+  -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input / hikaru_xwayland adapters
+       -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
+  -> hikaru runtime
+  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_application
+```
+
+Core remains independent of wlroots. Protocol surfaces are associated with Core
+clients, surfaces, and views through one shell adapter. Session lock, IPC, and
+configuration extend that same Core rather than introducing a second compositor.
+See [runtime decision](../ADR/0001-RUNTIME-FOUNDATION.md).
+
+## Dependencies
+
+- C11 compiler and standard C library
+- Meson and Ninja
+- wlroots `>=0.17,<0.18` (validated: Ubuntu 0.17.1)
+- Wayland server/client `>=1.22` (validated: 1.22.0)
+- Pixman (validated: 0.42.2; direct dependency of output damage checks)
+- wlroots development dependencies supplied by the distribution
+
+The previously recorded dependency blocker was resolved by installing the Ubuntu
+development packages. Core itself still links only the C standard library.
+
+## Build and Test Evidence
+
+Validation on 2026-09-13:
+
+```bash
+meson compile -C build
+meson test -C build --print-errorlogs
+meson test -C build/release --print-errorlogs
+meson test -C build/sanitize --print-errorlogs
+meson compile -C build/analyze
+```
+
+Result: thirteen tests passed in Clang debug, GCC release werror, and GCC
+ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
+and Ghostty/Firefox/physical hardware are not claimed by this baseline.
+
+This validates only the model and headless runtime. It does not validate real
+application windows, physical devices, GPU rendering, or daily-driver operation.
+Distribution dependencies were not rebuilt with sanitizers.
+
+## Must Be Preserved
+
+- explicit core ownership of semantic state
+- deterministic, testable model operations
+- output lifecycle as an explicit state transition surface
+- stable naming and project identity
+- focused Meson regression execution
+
+## Must Change Next
+
+Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
+`Xwayland` is installed, and remaining IME/video/scanout work. Headless protocol
+coverage is not daily-driver certification.

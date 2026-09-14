@@ -1,0 +1,351 @@
+#include "hikaru_core.h"
+#include "hikaru_config.h"
+#include "hikaru_output.h"
+#include "hikaru_shell.h"
+#include "hikaru_input.h"
+#include "hikaru_lock.h"
+#include "hikaru_ipc.h"
+#include "hikaru_xwayland.h"
+
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <wlr/backend.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/util/log.h>
+
+enum hikaru_runtime_phase {
+    HIKARU_RUNTIME_STARTING,
+    HIKARU_RUNTIME_RUNNING,
+    HIKARU_RUNTIME_STOPPING,
+    HIKARU_RUNTIME_STOPPED
+};
+
+struct hikaru_runtime {
+    hikaru_state core;
+    struct hikaru_config config;
+    enum hikaru_runtime_phase phase;
+    struct wl_display *display;
+    struct wlr_backend *backend;
+    struct wlr_renderer *renderer;
+    struct wlr_allocator *allocator;
+    struct hikaru_output_adapter outputs;
+    bool outputs_initialized;
+    struct hikaru_shell_adapter shell;
+    bool shell_initialized;
+    struct hikaru_input_adapter input;
+    bool input_initialized;
+    struct hikaru_lock_adapter lock;
+    bool lock_initialized;
+    struct hikaru_xwayland_adapter xwayland;
+    bool xwayland_initialized;
+    struct hikaru_ipc ipc;
+    bool ipc_initialized;
+    struct wlr_seat *seat;
+    struct wl_event_source *interrupt;
+    struct wl_event_source *terminate;
+    struct wl_listener backend_destroy;
+    struct wl_listener renderer_lost;
+    int exit_status;
+};
+
+static void spawn_named(const char *command) {
+    if (command == NULL || command[0] == '\0' || strchr(command, '/') != NULL || strchr(command, ' ') != NULL) {
+        fprintf(stderr, "Hikaru: refused to launch an unsafe command\n");
+        return;
+    }
+    posix_spawnattr_t attributes;
+    if (posix_spawnattr_init(&attributes) != 0) {
+        return;
+    }
+    sigset_t empty;
+    sigemptyset(&empty);
+    int result = posix_spawnattr_setsigmask(&attributes, &empty);
+    if (result == 0) result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
+    char *arguments[] = { (char *)command, NULL };
+    pid_t child;
+    extern char **environ;
+    if (result == 0) result = posix_spawnp(&child, command, NULL, &attributes, arguments, environ);
+    posix_spawnattr_destroy(&attributes);
+    if (result != 0) {
+        fprintf(stderr, "Hikaru: cannot launch %s (error %d)\n", command, result);
+    }
+}
+
+static void runtime_reload(void *data);
+static void runtime_lock(void *data) {
+    struct hikaru_runtime *runtime = data;
+    spawn_named(runtime->config.locker);
+}
+
+static void runtime_reload(void *data) {
+    struct hikaru_runtime *runtime = data;
+    struct hikaru_config next;
+    if (!hikaru_config_load(&next)) {
+        fprintf(stderr, "Hikaru: configuration reload rejected: %s\n", next.error);
+        return;
+    }
+    if (!hikaru_config_apply_state(&next, &runtime->core) || !hikaru_state_is_valid(&runtime->core)) {
+        fprintf(stderr, "Hikaru: configuration reload would corrupt session state; keeping previous configuration\n");
+        return;
+    }
+    runtime->config = next;
+    runtime->input.config = &runtime->config;
+    if (!hikaru_input_apply_keymap(&runtime->input)) {
+        fprintf(stderr, "Hikaru: keymap reload failed; previous keymap retained if present\n");
+    }
+    const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
+    hikaru_shell_reconcile(&runtime->shell, &changes);
+    fprintf(stderr, "Hikaru: configuration reloaded\n");
+}
+
+static int handle_signal(int signal_number, void *data) {
+    struct hikaru_runtime *runtime = data;
+    fprintf(stderr, "Hikaru: stopping on signal %d\n", signal_number);
+    wl_display_terminate(runtime->display);
+    return 0;
+}
+
+static void handle_backend_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_runtime *runtime = wl_container_of(listener, runtime, backend_destroy);
+    (void)data;
+    wl_list_remove(&runtime->backend_destroy.link);
+    runtime->backend = NULL;
+    if (runtime->phase != HIKARU_RUNTIME_STOPPING) {
+        fprintf(stderr, "Hikaru: backend disappeared; terminating session\n");
+        runtime->exit_status = EXIT_FAILURE;
+        wl_display_terminate(runtime->display);
+    }
+}
+
+static void handle_renderer_lost(struct wl_listener *listener, void *data) {
+    struct hikaru_runtime *runtime = wl_container_of(listener, runtime, renderer_lost);
+    (void)data;
+    fprintf(stderr, "Hikaru: renderer lost; recovery unavailable, terminating session\n");
+    runtime->exit_status = EXIT_FAILURE;
+    wl_display_terminate(runtime->display);
+}
+
+static void runtime_finish(struct hikaru_runtime *runtime) {
+    runtime->phase = HIKARU_RUNTIME_STOPPING;
+    if (runtime->display != NULL) {
+        wl_display_destroy_clients(runtime->display);
+    }
+    if (runtime->input_initialized) {
+        hikaru_input_finish(&runtime->input);
+    }
+    if (runtime->xwayland_initialized) {
+        hikaru_xwayland_finish(&runtime->xwayland);
+    }
+    if (runtime->lock_initialized) {
+        hikaru_lock_finish(&runtime->lock);
+    }
+    if (runtime->ipc_initialized) {
+        hikaru_ipc_finish(&runtime->ipc);
+    }
+    if (runtime->shell_initialized) {
+        hikaru_shell_finish(&runtime->shell);
+        if (runtime->core.client_count != 0 || runtime->core.surface_count != 0 ||
+            runtime->core.view_count != 0 || runtime->core.mark_count != 0 || !hikaru_state_is_valid(&runtime->core)) {
+            fprintf(stderr, "Hikaru: managed lifecycle invariant failed during shutdown\n");
+            runtime->exit_status = EXIT_FAILURE;
+        }
+    }
+    if (runtime->interrupt != NULL) {
+        wl_event_source_remove(runtime->interrupt);
+    }
+    if (runtime->terminate != NULL) {
+        wl_event_source_remove(runtime->terminate);
+    }
+    if (runtime->seat != NULL) {
+        wlr_seat_destroy(runtime->seat);
+    }
+    if (runtime->outputs_initialized) {
+        hikaru_output_adapter_finish(&runtime->outputs);
+    }
+    if (runtime->backend != NULL) {
+        wlr_backend_destroy(runtime->backend);
+    }
+    if (runtime->allocator != NULL) {
+        wlr_allocator_destroy(runtime->allocator);
+    }
+    if (runtime->renderer != NULL) {
+        wl_list_remove(&runtime->renderer_lost.link);
+        wlr_renderer_destroy(runtime->renderer);
+    }
+    if (runtime->display != NULL) {
+        wl_display_destroy(runtime->display);
+    }
+    runtime->phase = HIKARU_RUNTIME_STOPPED;
+}
+
+static bool runtime_directory_is_valid(void) {
+    const char *path = getenv("XDG_RUNTIME_DIR");
+    struct stat directory;
+    return path != NULL && path[0] == '/' && stat(path, &directory) == 0 &&
+        S_ISDIR(directory.st_mode) && directory.st_uid == getuid() &&
+        (directory.st_mode & 0077) == 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        puts("Hikaru " HIKARU_VERSION);
+        return EXIT_SUCCESS;
+    }
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        puts("Usage: hikaru [--help | --version]\n"
+             "Wayland compositor. Requires a private XDG_RUNTIME_DIR.\n"
+             "Default terminal is ghostty. Control the session with hikaructl.\n"
+             "SIGINT/SIGTERM stop the session.");
+        return EXIT_SUCCESS;
+    }
+    if (argc != 1) {
+        fprintf(stderr, "Hikaru: unknown arguments; use --help\n");
+        return EXIT_FAILURE;
+    }
+    if (!runtime_directory_is_valid()) {
+        fprintf(stderr, "Hikaru: XDG_RUNTIME_DIR must be an absolute, private directory owned by this user\n");
+        return EXIT_FAILURE;
+    }
+
+    wlr_log_init(WLR_INFO, NULL);
+    struct hikaru_runtime runtime = { .phase = HIKARU_RUNTIME_STARTING };
+    hikaru_state_init(&runtime.core);
+    if (!hikaru_config_load(&runtime.config)) {
+        fprintf(stderr, "Hikaru: invalid configuration: %s\n", runtime.config.error);
+        return EXIT_FAILURE;
+    }
+    if (!hikaru_config_apply_state(&runtime.config, &runtime.core)) {
+        fprintf(stderr, "Hikaru: configuration could not be applied to Core\n");
+        return EXIT_FAILURE;
+    }
+    const char *failure = "creating Wayland display";
+    runtime.display = wl_display_create();
+    if (runtime.display == NULL) {
+        goto fail;
+    }
+    struct wl_event_loop *loop = wl_display_get_event_loop(runtime.display);
+    failure = "registering shutdown signals";
+    runtime.interrupt = wl_event_loop_add_signal(loop, SIGINT, handle_signal, &runtime);
+    runtime.terminate = wl_event_loop_add_signal(loop, SIGTERM, handle_signal, &runtime);
+    if (runtime.interrupt == NULL || runtime.terminate == NULL) {
+        goto fail;
+    }
+    failure = "creating backend";
+    runtime.backend = wlr_backend_autocreate(runtime.display, NULL);
+    if (runtime.backend == NULL) {
+        goto fail;
+    }
+    runtime.backend_destroy.notify = handle_backend_destroy;
+    wl_signal_add(&runtime.backend->events.destroy, &runtime.backend_destroy);
+
+    failure = "creating renderer";
+    runtime.renderer = wlr_renderer_autocreate(runtime.backend);
+    if (runtime.renderer == NULL) {
+        goto fail;
+    }
+    runtime.renderer_lost.notify = handle_renderer_lost;
+    wl_signal_add(&runtime.renderer->events.lost, &runtime.renderer_lost);
+    failure = "initializing buffer protocols";
+    if (!wlr_renderer_init_wl_display(runtime.renderer, runtime.display)) {
+        goto fail;
+    }
+    failure = "creating buffer allocator";
+    runtime.allocator = wlr_allocator_autocreate(runtime.backend, runtime.renderer);
+    if (runtime.allocator == NULL) {
+        goto fail;
+    }
+    failure = "initializing output adapter";
+    if (!hikaru_output_adapter_init(&runtime.outputs, &runtime.core, runtime.display,
+            runtime.backend, runtime.allocator, runtime.renderer)) {
+        goto fail;
+    }
+    runtime.outputs_initialized = true;
+    struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend);
+    if (presentation != NULL) {
+        wlr_scene_set_presentation(runtime.outputs.scene, presentation);
+    }
+    failure = "creating surface globals";
+    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer);
+    if (compositor == NULL ||
+        wlr_subcompositor_create(runtime.display) == NULL) {
+        goto fail;
+    }
+    failure = "creating seat";
+    runtime.seat = wlr_seat_create(runtime.display, "seat0");
+    if (runtime.seat == NULL) {
+        goto fail;
+    }
+    wlr_seat_set_capabilities(runtime.seat, 0);
+    failure = "initializing managed shell";
+    if (!hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, runtime.seat, &runtime.outputs)) {
+        goto fail;
+    }
+    runtime.shell_initialized = true;
+    failure = "initializing session lock";
+    if (!hikaru_lock_init(&runtime.lock, &runtime.shell)) {
+        goto fail;
+    }
+    runtime.lock_initialized = true;
+    runtime.shell.lock = &runtime.lock;
+    failure = "initializing optional XWayland adapter";
+    if (!hikaru_xwayland_init(&runtime.xwayland, &runtime.shell)) {
+        goto fail;
+    }
+    runtime.xwayland_initialized = true;
+    failure = "initializing input adapter";
+    if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config)) {
+        goto fail;
+    }
+    runtime.input_initialized = true;
+    runtime.input.on_reload = runtime_reload;
+    runtime.input.on_reload_data = &runtime;
+    failure = "creating Wayland socket";
+    const char *socket_name = wl_display_add_socket_auto(runtime.display);
+    if (socket_name == NULL) {
+        goto fail;
+    }
+    failure = "starting backend";
+    if (!wlr_backend_start(runtime.backend) || runtime.backend == NULL || runtime.outputs.failed) {
+        goto fail;
+    }
+    failure = "exporting Wayland socket to child applications";
+    if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0) goto fail;
+    setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
+    setenv("XDG_SESSION_TYPE", "wayland", 1);
+    failure = "creating control socket";
+    if (!hikaru_ipc_init(&runtime.ipc, &runtime.core, &runtime.outputs, runtime.display, socket_name)) {
+        goto fail;
+    }
+    runtime.ipc_initialized = true;
+    runtime.ipc.reload = runtime_reload;
+    runtime.ipc.lock = runtime_lock;
+    runtime.ipc.userdata = &runtime;
+    runtime.phase = HIKARU_RUNTIME_RUNNING;
+    fprintf(stderr, "Hikaru: runtime ready; locker=%s terminal=%s\n",
+        runtime.config.locker, runtime.config.terminal);
+    printf("WAYLAND_DISPLAY=%s\n", socket_name);
+    fflush(stdout);
+    wl_display_run(runtime.display);
+    if (runtime.outputs.failed) {
+        runtime.exit_status = EXIT_FAILURE;
+    }
+    runtime_finish(&runtime);
+    return runtime.exit_status;
+
+fail:
+    fprintf(stderr, "Hikaru: failed %s\n", failure);
+    runtime_finish(&runtime);
+    return EXIT_FAILURE;
+}

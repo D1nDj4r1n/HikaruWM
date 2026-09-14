@@ -1,0 +1,575 @@
+#include "hikaru_output.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <wlr/backend.h>
+#include <wlr/types/wlr_output_management_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
+
+static const enum wl_output_transform transforms[] = {
+    [HIKARU_TRANSFORM_NORMAL] = WL_OUTPUT_TRANSFORM_NORMAL,
+    [HIKARU_TRANSFORM_90] = WL_OUTPUT_TRANSFORM_90,
+    [HIKARU_TRANSFORM_180] = WL_OUTPUT_TRANSFORM_180,
+    [HIKARU_TRANSFORM_270] = WL_OUTPUT_TRANSFORM_270,
+    [HIKARU_TRANSFORM_FLIPPED] = WL_OUTPUT_TRANSFORM_FLIPPED,
+    [HIKARU_TRANSFORM_FLIPPED_90] = WL_OUTPUT_TRANSFORM_FLIPPED_90,
+    [HIKARU_TRANSFORM_FLIPPED_180] = WL_OUTPUT_TRANSFORM_FLIPPED_180,
+    [HIKARU_TRANSFORM_FLIPPED_270] = WL_OUTPUT_TRANSFORM_FLIPPED_270
+};
+
+struct hikaru_output_binding *hikaru_output_binding_from_id(
+        struct hikaru_output_adapter *adapter, int output_id) {
+    struct hikaru_output_binding *binding;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        if (binding->output_id == output_id) {
+            return binding;
+        }
+    }
+    return NULL;
+}
+
+struct hikaru_output_binding *hikaru_output_binding_from_wlr(
+        struct hikaru_output_adapter *adapter, struct wlr_output *output) {
+    struct hikaru_output_binding *binding;
+    if (adapter == NULL || output == NULL) {
+        return NULL;
+    }
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        if (binding->output == output) {
+            return binding;
+        }
+    }
+    return NULL;
+}
+
+static void publish_output_manager(struct hikaru_output_adapter *adapter);
+
+static void fail_adapter(struct hikaru_output_adapter *adapter, const char *reason) {
+    fprintf(stderr, "Hikaru: output infrastructure failed: %s\n", reason);
+    adapter->failed = true;
+    wl_display_terminate(adapter->display);
+}
+
+static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
+    struct hikaru_output_binding *binding;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        struct hikaru_box geometry;
+        if (!hikaru_state_output_geometry(adapter->core, binding->output_id, &geometry)) {
+            wlr_output_layout_remove(adapter->layout, binding->output);
+            wlr_scene_node_set_enabled(&binding->background->node, false);
+            continue;
+        }
+        if (wlr_output_layout_add(adapter->layout, binding->output, geometry.x, geometry.y) == NULL) {
+            fail_adapter(adapter, "allocating output layout");
+            return false;
+        }
+        wlr_scene_output_set_position(binding->scene_output, geometry.x, geometry.y);
+        wlr_scene_node_set_position(&binding->background->node, geometry.x, geometry.y);
+        wlr_scene_rect_set_size(binding->background, geometry.width, geometry.height);
+        wlr_scene_node_set_enabled(&binding->background->node, true);
+    }
+    wl_signal_emit_mutable(&adapter->changed, NULL);
+    publish_output_manager(adapter);
+    return true;
+}
+
+static enum hikaru_output_transform transform_from_wl(enum wl_output_transform transform) {
+    switch (transform) {
+    case WL_OUTPUT_TRANSFORM_90:
+        return HIKARU_TRANSFORM_90;
+    case WL_OUTPUT_TRANSFORM_180:
+        return HIKARU_TRANSFORM_180;
+    case WL_OUTPUT_TRANSFORM_270:
+        return HIKARU_TRANSFORM_270;
+    case WL_OUTPUT_TRANSFORM_FLIPPED:
+        return HIKARU_TRANSFORM_FLIPPED;
+    case WL_OUTPUT_TRANSFORM_FLIPPED_90:
+        return HIKARU_TRANSFORM_FLIPPED_90;
+    case WL_OUTPUT_TRANSFORM_FLIPPED_180:
+        return HIKARU_TRANSFORM_FLIPPED_180;
+    case WL_OUTPUT_TRANSFORM_FLIPPED_270:
+        return HIKARU_TRANSFORM_FLIPPED_270;
+    case WL_OUTPUT_TRANSFORM_NORMAL:
+    default:
+        return HIKARU_TRANSFORM_NORMAL;
+    }
+}
+
+static void publish_output_manager(struct hikaru_output_adapter *adapter) {
+    struct hikaru_output_binding *binding;
+    struct wlr_output_configuration_v1 *config;
+    if (adapter == NULL || adapter->output_manager == NULL) {
+        return;
+    }
+    config = wlr_output_configuration_v1_create();
+    if (config == NULL) {
+        return;
+    }
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        const int index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+        struct wlr_output_configuration_head_v1 *head;
+        struct hikaru_box geometry;
+        if (index < 0 || binding->output == NULL) {
+            continue;
+        }
+        head = wlr_output_configuration_head_v1_create(config, binding->output);
+        if (head == NULL) {
+            continue;
+        }
+        const struct hikaru_output *output = &adapter->core->outputs[index];
+        head->state.enabled = output->state == HIKARU_OUTPUT_ACTIVE;
+        head->state.scale = output->scale;
+        head->state.transform = transforms[output->transform];
+        if (hikaru_state_output_geometry(adapter->core, output->id, &geometry)) {
+            head->state.x = geometry.x;
+            head->state.y = geometry.y;
+        } else {
+            head->state.x = output->layout_x;
+            head->state.y = output->layout_y;
+        }
+        if (head->state.enabled) {
+            head->state.custom_mode.width = output->width;
+            head->state.custom_mode.height = output->height;
+            head->state.custom_mode.refresh = output->refresh_mhz;
+        }
+    }
+    wlr_output_manager_v1_set_configuration(adapter->output_manager, config);
+}
+
+static bool output_config_from_head(struct hikaru_output_adapter *adapter,
+        const struct wlr_output_configuration_head_v1 *head, struct hikaru_output_config *config) {
+    struct hikaru_output_binding *binding;
+    const struct hikaru_output *output;
+    int index;
+    if (adapter == NULL || head == NULL || head->state.output == NULL || config == NULL) {
+        return false;
+    }
+    binding = hikaru_output_binding_from_wlr(adapter, head->state.output);
+    if (binding == NULL) {
+        return false;
+    }
+    index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    if (index < 0) {
+        return false;
+    }
+    output = &adapter->core->outputs[index];
+    *config = (struct hikaru_output_config){
+        .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
+        .scale = output->scale, .transform = output->transform,
+        .enabled = head->state.enabled, .x = head->state.x, .y = head->state.y, .custom_position = true
+    };
+    if (!head->state.enabled) {
+        return hikaru_output_config_is_valid(config);
+    }
+    config->scale = head->state.scale;
+    config->transform = transform_from_wl(head->state.transform);
+    if (head->state.mode != NULL) {
+        config->width = head->state.mode->width;
+        config->height = head->state.mode->height;
+        config->refresh_mhz = head->state.mode->refresh;
+    } else if (head->state.custom_mode.width > 0 && head->state.custom_mode.height > 0) {
+        config->width = head->state.custom_mode.width;
+        config->height = head->state.custom_mode.height;
+        config->refresh_mhz = head->state.custom_mode.refresh;
+    }
+    return hikaru_output_config_is_valid(config);
+}
+
+static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
+        struct wlr_output_configuration_v1 *config, bool commit) {
+    struct wlr_output_configuration_head_v1 *head;
+    if (adapter == NULL || config == NULL) {
+        return false;
+    }
+    wl_list_for_each(head, &config->heads, link) {
+        struct hikaru_output_config output_config;
+        struct hikaru_change_set changes;
+        if (!output_config_from_head(adapter, head, &output_config)) {
+            return false;
+        }
+        if (!commit) {
+            continue;
+        }
+        if (!hikaru_state_prepare_output(adapter->core, hikaru_output_binding_from_wlr(adapter,
+                head->state.output)->output_id, &output_config, &changes)) {
+            return false;
+        }
+        if (!hikaru_output_reconcile(adapter, &changes)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void handle_output_apply(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, output_apply);
+    struct wlr_output_configuration_v1 *config = data;
+    if (apply_output_configuration(adapter, config, true)) {
+        wlr_output_configuration_v1_send_succeeded(config);
+    } else {
+        wlr_output_configuration_v1_send_failed(config);
+    }
+    wlr_output_configuration_v1_destroy(config);
+}
+
+static void handle_output_test(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, output_test);
+    struct wlr_output_configuration_v1 *config = data;
+    if (apply_output_configuration(adapter, config, false)) {
+        wlr_output_configuration_v1_send_succeeded(config);
+    } else {
+        wlr_output_configuration_v1_send_failed(config);
+    }
+    wlr_output_configuration_v1_destroy(config);
+}
+
+static void handle_output_manager_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, output_manager_destroy);
+    (void)data;
+    wl_list_remove(&adapter->output_apply.link);
+    wl_list_remove(&adapter->output_test.link);
+    wl_list_remove(&adapter->output_manager_destroy.link);
+    wl_list_init(&adapter->output_apply.link);
+    wl_list_init(&adapter->output_test.link);
+    wl_list_init(&adapter->output_manager_destroy.link);
+    adapter->output_manager = NULL;
+}
+
+static bool configure_backend(struct hikaru_output_binding *binding,
+        const struct hikaru_output_config *config) {
+    struct wlr_output_state pending;
+    wlr_output_state_init(&pending);
+    wlr_output_state_set_enabled(&pending, config->enabled);
+    bool supported = true;
+    if (config->enabled) {
+        struct wlr_output_mode *selected = NULL;
+        struct wlr_output_mode *mode;
+        wl_list_for_each(mode, &binding->output->modes, link) {
+            if (mode->width == config->width && mode->height == config->height &&
+                (config->refresh_mhz == 0 || mode->refresh == config->refresh_mhz)) {
+                selected = mode;
+                break;
+            }
+        }
+        if (selected != NULL) {
+            wlr_output_state_set_mode(&pending, selected);
+        } else if (wl_list_empty(&binding->output->modes)) {
+            wlr_output_state_set_custom_mode(&pending, config->width, config->height, config->refresh_mhz);
+        } else {
+            supported = false;
+        }
+        wlr_output_state_set_scale(&pending, config->scale);
+        wlr_output_state_set_transform(&pending, transforms[config->transform]);
+    }
+    const bool accepted = supported && wlr_output_test_state(binding->output, &pending) &&
+        wlr_output_commit_state(binding->output, &pending);
+    wlr_output_state_finish(&pending);
+    return accepted;
+}
+
+bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
+        const struct hikaru_change_set *changes) {
+    if (changes == NULL || adapter->failed) {
+        return false;
+    }
+    const int index = hikaru_state_output_index_from_id(adapter->core, changes->output_id);
+    struct hikaru_output_binding *binding = hikaru_output_binding_from_id(adapter, changes->output_id);
+    if (index < 0 || binding == NULL || changes->serial != adapter->core->outputs[index].config_serial) {
+        return false;
+    }
+    if (changes->flags == 0) {
+        return true;
+    }
+    if (changes->flags == HIKARU_CHANGE_OUTPUT_LAYOUT) {
+        return reconcile_layout(adapter);
+    }
+    const struct hikaru_output *output = &adapter->core->outputs[index];
+    if (changes->flags != HIKARU_CHANGE_OUTPUT_CONFIGURE ||
+        (output->state != HIKARU_OUTPUT_CONFIGURED && output->state != HIKARU_OUTPUT_RECONFIGURING)) {
+        return false;
+    }
+    const struct hikaru_output_config config = output->pending;
+    const bool accepted = configure_backend(binding, &config);
+    if (!hikaru_state_finish_output(adapter->core, changes, accepted)) {
+        fail_adapter(adapter, "configuration completion lost its Core identity");
+        return false;
+    }
+    if (!accepted) {
+        fprintf(stderr, "Hikaru: output %d configuration rejected; previous state retained\n", changes->output_id);
+        return false;
+    }
+    fprintf(stderr, "Hikaru: output %d %s %dx%d refresh=%d scale=%.2f transform=%d\n",
+        changes->output_id, config.enabled ? "active" : "disabled", config.width, config.height,
+        config.refresh_mhz, (double)config.scale, config.transform);
+    return reconcile_layout(adapter);
+}
+
+static void handle_request_state(struct wl_listener *listener, void *data) {
+    struct hikaru_output_binding *binding = wl_container_of(listener, binding, request_state);
+    const struct wlr_output_event_request_state *event = data;
+    const struct wlr_output_state *requested = event->state;
+    const uint32_t supported = WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED |
+        WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM;
+    const int index = hikaru_state_output_index_from_id(binding->adapter->core, binding->output_id);
+    if (index < 0 || (requested->committed & ~supported) != 0) {
+        fprintf(stderr, "Hikaru: unsupported backend output request\n");
+        return;
+    }
+    const struct hikaru_output *output = &binding->adapter->core->outputs[index];
+    struct hikaru_output_config config = {
+        .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
+        .scale = output->scale, .transform = output->transform,
+        .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
+        .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit
+    };
+    if (requested->committed & WLR_OUTPUT_STATE_ENABLED) {
+        config.enabled = requested->enabled;
+    }
+    if (requested->committed & WLR_OUTPUT_STATE_MODE) {
+        if (requested->mode_type == WLR_OUTPUT_STATE_MODE_FIXED) {
+            if (requested->mode == NULL) {
+                return;
+            }
+            config.width = requested->mode->width;
+            config.height = requested->mode->height;
+            config.refresh_mhz = requested->mode->refresh;
+        } else {
+            config.width = requested->custom_mode.width;
+            config.height = requested->custom_mode.height;
+            config.refresh_mhz = requested->custom_mode.refresh;
+        }
+    }
+    if (requested->committed & WLR_OUTPUT_STATE_SCALE) {
+        config.scale = requested->scale;
+    }
+    if (requested->committed & WLR_OUTPUT_STATE_TRANSFORM) {
+        bool found = false;
+        for (size_t transform = 0; transform < sizeof(transforms) / sizeof(transforms[0]); ++transform) {
+            if (transforms[transform] == requested->transform) {
+                config.transform = (enum hikaru_output_transform)transform;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            return;
+        }
+    }
+    struct hikaru_change_set changes;
+    if (!hikaru_state_prepare_output(binding->adapter->core, binding->output_id, &config, &changes)) {
+        fprintf(stderr, "Hikaru: invalid output %d configuration request\n", binding->output_id);
+        return;
+    }
+    hikaru_output_reconcile(binding->adapter, &changes);
+}
+
+static void handle_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_output_binding *binding = wl_container_of(listener, binding, commit);
+    const struct wlr_output_event_commit *event = data;
+    if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
+        binding->submitted_frames += 1;
+    }
+}
+
+static void handle_present(struct wl_listener *listener, void *data) {
+    struct hikaru_output_binding *binding = wl_container_of(listener, binding, present);
+    const struct wlr_output_event_present *event = data;
+    if (event->presented) {
+        binding->presented_frames += 1;
+    }
+}
+
+static void handle_frame(struct wl_listener *listener, void *data) {
+    struct hikaru_output_binding *binding = wl_container_of(listener, binding, frame);
+    (void)data;
+    struct hikaru_box geometry;
+    if (binding->adapter->failed ||
+        !hikaru_state_output_geometry(binding->adapter->core, binding->output_id, &geometry)) {
+        return;
+    }
+    if (binding->output->needs_frame || pixman_region32_not_empty(&binding->scene_output->damage_ring.current)) {
+        if (!wlr_scene_output_commit(binding->scene_output, NULL)) {
+            fail_adapter(binding->adapter, "rendering or committing a frame");
+            return;
+        }
+    }
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        wlr_scene_output_send_frame_done(binding->scene_output, &now);
+    }
+}
+
+static void release_binding(struct hikaru_output_binding *binding) {
+    struct hikaru_output_adapter *adapter = binding->adapter;
+    wl_list_remove(&binding->frame.link);
+    wl_list_remove(&binding->commit.link);
+    wl_list_remove(&binding->present.link);
+    wl_list_remove(&binding->request_state.link);
+    wl_list_remove(&binding->destroy.link);
+    wl_list_remove(&binding->link);
+    if (binding->background != NULL) {
+        wlr_scene_node_destroy(&binding->background->node);
+    }
+    if (binding->scene_output != NULL) {
+        wlr_scene_output_destroy(binding->scene_output);
+    }
+    wlr_output_layout_remove(adapter->layout, binding->output);
+    const int index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    if (index >= 0) {
+        hikaru_state_destroy_output(adapter->core, index);
+    }
+    fprintf(stderr, "Hikaru: output %d removed; submitted=%" PRIu64 " presented=%" PRIu64 "\n",
+        binding->output_id, binding->submitted_frames, binding->presented_frames);
+    free(binding);
+}
+
+static void handle_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_binding *binding = wl_container_of(listener, binding, destroy);
+    struct hikaru_output_adapter *adapter = binding->adapter;
+    (void)data;
+    release_binding(binding);
+    reconcile_layout(adapter);
+}
+
+static void handle_new_output(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, new_output);
+    struct wlr_output *output = data;
+    if (output->non_desktop || adapter->failed) {
+        return;
+    }
+    struct hikaru_output_binding *binding = calloc(1, sizeof(*binding));
+    if (binding == NULL || !hikaru_state_detect_output(adapter->core, output->name)) {
+        free(binding);
+        fprintf(stderr, "Hikaru: unable to register output (capacity, identity, or allocation)\n");
+        return;
+    }
+    binding->adapter = adapter;
+    binding->output = output;
+    binding->output_id = adapter->core->outputs[adapter->core->output_count - 1].id;
+    wl_list_init(&binding->link);
+    wl_list_init(&binding->frame.link);
+    wl_list_init(&binding->commit.link);
+    wl_list_init(&binding->present.link);
+    wl_list_init(&binding->request_state.link);
+    wl_list_init(&binding->destroy.link);
+    if (!wlr_output_init_render(output, adapter->allocator, adapter->renderer) ||
+        !hikaru_state_create_output(adapter->core, binding->output_id)) {
+        fprintf(stderr, "Hikaru: failed to initialize output rendering\n");
+        release_binding(binding);
+        return;
+    }
+    binding->scene_output = wlr_scene_output_create(adapter->scene, output);
+    const float background[4] = {0.09f, 0.10f, 0.11f, 1.0f};
+    binding->background = wlr_scene_rect_create(&adapter->scene->tree, 1, 1, background);
+    if (binding->scene_output == NULL || binding->background == NULL) {
+        release_binding(binding);
+        return;
+    }
+    wlr_scene_node_set_enabled(&binding->background->node, false);
+    wlr_scene_node_lower_to_bottom(&binding->background->node);
+    binding->frame.notify = handle_frame;
+    binding->commit.notify = handle_commit;
+    binding->present.notify = handle_present;
+    binding->request_state.notify = handle_request_state;
+    binding->destroy.notify = handle_destroy;
+    wl_signal_add(&output->events.frame, &binding->frame);
+    wl_signal_add(&output->events.commit, &binding->commit);
+    wl_signal_add(&output->events.present, &binding->present);
+    wl_signal_add(&output->events.request_state, &binding->request_state);
+    wl_signal_add(&output->events.destroy, &binding->destroy);
+    wl_list_insert(adapter->outputs.prev, &binding->link);
+    struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
+    const struct hikaru_output_config config = {
+        .width = mode != NULL ? mode->width : output->width,
+        .height = mode != NULL ? mode->height : output->height,
+        .refresh_mhz = mode != NULL ? mode->refresh : output->refresh,
+        .scale = 1.0f, .enabled = true
+    };
+    struct hikaru_change_set changes;
+    if (!hikaru_state_prepare_output(adapter->core, binding->output_id, &config, &changes) ||
+        !hikaru_output_reconcile(adapter, &changes)) {
+        fprintf(stderr, "Hikaru: output %d not activated; awaiting a valid configuration\n", binding->output_id);
+    }
+}
+
+static void handle_backend_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, backend_destroy);
+    (void)data;
+    wl_list_remove(&adapter->new_output.link);
+    wl_list_init(&adapter->new_output.link);
+    wl_list_remove(&adapter->backend_destroy.link);
+    wl_list_init(&adapter->backend_destroy.link);
+}
+
+bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
+        hikaru_state *core, struct wl_display *display, struct wlr_backend *backend,
+        struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
+    memset(adapter, 0, sizeof(*adapter));
+    adapter->core = core;
+    adapter->display = display;
+    adapter->allocator = allocator;
+    adapter->renderer = renderer;
+    wl_list_init(&adapter->outputs);
+    wl_signal_init(&adapter->changed);
+    wl_list_init(&adapter->new_output.link);
+    wl_list_init(&adapter->backend_destroy.link);
+    wl_list_init(&adapter->output_apply.link);
+    wl_list_init(&adapter->output_test.link);
+    wl_list_init(&adapter->output_manager_destroy.link);
+    adapter->scene = wlr_scene_create();
+    adapter->layout = wlr_output_layout_create();
+    if (adapter->scene == NULL || adapter->layout == NULL) {
+        hikaru_output_adapter_finish(adapter);
+        return false;
+    }
+    adapter->new_output.notify = handle_new_output;
+    adapter->backend_destroy.notify = handle_backend_destroy;
+    wl_signal_add(&backend->events.new_output, &adapter->new_output);
+    wl_signal_add(&backend->events.destroy, &adapter->backend_destroy);
+    wlr_xdg_output_manager_v1_create(display, adapter->layout);
+    adapter->output_manager = wlr_output_manager_v1_create(display);
+    if (adapter->output_manager == NULL) {
+        hikaru_output_adapter_finish(adapter);
+        return false;
+    }
+    adapter->output_apply.notify = handle_output_apply;
+    adapter->output_test.notify = handle_output_test;
+    adapter->output_manager_destroy.notify = handle_output_manager_destroy;
+    wl_signal_add(&adapter->output_manager->events.apply, &adapter->output_apply);
+    wl_signal_add(&adapter->output_manager->events.test, &adapter->output_test);
+    wl_signal_add(&adapter->output_manager->events.destroy, &adapter->output_manager_destroy);
+    return true;
+}
+
+void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
+    wl_list_remove(&adapter->new_output.link);
+    wl_list_init(&adapter->new_output.link);
+    wl_list_remove(&adapter->backend_destroy.link);
+    wl_list_init(&adapter->backend_destroy.link);
+    wl_list_remove(&adapter->output_apply.link);
+    wl_list_init(&adapter->output_apply.link);
+    wl_list_remove(&adapter->output_test.link);
+    wl_list_init(&adapter->output_test.link);
+    wl_list_remove(&adapter->output_manager_destroy.link);
+    wl_list_init(&adapter->output_manager_destroy.link);
+    adapter->output_manager = NULL;
+    struct hikaru_output_binding *binding, *temporary;
+    wl_list_for_each_safe(binding, temporary, &adapter->outputs, link) {
+        release_binding(binding);
+    }
+    if (adapter->layout != NULL) {
+        wlr_output_layout_destroy(adapter->layout);
+        adapter->layout = NULL;
+    }
+    if (adapter->scene != NULL) {
+        wlr_scene_node_destroy(&adapter->scene->tree.node);
+        adapter->scene = NULL;
+    }
+}

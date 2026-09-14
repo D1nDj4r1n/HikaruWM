@@ -1,0 +1,75 @@
+#ifndef HIKARU_SHELL_H
+#define HIKARU_SHELL_H
+
+#include "hikaru_output.h"
+
+struct hikaru_lock_adapter;
+struct wlr_compositor;
+struct wlr_seat;
+struct wlr_surface;
+struct wlr_scene_tree;
+struct wlr_xdg_shell;
+struct wlr_xdg_decoration_manager_v1;
+struct wlr_xdg_activation_v1;
+struct wlr_pointer_constraints_v1;
+struct wlr_relative_pointer_manager_v1;
+struct wlr_keyboard_shortcuts_inhibit_manager_v1;
+struct wlr_idle_notifier_v1;
+struct wlr_idle_inhibit_manager_v1;
+struct wlr_pointer_gestures_v1;
+struct wlr_cursor_shape_manager_v1;
+struct wlr_text_input_manager_v3;
+
+struct hikaru_shell_adapter {
+    hikaru_state *core;
+    struct hikaru_output_adapter *outputs;
+    struct hikaru_lock_adapter *lock;
+    struct wl_display *display;
+    struct wlr_compositor *compositor;
+    struct wlr_seat *seat;
+    struct wlr_xdg_shell *xdg_shell;
+    struct wlr_xdg_decoration_manager_v1 *decorations;
+    struct wlr_xdg_activation_v1 *activation;
+    struct wlr_pointer_constraints_v1 *constraints;
+    struct wlr_relative_pointer_manager_v1 *relative_pointer;
+    struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
+    struct wlr_idle_notifier_v1 *idle;
+    struct wlr_idle_inhibit_manager_v1 *idle_inhibit;
+    struct wlr_pointer_gestures_v1 *gestures;
+    struct wlr_cursor_shape_manager_v1 *cursor_shape;
+    struct wlr_text_input_manager_v3 *text_input;
+    struct wl_list clients;
+    struct wl_list surfaces;
+    struct wl_listener new_client;
+    struct wl_listener new_surface;
+    struct wl_listener new_xdg;
+    struct wl_listener outputs_changed;
+    struct wl_listener request_selection;
+    struct wl_listener selection_changed;
+    struct wl_listener request_primary;
+    struct wl_listener primary_changed;
+    struct wl_listener request_drag;
+    struct wl_listener start_drag;
+    struct wl_listener new_decoration;
+    struct wl_listener request_activate;
+    struct wl_listener new_constraint;
+    struct wl_listener new_inhibitor;
+    struct wl_listener new_idle_inhibitor;
+    struct wl_listener new_text_input;
+    struct wl_listener cursor_shape_request;
+    struct wl_signal changed;
+};
+
+bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
+    struct wl_display *display, struct wlr_compositor *compositor,
+    struct wlr_seat *seat, struct hikaru_output_adapter *outputs);
+void hikaru_shell_finish(struct hikaru_shell_adapter *adapter);
+void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
+    const struct hikaru_change_set *changes);
+bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
+    struct wlr_surface *surface, int view_id, struct wlr_scene_tree *tree,
+    struct wlr_scene_tree *content);
+int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
+struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
+
+#endif
