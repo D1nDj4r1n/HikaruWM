@@ -393,21 +393,33 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
         command[strlen(command) - 1] = '\0';
     }
     char reply[8192];
-    const int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, ipc->shell, command, reply, sizeof(reply));
+    int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, ipc->shell, command, reply, sizeof(reply));
     if (result < 0) {
         const char error[] = "ERR\n";
         send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
         close(client);
         return 0;
     }
+    if ((result & HIKARU_IPC_FLAG_RELOAD) && ipc->reload != NULL) {
+        if (!ipc->reload(ipc->userdata)) {
+            const int written = snprintf(reply, sizeof(reply), "ERR reload-rejected\n");
+            result = written < 0 ? -1 : written;
+        } else {
+            const int written = snprintf(reply, sizeof(reply), "OK reload-applied\n");
+            result = written < 0 ? -1 : written;
+        }
+        if (result < 0) {
+            const char error[] = "ERR\n";
+            send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
+            close(client);
+            return 0;
+        }
+    }
     const int length = result & ~HIKARU_IPC_FLAG_MASK;
     if (length > 0 && (size_t)length <= sizeof(reply)) {
         send(client, reply, (size_t)length, MSG_NOSIGNAL);
     }
     close(client);
-    if ((result & HIKARU_IPC_FLAG_RELOAD) && ipc->reload != NULL) {
-        ipc->reload(ipc->userdata);
-    }
     if ((result & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
         ipc->lock(ipc->userdata);
     }

@@ -72,10 +72,13 @@ lock client disappears.
 
 `hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600,
 SO_PEERCRED uid match). Inspect commands dump Core; `clients` and `surfaces`
-report lifecycle phases. `lock` and `reload` request external locker spawn or
-configuration reload. `action` applies an allowlisted Core action (the same
-pipeline as keyboard binds) and reconciles the shell. IPC never executes a
-shell command string. Mutations are refused while the session is not NORMAL.
+report lifecycle phases. `lock` requests external locker spawn. `reload`
+applies the search-path file before the reply and reports `reload-applied` or
+`reload-rejected`. A present invalid file is not skipped for a later path.
+`action` applies an allowlisted Core action (the same pipeline as keyboard
+binds) and reconciles the shell. IPC never executes a shell command string.
+Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
+a reply begins with `ERR`.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `renderer`/`damage`/`outputs` include `scanout=` from
 wlroots `prev_scanout` after commit (0 on Pixman headless).

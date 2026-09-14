@@ -71,7 +71,8 @@ is configuration data, not a compositor API.
 
 Data-only file. Search order: `HIKARU_CONFIG`, `$XDG_CONFIG_HOME/hikaru/hikaru.conf`,
 `~/.config/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.conf`, then compiled defaults.
-Invalid reload keeps the running session. Commands must be unqualified names.
+Invalid reload keeps the running session. A present invalid file is not
+skipped for `/etc` or compiled defaults. Commands must be unqualified names.
 
 A sample file is installed as `/etc/hikaru/hikaru.conf`. A Wayland session file
 is installed as `hikaru.desktop`.

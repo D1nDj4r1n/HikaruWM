@@ -46,11 +46,13 @@ hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
 ```
 
 `lock` starts the configured locker process. `reload` reapplies a valid
-configuration file and keeps the previous file if parsing or Core apply fails.
+configuration file before the reply (`OK reload-applied`). A present invalid
+file is rejected (`ERR reload-rejected`) and keeps the running session.
 `action` mutates Core through the same action types as key bindings (sheets,
 workspaces, marks, groups, layout, focus, fullscreen, minimize, and so on).
 It does not run a shell. `action terminal` launches the configured terminal
-name; `action stop` terminates the session.
+name; `action stop` terminates the session. hikaructl exits 1 when the
+compositor replies `ERR`.
 
 ## Failure
 

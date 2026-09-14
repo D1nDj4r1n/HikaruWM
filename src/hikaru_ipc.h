@@ -17,6 +17,7 @@ struct hikaru_shell_adapter;
     HIKARU_IPC_FLAG_LOCKER | HIKARU_IPC_FLAG_RELOAD)
 
 typedef void (*hikaru_ipc_hook)(void *data);
+typedef bool (*hikaru_ipc_bool_hook)(void *data);
 
 struct hikaru_ipc {
     hikaru_state *core;
@@ -26,7 +27,7 @@ struct hikaru_ipc {
     struct wl_event_source *source;
     char path[256];
     int fd;
-    hikaru_ipc_hook reload;
+    hikaru_ipc_bool_hook reload;
     hikaru_ipc_hook lock;
     hikaru_ipc_hook terminal;
     void *userdata;

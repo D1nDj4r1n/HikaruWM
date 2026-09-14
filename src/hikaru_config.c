@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define HIKARU_MOD_SHIFT (1u << 0)
 #define HIKARU_MOD_CTRL (1u << 2)
@@ -314,15 +315,15 @@ bool hikaru_config_load(struct hikaru_config *config) {
     const char *config_home = getenv("XDG_CONFIG_HOME");
     const char *home = getenv("HOME");
     if (config_home != NULL && snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", config_home) > 0 &&
-        hikaru_config_load_path(config, path)) {
-        return true;
+        access(path, R_OK) == 0) {
+        return hikaru_config_load_path(config, path);
     }
     if (home != NULL && snprintf(path, sizeof(path), "%s/.config/hikaru/hikaru.conf", home) > 0 &&
-        hikaru_config_load_path(config, path)) {
-        return true;
+        access(path, R_OK) == 0) {
+        return hikaru_config_load_path(config, path);
     }
-    if (hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf")) {
-        return true;
+    if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
+        return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
     }
     hikaru_config_defaults(config);
     config->error[0] = '\0';

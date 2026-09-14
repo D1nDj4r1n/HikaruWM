@@ -97,12 +97,23 @@ int main(int argc, char **argv) {
     shutdown(fd, SHUT_WR);
     char buffer[8192];
     ssize_t bytes;
+    int status = 0;
+    int first = 1;
     while ((bytes = recv(fd, buffer, sizeof(buffer), 0)) > 0) {
+        if (first) {
+            if (bytes >= 3 && memcmp(buffer, "ERR", 3) == 0) {
+                status = 1;
+            }
+            first = 0;
+        }
         if (fwrite(buffer, 1, (size_t)bytes, stdout) != (size_t)bytes) {
             close(fd);
             return 1;
         }
     }
     close(fd);
-    return bytes < 0 ? 1 : 0;
+    if (bytes < 0) {
+        return 1;
+    }
+    return status;
 }

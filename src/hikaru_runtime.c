@@ -83,27 +83,17 @@ static void spawn_named(const char *command) {
     }
 }
 
-static void runtime_reload(void *data);
-static void runtime_lock(void *data) {
-    struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.locker);
-}
-
-static void runtime_terminal(void *data) {
-    struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.terminal);
-}
-
-static void runtime_reload(void *data) {
+static void runtime_reload_void(void *data);
+static bool runtime_reload(void *data) {
     struct hikaru_runtime *runtime = data;
     struct hikaru_config next;
     if (!hikaru_config_load(&next)) {
         fprintf(stderr, "Hikaru: configuration reload rejected: %s\n", next.error);
-        return;
+        return false;
     }
     if (!hikaru_config_apply_state(&next, &runtime->core) || !hikaru_state_is_valid(&runtime->core)) {
         fprintf(stderr, "Hikaru: configuration reload would corrupt session state; keeping previous configuration\n");
-        return;
+        return false;
     }
     runtime->config = next;
     runtime->input.config = &runtime->config;
@@ -113,6 +103,21 @@ static void runtime_reload(void *data) {
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
     fprintf(stderr, "Hikaru: configuration reloaded\n");
+    return true;
+}
+
+static void runtime_reload_void(void *data) {
+    (void)runtime_reload(data);
+}
+
+static void runtime_lock(void *data) {
+    struct hikaru_runtime *runtime = data;
+    spawn_named(runtime->config.locker);
+}
+
+static void runtime_terminal(void *data) {
+    struct hikaru_runtime *runtime = data;
+    spawn_named(runtime->config.terminal);
 }
 
 static int handle_signal(int signal_number, void *data) {
@@ -316,7 +321,7 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.input_initialized = true;
-    runtime.input.on_reload = runtime_reload;
+    runtime.input.on_reload = runtime_reload_void;
     runtime.input.on_reload_data = &runtime;
     failure = "creating Wayland socket";
     const char *socket_name = wl_display_add_socket_auto(runtime.display);

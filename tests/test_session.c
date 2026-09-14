@@ -146,7 +146,7 @@ static struct wl_buffer *make_buffer(struct wl_shm *shm) {
     return buffer;
 }
 
-static char *run_ctl(const char *hikaructl, const char *command) {
+static char *run_ctl_status(const char *hikaructl, const char *command, int expected_exit) {
     int pipefd[2];
     assert(pipe(pipefd) == 0);
     const pid_t parent = getpid();
@@ -180,15 +180,19 @@ static char *run_ctl(const char *hikaructl, const char *command) {
     buffer[used] = '\0';
     int status;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == expected_exit);
     return buffer;
 }
 
-static char *wait_ctl(const char *hikaructl, const char *command, const char *needle) {
+static char *run_ctl(const char *hikaructl, const char *command) {
+    return run_ctl_status(hikaructl, command, 0);
+}
+
+static char *wait_ctl_status(const char *hikaructl, const char *command, const char *needle, int expected_exit) {
     char *reply = NULL;
     for (int attempt = 0; attempt < 50; ++attempt) {
         free(reply);
-        reply = run_ctl(hikaructl, command);
+        reply = run_ctl_status(hikaructl, command, expected_exit);
         if (strstr(reply, needle) != NULL) {
             return reply;
         }
@@ -197,6 +201,10 @@ static char *wait_ctl(const char *hikaructl, const char *command, const char *ne
     fprintf(stderr, "hikaructl %s missing %s:\n%s\n", command, needle, reply);
     assert(0);
     return reply;
+}
+
+static char *wait_ctl(const char *hikaructl, const char *command, const char *needle) {
+    return wait_ctl_status(hikaructl, command, needle, 0);
 }
 
 static unsigned long long field_u64(const char *text, const char *key) {
@@ -438,8 +446,32 @@ int main(int argc, char **argv) {
         free(applied);
         assert(wl_display_roundtrip(display) >= 0);
     }
-    applied = wait_ctl(argv[2], "action unknown-verb", "ERR unknown-action");
+    applied = wait_ctl_status(argv[2], "action unknown-verb", "ERR unknown-action", 1);
     free(applied);
+
+    char conf_dir[256];
+    char conf_path[256];
+    assert(snprintf(conf_dir, sizeof(conf_dir), "%s/hikaru", directory) > 0);
+    assert(mkdir(conf_dir, 0700) == 0);
+    assert(snprintf(conf_path, sizeof(conf_path), "%s/hikaru.conf", conf_dir) > 0);
+    FILE *conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("layout stack\nsheets 3\nworkspace coding\n", conf) >= 0);
+    assert(fclose(conf) == 0);
+    applied = wait_ctl(argv[2], "reload", "OK reload-applied");
+    free(applied);
+    char *workspaces_reload = wait_ctl(argv[2], "workspaces", "name=coding");
+    free(workspaces_reload);
+    char *sheets_reload = wait_ctl(argv[2], "sheets", "layout=stack");
+    free(sheets_reload);
+    conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("layout spiral\n", conf) >= 0);
+    assert(fclose(conf) == 0);
+    applied = wait_ctl_status(argv[2], "reload", "ERR reload-rejected", 1);
+    free(applied);
+    workspaces_reload = wait_ctl(argv[2], "workspaces", "name=coding");
+    free(workspaces_reload);
 
     xdg_toplevel_destroy(toplevel2);
     xdg_surface_destroy(xdg2);
@@ -533,7 +565,7 @@ int main(int argc, char **argv) {
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     unlink(sandbox_path);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
-    puts("Session diagnostics, content-type, minimize, idle frames, security-context filter, and hikaructl Core actions exercised.");
+    puts("Session diagnostics, content-type, minimize, idle frames, security-context filter, hikaructl Core actions, and configuration reload exercised.");
     alarm(0);
     return 0;
 }

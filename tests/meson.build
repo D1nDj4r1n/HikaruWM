@@ -11,7 +11,7 @@ test_config = executable(
   'test_config',
   'test_config.c',
   dependencies: hikaru_config_dep,
-  c_args: ['-UNDEBUG']
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
 )
 test('configuration parser', test_config)
 

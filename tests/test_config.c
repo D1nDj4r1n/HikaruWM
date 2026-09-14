@@ -1,5 +1,8 @@
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "hikaru_config.h"
 #include "hikaru_core.h"
@@ -81,8 +84,24 @@ static void test_apply_and_reload_bounds(void) {
     assert(sheets == 9);
 }
 
+static void test_load_rejects_present_invalid_file(void) {
+    char path[128];
+    assert(snprintf(path, sizeof(path), "/tmp/hikaru-invalid-conf-%d", (int)getpid()) > 0);
+    FILE *file = fopen(path, "w");
+    assert(file != NULL);
+    assert(fputs("layout spiral\n", file) >= 0);
+    assert(fclose(file) == 0);
+    assert(setenv("HIKARU_CONFIG", path, 1) == 0);
+    struct hikaru_config config;
+    assert(!hikaru_config_load(&config));
+    assert(config.error[0] != '\0');
+    unsetenv("HIKARU_CONFIG");
+    assert(unlink(path) == 0);
+}
+
 int main(void) {
     test_defaults_and_parse();
     test_apply_and_reload_bounds();
+    test_load_rejects_present_invalid_file();
     return 0;
 }
