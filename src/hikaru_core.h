@@ -390,6 +390,7 @@ void hikaru_state_clear_selection(struct hikaru_state *state);
 void hikaru_state_clear_primary_selection(struct hikaru_state *state);
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
     struct hikaru_change_set *changes);
+bool hikaru_action_parse(const char *name, struct hikaru_action *action);
 bool hikaru_state_input_devices(struct hikaru_state *state, int keyboards, int pointers);
 bool hikaru_state_input_touches(struct hikaru_state *state, int touches);
 void hikaru_state_input_key(struct hikaru_state *state, uint32_t keycode, bool pressed);

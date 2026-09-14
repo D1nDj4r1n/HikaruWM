@@ -1,7 +1,10 @@
 #define _GNU_SOURCE
 #include "hikaru_ipc.h"
+#include "hikaru_shell.h"
 
+#include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,8 +46,151 @@ static const char *layout_name(enum hikaru_layout_mode layout) {
     return "unknown";
 }
 
+static bool ipc_token_is_safe(const char *token) {
+    if (token == NULL || token[0] == '\0') {
+        return false;
+    }
+    for (const unsigned char *cursor = (const unsigned char *)token; *cursor != '\0'; ++cursor) {
+        if (!(isalnum(*cursor) || *cursor == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool ipc_parse_count(const char *text, int minimum, int maximum, int *value) {
+    char *end = NULL;
+    const long parsed = strtol(text, &end, 10);
+    if (text[0] == '\0' || end == NULL || *end != '\0' || parsed < minimum || parsed > maximum) {
+        return false;
+    }
+    *value = (int)parsed;
+    return true;
+}
+
+static bool ipc_parse_symbol(const char *text, int *value) {
+    if (text == NULL || text[0] == '\0' || text[1] != '\0' || !isalpha((unsigned char)text[0])) {
+        return false;
+    }
+    *value = (int)tolower((unsigned char)text[0]);
+    return true;
+}
+
+static bool ipc_action_allowed(enum hikaru_action_type type) {
+    switch (type) {
+    case HIKARU_ACTION_FOCUS_VIEW:
+    case HIKARU_ACTION_FOCUS_NEXT:
+    case HIKARU_ACTION_FOCUS_PREVIOUS:
+    case HIKARU_ACTION_CLOSE:
+    case HIKARU_ACTION_STOP:
+    case HIKARU_ACTION_TERMINAL:
+    case HIKARU_ACTION_WORKSPACE:
+    case HIKARU_ACTION_SHEET:
+    case HIKARU_ACTION_MOVE_SHEET:
+    case HIKARU_ACTION_MOVE_WORKSPACE:
+    case HIKARU_ACTION_MOVE_OUTPUT:
+    case HIKARU_ACTION_MARK_SET:
+    case HIKARU_ACTION_MARK_JUMP:
+    case HIKARU_ACTION_MARK_CLEAR:
+    case HIKARU_ACTION_GROUP_ASSIGN:
+    case HIKARU_ACTION_GROUP_TOGGLE:
+    case HIKARU_ACTION_LAYOUT_CYCLE:
+    case HIKARU_ACTION_TOGGLE_FLOAT:
+    case HIKARU_ACTION_MAXIMIZE:
+    case HIKARU_ACTION_FULLSCREEN:
+    case HIKARU_ACTION_MINIMIZE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool ipc_parse_user_action(const char *verb, const char *argument, struct hikaru_action *action) {
+    if (!ipc_token_is_safe(verb) || (argument != NULL && !ipc_token_is_safe(argument))) {
+        return false;
+    }
+    *action = (struct hikaru_action){0};
+    if (strcmp(verb, "mark-set") == 0 || strcmp(verb, "mark-jump") == 0 ||
+        strcmp(verb, "mark-clear") == 0 || strcmp(verb, "group-assign") == 0 ||
+        strcmp(verb, "group-toggle") == 0) {
+        if (strcmp(verb, "group-toggle") == 0 && argument == NULL) {
+            action->type = HIKARU_ACTION_GROUP_TOGGLE;
+            return true;
+        }
+        if (!ipc_parse_symbol(argument, &action->target_id)) {
+            return false;
+        }
+        if (strcmp(verb, "mark-set") == 0) action->type = HIKARU_ACTION_MARK_SET;
+        else if (strcmp(verb, "mark-jump") == 0) action->type = HIKARU_ACTION_MARK_JUMP;
+        else if (strcmp(verb, "mark-clear") == 0) action->type = HIKARU_ACTION_MARK_CLEAR;
+        else if (strcmp(verb, "group-assign") == 0) action->type = HIKARU_ACTION_GROUP_ASSIGN;
+        else action->type = HIKARU_ACTION_GROUP_TOGGLE;
+        return true;
+    }
+    if (strcmp(verb, "sheet") == 0 || strcmp(verb, "workspace") == 0 ||
+        strcmp(verb, "move-sheet") == 0 || strcmp(verb, "move-workspace") == 0) {
+        int ordinal = 0;
+        if (!ipc_parse_count(argument, 1, 9, &ordinal)) {
+            return false;
+        }
+        action->target_id = ordinal - 1;
+        if (strcmp(verb, "sheet") == 0) action->type = HIKARU_ACTION_SHEET;
+        else if (strcmp(verb, "workspace") == 0) action->type = HIKARU_ACTION_WORKSPACE;
+        else if (strcmp(verb, "move-sheet") == 0) action->type = HIKARU_ACTION_MOVE_SHEET;
+        else action->type = HIKARU_ACTION_MOVE_WORKSPACE;
+        return true;
+    }
+    if (strcmp(verb, "focus-view") == 0) {
+        if (!ipc_parse_count(argument, 0, INT_MAX - 1, &action->target_id)) {
+            return false;
+        }
+        action->type = HIKARU_ACTION_FOCUS_VIEW;
+        return true;
+    }
+    if (argument != NULL) {
+        return false;
+    }
+    if (!hikaru_action_parse(verb, action) || !ipc_action_allowed(action->type)) {
+        return false;
+    }
+    return true;
+}
+
+static const char *client_phase_name(enum hikaru_client_phase phase) {
+    switch (phase) {
+    case HIKARU_CLIENT_CONNECTING: return "connecting";
+    case HIKARU_CLIENT_CONNECTED: return "connected";
+    case HIKARU_CLIENT_SURFACES_CREATED: return "surfaces-created";
+    case HIKARU_CLIENT_MAPPED: return "mapped";
+    case HIKARU_CLIENT_ACTIVE: return "active";
+    case HIKARU_CLIENT_UNMAPPING: return "unmapping";
+    case HIKARU_CLIENT_DESTROYING: return "destroying";
+    case HIKARU_CLIENT_DESTROYED: return "destroyed";
+    }
+    return "unknown";
+}
+
+static const char *surface_role_name(enum hikaru_surface_role role) {
+    switch (role) {
+    case HIKARU_SURFACE_NONE: return "none";
+    case HIKARU_SURFACE_TOPLEVEL: return "toplevel";
+    case HIKARU_SURFACE_POPUP: return "popup";
+    case HIKARU_SURFACE_SUBSURFACE: return "subsurface";
+    }
+    return "unknown";
+}
+
+static const char *surface_phase_name(enum hikaru_surface_phase phase) {
+    switch (phase) {
+    case HIKARU_SURFACE_CREATED: return "created";
+    case HIKARU_SURFACE_MAPPED: return "mapped";
+    case HIKARU_SURFACE_UNMAPPED: return "unmapped";
+    }
+    return "unknown";
+}
+
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
-        const char *command, char *reply, size_t reply_size) {
+        struct hikaru_shell_adapter *shell, const char *command, char *reply, size_t reply_size) {
     if (core == NULL || command == NULL || reply == NULL || reply_size < 8) {
         return -1;
     }
@@ -133,6 +279,20 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             APPEND("mark name=%s view=%d\n", core->marks[index].name, core->marks[index].view_id);
         }
         APPEND("OK\n");
+    } else if (strcmp(command, "clients") == 0) {
+        for (int index = 0; index < core->client_count; ++index) {
+            APPEND("client id=%d phase=%s\n",
+                core->clients[index].id, client_phase_name(core->clients[index].phase));
+        }
+        APPEND("OK\n");
+    } else if (strcmp(command, "surfaces") == 0) {
+        for (int index = 0; index < core->surface_count; ++index) {
+            const struct hikaru_surface_node *surface = &core->surfaces[index];
+            APPEND("surface id=%d client=%d parent=%d role=%s phase=%s\n",
+                surface->id, surface->client_id, surface->parent_id,
+                surface_role_name(surface->role), surface_phase_name(surface->phase));
+        }
+        APPEND("OK\n");
     } else if (strcmp(command, "input") == 0) {
         APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d\nOK\n",
             core->input.keyboard_count, core->input.pointer_count, core->input.touch_count,
@@ -161,6 +321,43 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     } else if (strcmp(command, "reload") == 0) {
         APPEND("OK reload-requested\n");
         return (int)used | HIKARU_IPC_FLAG_RELOAD;
+    } else if (strncmp(command, "action", 6) == 0 && (command[6] == '\0' || command[6] == ' ')) {
+        const char *rest = command + 6;
+        while (*rest == ' ') {
+            rest += 1;
+        }
+        char verb[64];
+        char argument[64];
+        char extra[8];
+        argument[0] = '\0';
+        int matched = sscanf(rest, "%63s %63s %7s", verb, argument, extra);
+        if (matched < 1 || matched > 2) {
+            APPEND("ERR unknown-action\n");
+        } else {
+            struct hikaru_action parsed;
+            const char *arg = matched == 2 ? argument : NULL;
+            if (!ipc_parse_user_action(verb, arg, &parsed)) {
+                APPEND("ERR unknown-action\n");
+            } else {
+                struct hikaru_change_set changes;
+                if (!hikaru_state_apply_action(core, &parsed, &changes)) {
+                    APPEND("ERR action-rejected\n");
+                } else {
+                    if (shell != NULL) {
+                        hikaru_shell_reconcile(shell, &changes);
+                    }
+                    int flags = 0;
+                    if (changes.flags & HIKARU_CHANGE_STOP) {
+                        flags |= HIKARU_IPC_FLAG_STOP;
+                    }
+                    if (changes.flags & HIKARU_CHANGE_TERMINAL) {
+                        flags |= HIKARU_IPC_FLAG_TERMINAL;
+                    }
+                    APPEND("OK action=%s target=%d\n", verb, parsed.target_id);
+                    return (int)used | flags;
+                }
+            }
+        }
     } else {
         APPEND("ERR unknown-command\n");
     }
@@ -193,7 +390,7 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
         command[strlen(command) - 1] = '\0';
     }
     char reply[8192];
-    const int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, command, reply, sizeof(reply));
+    const int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, ipc->shell, command, reply, sizeof(reply));
     if (result < 0) {
         const char error[] = "ERR\n";
         send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
@@ -211,13 +408,20 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
     if ((result & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
         ipc->lock(ipc->userdata);
     }
+    if ((result & HIKARU_IPC_FLAG_TERMINAL) && ipc->terminal != NULL) {
+        ipc->terminal(ipc->userdata);
+    }
+    if ((result & HIKARU_IPC_FLAG_STOP) && ipc->display != NULL) {
+        wl_display_terminate(ipc->display);
+    }
     return 0;
 }
 
 bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
-        struct hikaru_output_adapter *outputs, struct wl_display *display, const char *socket_name) {
+        struct hikaru_output_adapter *outputs, struct hikaru_shell_adapter *shell,
+        struct wl_display *display, const char *socket_name) {
     *ipc = (struct hikaru_ipc){
-        .core = core, .outputs = outputs, .display = display, .fd = -1
+        .core = core, .outputs = outputs, .shell = shell, .display = display, .fd = -1
     };
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (runtime == NULL || socket_name == NULL) {

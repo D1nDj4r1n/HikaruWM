@@ -18,10 +18,10 @@ provides it; native Wayland does not depend on the `Xwayland` binary.
 
 **This is not yet a certified daily-driver session.** Headless protocol tests,
 Core model tests, session diagnostics (`hikaructl` content-type, minimize, idle
-frames, security-context filter), and foot/weston-terminal map/teardown exist.
-Ghostty, Firefox, physical outputs, suspend/resume, and battery measurements are
-not claimed by this tree. Do not treat an unvalidated lock path as a security
-audit.
+frames, security-context filter, two-window Core actions), and foot/weston-terminal
+map/teardown exist. Ghostty, Firefox, physical outputs, suspend/resume, and
+battery measurements are not claimed by this tree. Do not treat an unvalidated
+lock path as a security audit.
 
 The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/STATUS/GATES.md), with the initial architecture and dependency baseline in [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md).
 
@@ -60,7 +60,9 @@ rmdir "$runtime_dir"
 
 The process prints `WAYLAND_DISPLAY=...` when ready. Stop it with Ctrl+C.
 `hikaructl` talks to `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600).
-Use `WLR_HEADLESS_OUTPUTS=0` to check operation with no outputs.
+Inspect with `hikaructl views` / `focus` / `clients`. Mutate with
+`hikaructl action sheet 2` and related allowlisted actions. Use
+`WLR_HEADLESS_OUTPUTS=0` to check operation with no outputs.
 
 Default terminal launch (Super+Return) looks up `ghostty` on PATH. That command
 is configuration data, not a compositor API.

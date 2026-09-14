@@ -3,6 +3,7 @@
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void hikaru_copy_name(char *dst, size_t dst_size, const char *src) {
@@ -1238,6 +1239,63 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
     return false;
 }
 
+bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
+    if (name == NULL || action == NULL || name[0] == '\0') {
+        return false;
+    }
+    *action = (struct hikaru_action){0};
+    if (strcmp(name, "terminal") == 0) action->type = HIKARU_ACTION_TERMINAL;
+    else if (strcmp(name, "close") == 0) action->type = HIKARU_ACTION_CLOSE;
+    else if (strcmp(name, "focus-next") == 0) action->type = HIKARU_ACTION_FOCUS_NEXT;
+    else if (strcmp(name, "focus-previous") == 0) action->type = HIKARU_ACTION_FOCUS_PREVIOUS;
+    else if (strcmp(name, "stop") == 0) action->type = HIKARU_ACTION_STOP;
+    else if (strcmp(name, "fullscreen") == 0) action->type = HIKARU_ACTION_FULLSCREEN;
+    else if (strcmp(name, "maximize") == 0) action->type = HIKARU_ACTION_MAXIMIZE;
+    else if (strcmp(name, "minimize") == 0) action->type = HIKARU_ACTION_MINIMIZE;
+    else if (strcmp(name, "toggle-float") == 0) action->type = HIKARU_ACTION_TOGGLE_FLOAT;
+    else if (strcmp(name, "layout-cycle") == 0) action->type = HIKARU_ACTION_LAYOUT_CYCLE;
+    else if (strcmp(name, "group-toggle") == 0) action->type = HIKARU_ACTION_GROUP_TOGGLE;
+    else if (strcmp(name, "lock") == 0) action->type = HIKARU_ACTION_LOCKER;
+    else if (strcmp(name, "reload") == 0) action->type = HIKARU_ACTION_RELOAD;
+    else if (strcmp(name, "mark-set") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_MARK;
+    } else if (strcmp(name, "mark-jump") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_MARK_JUMP;
+    } else if (strcmp(name, "mode-group") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_GROUP;
+    } else if (strcmp(name, "mode-sheet") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_SHEET;
+    } else if (strcmp(name, "mode-workspace") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_WORKSPACE;
+    } else if (strncmp(name, "sheet-", 6) == 0) {
+        action->type = HIKARU_ACTION_SHEET;
+        action->target_id = atoi(name + 6) - 1;
+    } else if (strncmp(name, "workspace-", 10) == 0) {
+        action->type = HIKARU_ACTION_WORKSPACE;
+        action->target_id = atoi(name + 10) - 1;
+    } else if (strncmp(name, "move-sheet-", 11) == 0) {
+        action->type = HIKARU_ACTION_MOVE_SHEET;
+        action->target_id = atoi(name + 11) - 1;
+    } else if (strncmp(name, "move-workspace-", 15) == 0) {
+        action->type = HIKARU_ACTION_MOVE_WORKSPACE;
+        action->target_id = atoi(name + 15) - 1;
+    } else if (strcmp(name, "move-output-next") == 0) {
+        action->type = HIKARU_ACTION_MOVE_OUTPUT;
+        action->target_id = -1;
+    } else if (strcmp(name, "move-output-previous") == 0) {
+        action->type = HIKARU_ACTION_MOVE_OUTPUT;
+        action->target_id = -2;
+    } else {
+        return false;
+    }
+    return true;
+}
+
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
         struct hikaru_change_set *changes) {
     if (state == NULL || action == NULL || changes == NULL) {
@@ -1526,8 +1584,28 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         changes->flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS;
         return true;
     }
-    if (action->type == HIKARU_ACTION_GROUP_TOGGLE && state->focus.view_index >= 0) {
-        const int group_id = state->views[state->focus.view_index].group_id;
+    if (action->type == HIKARU_ACTION_GROUP_TOGGLE) {
+        int group_id = -1;
+        const char symbol = hikaru_action_symbol(action);
+        if (symbol != 0) {
+            char name[2] = { symbol, '\0' };
+            for (int index = 0; index < state->group_count; ++index) {
+                if (strcmp(state->groups[index].name, name) == 0) {
+                    group_id = state->groups[index].id;
+                    break;
+                }
+            }
+        } else if (state->focus.view_index >= 0) {
+            group_id = state->views[state->focus.view_index].group_id;
+        }
+        if (group_id < 0) {
+            for (int index = state->group_count - 1; index >= 0; --index) {
+                if (state->groups[index].hidden) {
+                    group_id = state->groups[index].id;
+                    break;
+                }
+            }
+        }
         const int group_index = hikaru_state_group_index_from_id(state, group_id);
         if (group_index < 0) {
             return false;

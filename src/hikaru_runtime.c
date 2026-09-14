@@ -89,6 +89,11 @@ static void runtime_lock(void *data) {
     spawn_named(runtime->config.locker);
 }
 
+static void runtime_terminal(void *data) {
+    struct hikaru_runtime *runtime = data;
+    spawn_named(runtime->config.terminal);
+}
+
 static void runtime_reload(void *data) {
     struct hikaru_runtime *runtime = data;
     struct hikaru_config next;
@@ -327,12 +332,14 @@ int main(int argc, char **argv) {
     setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     failure = "creating control socket";
-    if (!hikaru_ipc_init(&runtime.ipc, &runtime.core, &runtime.outputs, runtime.display, socket_name)) {
+    if (!hikaru_ipc_init(&runtime.ipc, &runtime.core, &runtime.outputs, &runtime.shell,
+            runtime.display, socket_name)) {
         goto fail;
     }
     runtime.ipc_initialized = true;
     runtime.ipc.reload = runtime_reload;
     runtime.ipc.lock = runtime_lock;
+    runtime.ipc.terminal = runtime_terminal;
     runtime.ipc.userdata = &runtime;
     runtime.phase = HIKARU_RUNTIME_RUNNING;
     fprintf(stderr, "Hikaru: runtime ready; locker=%s terminal=%s\n",

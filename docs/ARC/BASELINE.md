@@ -32,7 +32,10 @@ This baseline records the current repository after runtime and output integratio
 ## What Is Partial
 
 - Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
-- xdg-shell toplevels, popups, transients, clipboard, lock, IPC, configuration, and IME relay exist and have headless tests. Ghostty interactive use, Firefox, physical outputs, suspend/resume, and battery measurements are not recorded.
+- xdg-shell toplevels, popups, transients, clipboard, lock, IPC (inspect and
+  allowlisted Core actions), configuration, and IME relay exist and have
+  headless tests. Ghostty interactive use, Firefox, physical outputs,
+  suspend/resume, and battery measurements are not recorded.
 - Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
 
 ## What Is Broken or Absent
