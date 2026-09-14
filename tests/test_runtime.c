@@ -20,6 +20,7 @@
 #include "pointer-gestures-unstable-v1-client-protocol.h"
 #include "input-method-unstable-v2-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -451,6 +452,100 @@ static void primary_source_cancelled(void *data, struct zwp_primary_selection_so
 static const struct zwp_primary_selection_source_v1_listener primary_source_listener = {
     .send = primary_source_send, .cancelled = primary_source_cancelled
 };
+
+struct input_locker {
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_output *output;
+    struct ext_session_lock_manager_v1 *manager;
+};
+
+struct input_lock_surface {
+    struct wl_surface *surface;
+    struct ext_session_lock_surface_v1 *lock_surface;
+    struct wl_buffer *buffer;
+    uint32_t width;
+    uint32_t height;
+    uint32_t serial;
+    bool configured;
+};
+
+struct input_lock_state {
+    bool locked;
+    bool finished;
+};
+
+static void input_lock_surface_configure(void *data, struct ext_session_lock_surface_v1 *surface,
+        uint32_t serial, uint32_t width, uint32_t height) {
+    struct input_lock_surface *output = data;
+    (void)surface;
+    assert(width > 0 && height > 0);
+    output->serial = serial;
+    output->width = width;
+    output->height = height;
+    output->configured = true;
+}
+
+static const struct ext_session_lock_surface_v1_listener input_lock_surface_listener = {
+    .configure = input_lock_surface_configure
+};
+
+static void input_lock_locked(void *data, struct ext_session_lock_v1 *lock) {
+    struct input_lock_state *state = data;
+    (void)lock;
+    state->locked = true;
+}
+
+static void input_lock_finished(void *data, struct ext_session_lock_v1 *lock) {
+    struct input_lock_state *state = data;
+    (void)lock;
+    state->finished = true;
+}
+
+static const struct ext_session_lock_v1_listener input_lock_listener = {
+    .locked = input_lock_locked, .finished = input_lock_finished
+};
+
+static void input_lock_registry(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct input_locker *locker = data;
+    if (strcmp(interface, wl_compositor_interface.name) == 0) {
+        locker->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0) {
+        locker->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, wl_output_interface.name) == 0 && locker->output == NULL) {
+        locker->output = wl_registry_bind(registry, name, &wl_output_interface, version >= 4 ? 4 : version);
+    } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
+        locker->manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+    }
+}
+
+static void input_lock_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener input_lock_registry_listener = {
+    .global = input_lock_registry, .global_remove = input_lock_registry_remove
+};
+
+static struct wl_buffer *lock_buffer(struct wl_shm *shm, int width, int height) {
+    char filename[] = "/tmp/hikaru-input-lock-XXXXXX";
+    const int descriptor = mkstemp(filename);
+    const int stride = width * 4;
+    const int bytes = stride * height;
+    assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, bytes) == 0);
+    void *pixels = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
+    assert(pixels != MAP_FAILED);
+    memset(pixels, 0x33, (size_t)bytes);
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, descriptor, bytes);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(descriptor);
+    assert(munmap(pixels, (size_t)bytes) == 0);
+    return buffer;
+}
 
 static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
     struct test_client *client = data;
@@ -1304,6 +1399,80 @@ static int test_input_client(const char *socket, int control) {
     assert(first.im_presses[KEY_TAB] == 1 && first.im_releases[KEY_TAB] == 1);
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+
+    assert(first.gestures != NULL && first.pointer != NULL);
+    struct zwp_pointer_gesture_swipe_v1 *locked_swipe =
+        zwp_pointer_gestures_v1_get_swipe_gesture(first.gestures, first.pointer);
+    assert(zwp_pointer_gesture_swipe_v1_add_listener(locked_swipe, &swipe_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+
+    struct wl_display *lock_display = wl_display_connect(socket);
+    assert(lock_display != NULL);
+    struct input_locker locker = {0};
+    struct wl_registry *lock_registry = wl_display_get_registry(lock_display);
+    assert(wl_registry_add_listener(lock_registry, &input_lock_registry_listener, &locker) == 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(locker.compositor != NULL && locker.shm != NULL && locker.output != NULL);
+    assert(locker.manager != NULL);
+    struct input_lock_state lock_state = {0};
+    struct ext_session_lock_v1 *session_lock = ext_session_lock_manager_v1_lock(locker.manager);
+    assert(ext_session_lock_v1_add_listener(session_lock, &input_lock_listener, &lock_state) == 0);
+    struct input_lock_surface lock_output = {0};
+    lock_output.surface = wl_compositor_create_surface(locker.compositor);
+    lock_output.lock_surface = ext_session_lock_v1_get_lock_surface(session_lock,
+        lock_output.surface, locker.output);
+    assert(ext_session_lock_surface_v1_add_listener(lock_output.lock_surface,
+        &input_lock_surface_listener, &lock_output) == 0);
+    while (!lock_output.configured) {
+        assert(wl_display_dispatch(lock_display) >= 0);
+    }
+    ext_session_lock_surface_v1_ack_configure(lock_output.lock_surface, lock_output.serial);
+    lock_output.buffer = lock_buffer(locker.shm, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_attach(lock_output.surface, lock_output.buffer, 0, 0);
+    wl_surface_damage_buffer(lock_output.surface, 0, 0, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_commit(lock_output.surface);
+    while (!lock_state.locked && !lock_state.finished) {
+        assert(wl_display_dispatch(lock_display) >= 0);
+    }
+    assert(lock_state.locked && !lock_state.finished);
+
+    const unsigned im_tab = first.im_presses[KEY_TAB];
+    const unsigned swipe_before = first.swipe_begins;
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == -1);
+    assert(first.im_presses[KEY_TAB] == im_tab && first.im_releases[KEY_TAB] == im_tab);
+    assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
+    assert(first.swipe_begins == swipe_before && first.swipe_updates == swipe_before &&
+        first.swipe_ends == swipe_before);
+
+    ext_session_lock_v1_unlock_and_destroy(session_lock);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    ext_session_lock_surface_v1_destroy(lock_output.lock_surface);
+    wl_surface_destroy(lock_output.surface);
+    wl_buffer_destroy(lock_output.buffer);
+    ext_session_lock_manager_v1_destroy(locker.manager);
+    wl_output_destroy(locker.output);
+    wl_shm_destroy(locker.shm);
+    wl_compositor_destroy(locker.compositor);
+    wl_registry_destroy(lock_registry);
+    wl_display_disconnect(lock_display);
+
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view);
+    assert(first.im_presses[KEY_TAB] == im_tab + 1 && first.im_releases[KEY_TAB] == im_tab + 1);
+    zwp_pointer_gesture_swipe_v1_destroy(locked_swipe);
     zwp_input_method_keyboard_grab_v2_release(im_grab);
     zwp_input_method_v2_destroy(input_method);
     assert(wl_display_roundtrip(first_display) >= 0);

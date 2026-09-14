@@ -23,6 +23,7 @@
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 
 #include "hikaru_input.h"
+#include "hikaru_lock.h"
 #include "test_input_protocol.h"
 
 struct test_runtime {
@@ -30,6 +31,7 @@ struct test_runtime {
     struct wl_display *display;
     struct hikaru_output_adapter outputs;
     struct hikaru_shell_adapter shell;
+    struct hikaru_lock_adapter lock;
     struct hikaru_input_adapter input;
     struct wlr_keyboard keyboards[2];
     struct wlr_pointer pointer;
@@ -245,6 +247,8 @@ int main(int argc, char **argv) {
     struct wlr_seat *seat = wlr_seat_create(runtime.display, "seat0");
     assert(compositor != NULL && seat != NULL && wlr_subcompositor_create(runtime.display) != NULL);
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
+    assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
+    runtime.shell.lock = &runtime.lock;
     assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
@@ -317,6 +321,7 @@ int main(int argc, char **argv) {
     }
     if (runtime.pointer_alive) wlr_pointer_finish(&runtime.pointer);
     hikaru_input_finish(&runtime.input);
+    hikaru_lock_finish(&runtime.lock);
     hikaru_shell_finish(&runtime.shell);
     assert(runtime.core.client_count == 0 && runtime.core.surface_count == 0 && runtime.core.view_count == 0);
     assert(runtime.core.input.keyboard_count == 0 && runtime.core.input.pointer_count == 0);

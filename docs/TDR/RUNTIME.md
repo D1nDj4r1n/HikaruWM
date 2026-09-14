@@ -74,7 +74,9 @@ update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
 pointer events are still sent. Confined constraints clip layout motion to the
 constraint region, or to the surface box when the region is empty. Swipe,
 pinch, and hold gestures on the cursor are forwarded to `zwp_pointer_gestures_v1`
-while the session is NORMAL.
+while the session is NORMAL. An IM keyboard grab receives keys instead of
+compositor bindings only while unlocked; Super+Tab and swipe are not forwarded
+to the grab or gesture client while locked.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still
