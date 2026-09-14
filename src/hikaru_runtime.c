@@ -273,9 +273,11 @@ int main(int argc, char **argv) {
     }
     runtime.outputs_initialized = true;
     struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend);
-    if (presentation != NULL) {
-        wlr_scene_set_presentation(runtime.outputs.scene, presentation);
+    if (presentation == NULL) {
+        failure = "creating presentation-time";
+        goto fail;
     }
+    wlr_scene_set_presentation(runtime.outputs.scene, presentation);
     failure = "creating surface globals";
     struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer);
     if (compositor == NULL ||

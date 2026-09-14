@@ -10,6 +10,7 @@
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
@@ -22,7 +23,9 @@
 #include <wlr/types/wlr_security_context_v1.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/types/wlr_text_input_v3.h>
+#include <wlr/util/box.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
@@ -109,6 +112,7 @@ struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapt
 }
 
 static void handle_tree_destroy(struct wl_listener *listener, void *data);
+static void hikaru_shell_sync_input_method(struct hikaru_shell_adapter *adapter);
 
 bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
         struct wlr_surface *surface, int view_id, struct wlr_scene_tree *tree,
@@ -174,6 +178,7 @@ static void hikaru_shell_refresh_aux(struct hikaru_shell_adapter *adapter) {
     hikaru_shell_refresh_idle(adapter);
     hikaru_shell_focus_text_inputs(adapter, adapter->seat != NULL ?
         adapter->seat->keyboard_state.focused_surface : NULL);
+    hikaru_shell_sync_input_method(adapter);
 }
 
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
@@ -301,6 +306,17 @@ static void release_role(struct hikaru_surface_binding *binding) {
     }
     binding->view_id = -1;
     binding->xdg = NULL;
+}
+
+void hikaru_shell_release_managed(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface) {
+    struct hikaru_surface_binding *binding = find_surface(adapter, surface);
+    if (binding == NULL) {
+        return;
+    }
+    release_role(binding);
+    struct hikaru_change_set changes;
+    hikaru_state_surface_map(adapter->core, binding->surface_id, false, &changes);
+    hikaru_shell_reconcile(adapter, &changes);
 }
 
 static void handle_xdg_destroy(struct wl_listener *listener, void *data) {
@@ -689,6 +705,8 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
     wl_signal_add(&xdg->events.destroy, &binding->xdg_destroy);
     binding->tree = wlr_scene_tree_create(parent);
     if (binding->tree == NULL) {
+        remove_listener(&binding->xdg_destroy);
+        binding->xdg = NULL;
         wl_client_post_no_memory(xdg->client->client);
         return;
     }
@@ -696,6 +714,9 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
     wl_signal_add(&binding->tree->node.events.destroy, &binding->tree_destroy);
     binding->content = wlr_scene_xdg_surface_create(binding->tree, xdg);
     if (binding->content == NULL) {
+        wlr_scene_node_destroy(&binding->tree->node);
+        remove_listener(&binding->xdg_destroy);
+        binding->xdg = NULL;
         wl_client_post_no_memory(xdg->client->client);
         return;
     }
@@ -703,6 +724,9 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
         struct hikaru_change_set changes;
         binding->view_id = hikaru_state_manage_view(adapter->core, binding->surface_id, &changes);
         if (binding->view_id < 0) {
+            wlr_scene_node_destroy(&binding->tree->node);
+            remove_listener(&binding->xdg_destroy);
+            binding->xdg = NULL;
             wl_client_post_no_memory(xdg->client->client);
             return;
         }
@@ -913,44 +937,322 @@ static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
 struct hikaru_idle_inhibitor {
     struct hikaru_shell_adapter *adapter;
     struct wl_listener destroy;
+    struct wl_listener map;
+    struct wl_listener unmap;
 };
 
 static void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_idle_inhibitor *watch = wl_container_of(listener, watch, destroy);
     (void)data;
     struct hikaru_shell_adapter *adapter = watch->adapter;
+    remove_listener(&watch->map);
+    remove_listener(&watch->unmap);
     remove_listener(&watch->destroy);
     free(watch);
     hikaru_shell_refresh_idle(adapter);
+}
+
+static void handle_idle_inhibitor_map(struct wl_listener *listener, void *data) {
+    struct hikaru_idle_inhibitor *watch = wl_container_of(listener, watch, map);
+    (void)data;
+    hikaru_shell_refresh_idle(watch->adapter);
 }
 
 static void handle_new_idle_inhibitor(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_idle_inhibitor);
     struct wlr_idle_inhibitor_v1 *inhibitor = data;
     struct hikaru_idle_inhibitor *watch = calloc(1, sizeof(*watch));
-    if (watch == NULL || inhibitor == NULL) {
+    if (watch == NULL || inhibitor == NULL || inhibitor->surface == NULL) {
         free(watch);
         return;
     }
     watch->adapter = adapter;
     watch->destroy.notify = handle_idle_inhibitor_destroy;
+    watch->map.notify = handle_idle_inhibitor_map;
+    watch->unmap.notify = handle_idle_inhibitor_map;
     wl_list_init(&watch->destroy.link);
+    wl_list_init(&watch->map.link);
+    wl_list_init(&watch->unmap.link);
     wl_signal_add(&inhibitor->events.destroy, &watch->destroy);
+    wl_signal_add(&inhibitor->surface->events.map, &watch->map);
+    wl_signal_add(&inhibitor->surface->events.unmap, &watch->unmap);
     hikaru_shell_refresh_idle(adapter);
+}
+
+struct hikaru_text_input_watch {
+    struct hikaru_shell_adapter *adapter;
+    struct wlr_text_input_v3 *text_input;
+    struct wl_listener enable;
+    struct wl_listener commit;
+    struct wl_listener disable;
+    struct wl_listener destroy;
+};
+
+struct hikaru_im_popup {
+    struct hikaru_shell_adapter *adapter;
+    struct wlr_input_popup_surface_v2 *popup;
+    struct wlr_scene_tree *tree;
+    struct wl_listener map;
+    struct wl_listener commit;
+    struct wl_listener destroy;
+};
+
+static struct wlr_text_input_v3 *hikaru_enabled_text_input(struct hikaru_shell_adapter *adapter) {
+    if (adapter->text_input == NULL || adapter->seat == NULL) {
+        return NULL;
+    }
+    struct wlr_surface *focused = adapter->seat->keyboard_state.focused_surface;
+    if (focused == NULL) {
+        return NULL;
+    }
+    struct wlr_text_input_v3 *text_input;
+    wl_list_for_each(text_input, &adapter->text_input->text_inputs, link) {
+        if (text_input->current_enabled && text_input->focused_surface == focused) {
+            return text_input;
+        }
+    }
+    return NULL;
+}
+
+static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
+    struct wlr_text_input_v3 *text_input = hikaru_enabled_text_input(adapter);
+    if (adapter->input_method == NULL) {
+        return;
+    }
+    int origin_x = 0;
+    int origin_y = 0;
+    struct wlr_box cursor = {0};
+    if (text_input != NULL && text_input->focused_surface != NULL) {
+        struct hikaru_surface_binding *binding = find_surface(adapter, text_input->focused_surface);
+        if (binding != NULL && binding->tree != NULL) {
+            wlr_scene_node_coords(&binding->tree->node, &origin_x, &origin_y);
+        }
+        if (text_input->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) {
+            cursor = text_input->current.cursor_rectangle;
+        }
+    }
+    struct wlr_input_popup_surface_v2 *popup;
+    wl_list_for_each(popup, &adapter->input_method->popup_surfaces, link) {
+        struct hikaru_im_popup *watch = popup->data;
+        if (watch == NULL || watch->tree == NULL) {
+            continue;
+        }
+        wlr_scene_node_set_position(&watch->tree->node, origin_x + cursor.x, origin_y + cursor.y + cursor.height);
+        wlr_input_popup_surface_v2_send_text_input_rectangle(popup, &cursor);
+    }
+}
+
+static void hikaru_shell_sync_input_method(struct hikaru_shell_adapter *adapter) {
+    if (adapter->input_method == NULL) {
+        return;
+    }
+    struct wlr_text_input_v3 *text_input = hikaru_enabled_text_input(adapter);
+    if (text_input == NULL || adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        wlr_input_method_v2_send_deactivate(adapter->input_method);
+        wlr_input_method_v2_send_done(adapter->input_method);
+        hikaru_position_im_popups(adapter);
+        return;
+    }
+    wlr_input_method_v2_send_activate(adapter->input_method);
+    if (text_input->current.features & WLR_TEXT_INPUT_V3_FEATURE_SURROUNDING_TEXT) {
+        wlr_input_method_v2_send_surrounding_text(adapter->input_method,
+            text_input->current.surrounding.text != NULL ? text_input->current.surrounding.text : "",
+            text_input->current.surrounding.cursor, text_input->current.surrounding.anchor);
+    }
+    if (text_input->current.features & WLR_TEXT_INPUT_V3_FEATURE_CONTENT_TYPE) {
+        wlr_input_method_v2_send_content_type(adapter->input_method,
+            text_input->current.content_type.hint, text_input->current.content_type.purpose);
+    }
+    wlr_input_method_v2_send_text_change_cause(adapter->input_method, text_input->current.text_change_cause);
+    wlr_input_method_v2_send_done(adapter->input_method);
+    hikaru_position_im_popups(adapter);
+}
+
+static void hikaru_text_input_changed(struct hikaru_text_input_watch *watch) {
+    hikaru_shell_sync_input_method(watch->adapter);
+}
+
+static void handle_text_input_enable(struct wl_listener *listener, void *data) {
+    struct hikaru_text_input_watch *watch = wl_container_of(listener, watch, enable);
+    (void)data;
+    hikaru_text_input_changed(watch);
+}
+
+static void handle_text_input_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_text_input_watch *watch = wl_container_of(listener, watch, commit);
+    (void)data;
+    hikaru_text_input_changed(watch);
+}
+
+static void handle_text_input_disable(struct wl_listener *listener, void *data) {
+    struct hikaru_text_input_watch *watch = wl_container_of(listener, watch, disable);
+    (void)data;
+    hikaru_text_input_changed(watch);
+}
+
+static void handle_text_input_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_text_input_watch *watch = wl_container_of(listener, watch, destroy);
+    (void)data;
+    remove_listener(&watch->enable);
+    remove_listener(&watch->commit);
+    remove_listener(&watch->disable);
+    remove_listener(&watch->destroy);
+    free(watch);
 }
 
 static void handle_new_text_input(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_text_input);
-    (void)data;
+    struct wlr_text_input_v3 *text_input = data;
+    struct hikaru_text_input_watch *watch = calloc(1, sizeof(*watch));
     hikaru_shell_focus_text_inputs(adapter, adapter->seat != NULL ?
         adapter->seat->keyboard_state.focused_surface : NULL);
+    if (watch == NULL || text_input == NULL) {
+        free(watch);
+        return;
+    }
+    watch->adapter = adapter;
+    watch->text_input = text_input;
+    watch->enable.notify = handle_text_input_enable;
+    watch->commit.notify = handle_text_input_commit;
+    watch->disable.notify = handle_text_input_disable;
+    watch->destroy.notify = handle_text_input_destroy;
+    wl_list_init(&watch->enable.link);
+    wl_list_init(&watch->commit.link);
+    wl_list_init(&watch->disable.link);
+    wl_list_init(&watch->destroy.link);
+    wl_signal_add(&text_input->events.enable, &watch->enable);
+    wl_signal_add(&text_input->events.commit, &watch->commit);
+    wl_signal_add(&text_input->events.disable, &watch->disable);
+    wl_signal_add(&text_input->events.destroy, &watch->destroy);
 }
 
-static void handle_cursor_shape_request(struct wl_listener *listener, void *data) {
-    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, cursor_shape_request);
-    const struct wlr_cursor_shape_manager_v1_request_set_shape_event *event = data;
-    (void)adapter;
-    (void)event;
+static void handle_im_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_commit);
+    (void)data;
+    struct wlr_text_input_v3 *text_input = hikaru_enabled_text_input(adapter);
+    if (text_input == NULL || adapter->input_method == NULL) {
+        return;
+    }
+    const struct wlr_input_method_v2_state *current = &adapter->input_method->current;
+    if (current->preedit.text != NULL) {
+        wlr_text_input_v3_send_preedit_string(text_input, current->preedit.text,
+            current->preedit.cursor_begin, current->preedit.cursor_end);
+    }
+    if (current->commit_text != NULL) {
+        wlr_text_input_v3_send_commit_string(text_input, current->commit_text);
+    }
+    if (current->delete.before_length != 0 || current->delete.after_length != 0) {
+        wlr_text_input_v3_send_delete_surrounding_text(text_input,
+            current->delete.before_length, current->delete.after_length);
+    }
+    wlr_text_input_v3_send_done(text_input);
+}
+
+static void handle_im_grab(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_grab);
+    struct wlr_input_method_keyboard_grab_v2 *grab = data;
+    if (grab == NULL) {
+        return;
+    }
+    wlr_input_method_keyboard_grab_v2_set_keyboard(grab, wlr_seat_get_keyboard(adapter->seat));
+}
+
+static void handle_im_popup_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_im_popup *watch = wl_container_of(listener, watch, destroy);
+    (void)data;
+    remove_listener(&watch->map);
+    remove_listener(&watch->commit);
+    remove_listener(&watch->destroy);
+    if (watch->tree != NULL) {
+        wlr_scene_node_destroy(&watch->tree->node);
+        watch->tree = NULL;
+    }
+    if (watch->popup != NULL) {
+        watch->popup->data = NULL;
+    }
+    free(watch);
+}
+
+static void handle_im_popup_map(struct wl_listener *listener, void *data) {
+    struct hikaru_im_popup *watch = wl_container_of(listener, watch, map);
+    (void)data;
+    if (watch->tree != NULL && watch->popup != NULL && watch->popup->surface != NULL) {
+        wlr_scene_node_set_enabled(&watch->tree->node, watch->popup->surface->mapped);
+    }
+    hikaru_position_im_popups(watch->adapter);
+}
+
+static void handle_im_popup_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_im_popup *watch = wl_container_of(listener, watch, commit);
+    handle_im_popup_map(&watch->map, data);
+}
+
+static void handle_im_popup(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_popup);
+    struct wlr_input_popup_surface_v2 *popup = data;
+    struct hikaru_im_popup *watch = calloc(1, sizeof(*watch));
+    if (watch == NULL || popup == NULL || popup->surface == NULL) {
+        free(watch);
+        return;
+    }
+    watch->adapter = adapter;
+    watch->popup = popup;
+    watch->tree = wlr_scene_subsurface_tree_create(&adapter->outputs->scene->tree, popup->surface);
+    if (watch->tree == NULL) {
+        free(watch);
+        return;
+    }
+    popup->data = watch;
+    watch->map.notify = handle_im_popup_map;
+    watch->commit.notify = handle_im_popup_commit;
+    watch->destroy.notify = handle_im_popup_destroy;
+    wl_list_init(&watch->map.link);
+    wl_list_init(&watch->commit.link);
+    wl_list_init(&watch->destroy.link);
+    wl_signal_add(&popup->surface->events.map, &watch->map);
+    wl_signal_add(&popup->surface->events.commit, &watch->commit);
+    wl_signal_add(&popup->events.destroy, &watch->destroy);
+    hikaru_position_im_popups(adapter);
+}
+
+static void handle_im_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_destroy);
+    (void)data;
+    remove_listener(&adapter->input_method_commit);
+    remove_listener(&adapter->input_method_grab);
+    remove_listener(&adapter->input_method_popup);
+    remove_listener(&adapter->input_method_destroy);
+    adapter->input_method = NULL;
+}
+
+static void handle_new_input_method(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_input_method);
+    struct wlr_input_method_v2 *method = data;
+    if (method == NULL) {
+        return;
+    }
+    if (adapter->input_method != NULL) {
+        wlr_input_method_v2_send_unavailable(method);
+        return;
+    }
+    adapter->input_method = method;
+    adapter->input_method_commit.notify = handle_im_commit;
+    adapter->input_method_grab.notify = handle_im_grab;
+    adapter->input_method_popup.notify = handle_im_popup;
+    adapter->input_method_destroy.notify = handle_im_destroy;
+    wl_signal_add(&method->events.commit, &adapter->input_method_commit);
+    wl_signal_add(&method->events.grab_keyboard, &adapter->input_method_grab);
+    wl_signal_add(&method->events.new_popup_surface, &adapter->input_method_popup);
+    wl_signal_add(&method->events.destroy, &adapter->input_method_destroy);
+    hikaru_shell_sync_input_method(adapter);
+}
+
+struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
+        struct hikaru_shell_adapter *adapter) {
+    if (adapter == NULL || adapter->input_method == NULL) {
+        return NULL;
+    }
+    return adapter->input_method->keyboard_grab;
 }
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
@@ -967,18 +1269,21 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         &adapter->request_selection, &adapter->selection_changed, &adapter->request_primary,
         &adapter->primary_changed, &adapter->request_drag, &adapter->start_drag, &adapter->new_decoration,
         &adapter->request_activate, &adapter->new_constraint, &adapter->new_inhibitor,
-        &adapter->new_idle_inhibitor, &adapter->new_text_input, &adapter->cursor_shape_request
+        &adapter->new_idle_inhibitor, &adapter->new_text_input, &adapter->new_input_method,
+        &adapter->input_method_commit, &adapter->input_method_grab, &adapter->input_method_popup,
+        &adapter->input_method_destroy
     };
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) {
         wl_list_init(&listeners[index]->link);
     }
     adapter->xdg_shell = wlr_xdg_shell_create(display, 5);
     if (adapter->xdg_shell == NULL || wlr_data_device_manager_create(display) == NULL ||
-        wlr_primary_selection_v1_device_manager_create(display) == NULL) {
+        wlr_primary_selection_v1_device_manager_create(display) == NULL ||
+        wlr_viewporter_create(display) == NULL ||
+        wlr_fractional_scale_manager_v1_create(display, 1) == NULL) {
+        fprintf(stderr, "Hikaru: required shell protocol is unavailable\n");
         return false;
     }
-    wlr_viewporter_create(display);
-    wlr_fractional_scale_manager_v1_create(display, 1);
     wlr_single_pixel_buffer_manager_v1_create(display);
     wlr_content_type_manager_v1_create(display, 1);
     wlr_security_context_manager_v1_create(display);
@@ -992,6 +1297,16 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->gestures = wlr_pointer_gestures_v1_create(display);
     adapter->text_input = wlr_text_input_manager_v3_create(display);
     adapter->cursor_shape = wlr_cursor_shape_manager_v1_create(display, 1);
+    adapter->input_method_manager = wlr_input_method_manager_v2_create(display);
+    adapter->tablet_manager = wlr_tablet_v2_create(display);
+    if (adapter->decorations == NULL || adapter->activation == NULL || adapter->constraints == NULL ||
+        adapter->relative_pointer == NULL || adapter->shortcuts == NULL || adapter->idle == NULL ||
+        adapter->idle_inhibit == NULL || adapter->gestures == NULL || adapter->text_input == NULL ||
+        adapter->cursor_shape == NULL || adapter->input_method_manager == NULL ||
+        adapter->tablet_manager == NULL) {
+        fprintf(stderr, "Hikaru: required application protocol is unavailable\n");
+        return false;
+    }
 
     adapter->new_client.notify = handle_new_client;
     adapter->new_surface.notify = handle_new_surface;
@@ -1009,7 +1324,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->new_inhibitor.notify = handle_new_inhibitor;
     adapter->new_idle_inhibitor.notify = handle_new_idle_inhibitor;
     adapter->new_text_input.notify = handle_new_text_input;
-    adapter->cursor_shape_request.notify = handle_cursor_shape_request;
+    adapter->new_input_method.notify = handle_new_input_method;
     wl_display_add_client_created_listener(display, &adapter->new_client);
     wl_signal_add(&compositor->events.new_surface, &adapter->new_surface);
     wl_signal_add(&adapter->xdg_shell->events.new_surface, &adapter->new_xdg);
@@ -1038,8 +1353,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     if (adapter->text_input != NULL) {
         wl_signal_add(&adapter->text_input->events.text_input, &adapter->new_text_input);
     }
-    if (adapter->cursor_shape != NULL) {
-        wl_signal_add(&adapter->cursor_shape->events.request_set_shape, &adapter->cursor_shape_request);
+    if (adapter->input_method_manager != NULL) {
+        wl_signal_add(&adapter->input_method_manager->events.input_method, &adapter->new_input_method);
     }
     return true;
 }
@@ -1061,7 +1376,11 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->new_inhibitor);
     remove_listener(&adapter->new_idle_inhibitor);
     remove_listener(&adapter->new_text_input);
-    remove_listener(&adapter->cursor_shape_request);
+    remove_listener(&adapter->new_input_method);
+    remove_listener(&adapter->input_method_commit);
+    remove_listener(&adapter->input_method_grab);
+    remove_listener(&adapter->input_method_popup);
+    remove_listener(&adapter->input_method_destroy);
     struct hikaru_client_binding *client, *temporary;
     wl_list_for_each_safe(client, temporary, &adapter->clients, link) {
         handle_client_destroy(&client->destroy, NULL);

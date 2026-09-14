@@ -59,6 +59,18 @@ test_lock = executable('test_lock', 'test_lock.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
 
+test_protocols = executable('test_protocols', 'test_protocols.c',
+  xdg_client_header, xdg_protocol_code,
+  decoration_client_header, decoration_protocol_code,
+  fractional_client_header, fractional_protocol_code,
+  presentation_client_header, presentation_protocol_code,
+  text_input_client_header, text_input_protocol_code,
+  idle_notify_client_header, idle_notify_protocol_code,
+  viewporter_client_header, viewporter_protocol_code,
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)
+
 test_application = executable('test_application', 'test_application.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 foot = find_program('foot', required: false)
@@ -67,4 +79,9 @@ if foot.found()
     args: [hikaru_runtime, '230', foot.full_path(), '--config=/dev/null', '/usr/bin/cat'], timeout: 30)
   test('foot keyboard input', test_input,
     args: ['--application', foot.full_path(), '--config=/dev/null', test_application, '--input-sink'], timeout: 30)
+endif
+weston_terminal = find_program('weston-terminal', required: false)
+if weston_terminal.found()
+  test('weston-terminal application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_terminal.full_path()], timeout: 30)
 endif

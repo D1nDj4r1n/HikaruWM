@@ -30,6 +30,13 @@ enum hikaru_view_arrangement {
     HIKARU_ARRANGE_FULLSCREEN
 };
 
+enum hikaru_edge {
+    HIKARU_EDGE_TOP = 1 << 0,
+    HIKARU_EDGE_BOTTOM = 1 << 1,
+    HIKARU_EDGE_LEFT = 1 << 2,
+    HIKARU_EDGE_RIGHT = 1 << 3
+};
+
 enum hikaru_input_mode {
     HIKARU_MODE_NORMAL = 0,
     HIKARU_MODE_MOVE,
