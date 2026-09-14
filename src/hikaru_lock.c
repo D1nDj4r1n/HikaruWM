@@ -50,7 +50,7 @@ static void maybe_send_locked(struct hikaru_lock_adapter *adapter) {
         return;
     }
     const int outputs = enabled_outputs(adapter);
-    if (mapped_lock_surfaces(adapter) < outputs) {
+    if (outputs <= 0 || mapped_lock_surfaces(adapter) < outputs) {
         return;
     }
     hikaru_state *core = adapter->shell->core;
@@ -131,6 +131,12 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
 
 static void destroy_lock(struct hikaru_lock_adapter *adapter, bool unlocked) {
     struct hikaru_lock_surface *surface, *temporary;
+    hikaru_state *core = adapter->shell->core;
+    struct hikaru_change_set changes = {0};
+    if (unlocked && core->lock == HIKARU_LOCK_LOCKED) {
+        hikaru_state_apply_action(core, &(struct hikaru_action){ .type = HIKARU_ACTION_UNLOCK }, &changes);
+        hikaru_shell_reconcile(adapter->shell, &changes);
+    }
     wl_list_for_each_safe(surface, temporary, &adapter->surfaces, link) {
         handle_surface_destroy(&surface->destroy, NULL);
     }
@@ -139,9 +145,7 @@ static void destroy_lock(struct hikaru_lock_adapter *adapter, bool unlocked) {
     reset_listener(&adapter->lock_destroy);
     adapter->lock = NULL;
     adapter->locked_event_sent = false;
-    struct hikaru_change_set changes;
-    hikaru_state *core = adapter->shell->core;
-    if (unlocked || core->lock == HIKARU_LOCK_LOCKING) {
+    if (unlocked || core->lock == HIKARU_LOCK_LOCKING || core->lock == HIKARU_LOCK_UNLOCKING) {
         hikaru_state_apply_action(core, &(struct hikaru_action){ .type = HIKARU_ACTION_UNLOCK }, &changes);
         hikaru_shell_reconcile(adapter->shell, &changes);
     } else if (core->lock == HIKARU_LOCK_LOCKED) {

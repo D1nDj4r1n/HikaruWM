@@ -82,6 +82,10 @@ content_type_header = custom_target('content-type server header',
   input: protocols_dir / 'staging/content-type/content-type-v1.xml',
   output: 'content-type-v1-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+content_type_protocol_code = custom_target('content-type protocol code',
+  input: protocols_dir / 'staging/content-type/content-type-v1.xml',
+  output: 'content-type-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 tablet_header = custom_target('tablet server header',
   input: protocols_dir / 'unstable/tablet/tablet-unstable-v2.xml',
   output: 'tablet-unstable-v2-protocol.h',
@@ -142,6 +146,22 @@ viewporter_protocol_code = custom_target('viewporter protocol code',
   input: protocols_dir / 'stable/viewporter/viewporter.xml',
   output: 'viewporter-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+content_type_client_header = custom_target('content-type client header',
+  input: protocols_dir / 'staging/content-type/content-type-v1.xml',
+  output: 'content-type-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+content_type_client_code = custom_target('content-type client code',
+  input: protocols_dir / 'staging/content-type/content-type-v1.xml',
+  output: 'content-type-v1-client-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+security_context_client_header = custom_target('security-context client header',
+  input: protocols_dir / 'staging/security-context/security-context-v1.xml',
+  output: 'security-context-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+security_context_protocol_code = custom_target('security-context protocol code',
+  input: protocols_dir / 'staging/security-context/security-context-v1.xml',
+  output: 'security-context-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland
@@ -149,7 +169,8 @@ if hikaru_has_xwayland
 endif
 
 hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c'],
-  xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header, tablet_header,
+  xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
+  content_type_protocol_code, tablet_header,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,

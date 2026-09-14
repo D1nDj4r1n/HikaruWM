@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <ftw.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -263,9 +264,96 @@ static void expect_line(int fd, const char *expected) {
     fclose(stream);
 }
 
+static void test_zero_output_stays_locking(const char *hikaru, const char *hikaructl) {
+    char directory[] = "/tmp/hikaru-lock-empty-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
+    assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0);
+    assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);
+    assert(setenv("WLR_BACKENDS", "headless", 1) == 0);
+    assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
+    assert(setenv("WLR_HEADLESS_OUTPUTS", "0", 1) == 0);
+    assert(unsetenv("WAYLAND_SOCKET") == 0);
+    unsetenv("WAYLAND_DISPLAY");
+
+    int ready_pipe[2];
+    assert(pipe(ready_pipe) == 0);
+    const pid_t parent = getpid();
+    pid_t server = fork();
+    assert(server >= 0);
+    if (server == 0) {
+        child_lifetime(parent);
+        close(ready_pipe[0]);
+        assert(dup2(ready_pipe[1], STDOUT_FILENO) >= 0);
+        close(ready_pipe[1]);
+        execl(hikaru, hikaru, (char *)NULL);
+        _exit(127);
+    }
+    close(ready_pipe[1]);
+    FILE *ready = fdopen(ready_pipe[0], "r");
+    assert(ready != NULL);
+    char line[512];
+    assert(fgets(line, sizeof(line), ready) != NULL);
+    assert(strncmp(line, "WAYLAND_DISPLAY=", 16) == 0);
+    line[strcspn(line, "\n")] = '\0';
+    assert(setenv("WAYLAND_DISPLAY", line + 16, 1) == 0);
+    fclose(ready);
+
+    struct wl_display *display = wl_display_connect(NULL);
+    assert(display != NULL);
+    struct lock_client client = {0};
+    struct wl_registry *registry = wl_display_get_registry(display);
+    assert(wl_registry_add_listener(registry, &registry_listener, &client) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(client.manager != NULL && client.output_count == 0);
+    client.lock = ext_session_lock_manager_v1_lock(client.manager);
+    assert(ext_session_lock_v1_add_listener(client.lock, &lock_listener, &client) == 0);
+    for (int i = 0; i < 8; ++i) {
+        wl_display_roundtrip(display);
+    }
+    assert(!client.locked && !client.finished);
+    char *security = run_ctl(hikaructl, "security");
+    assert(strstr(security, "lock=locking") != NULL);
+    assert(strstr(security, "contents_exposed=0") != NULL);
+    free(security);
+    if (client.lock != NULL) {
+        ext_session_lock_v1_destroy(client.lock);
+        client.lock = NULL;
+    }
+    if (client.manager != NULL) {
+        ext_session_lock_manager_v1_destroy(client.manager);
+    }
+    if (client.shm != NULL) {
+        wl_shm_destroy(client.shm);
+    }
+    if (client.compositor != NULL) {
+        wl_compositor_destroy(client.compositor);
+    }
+    wl_registry_destroy(registry);
+    wl_display_disconnect(display);
+    security = NULL;
+    for (int attempt = 0; attempt < 50; ++attempt) {
+        free(security);
+        security = run_ctl(hikaructl, "security");
+        if (strstr(security, "lock=normal") != NULL) {
+            break;
+        }
+        (void)poll(NULL, 0, 10);
+    }
+    assert(strstr(security, "lock=normal") != NULL);
+    assert(strstr(security, "contents_exposed=1") != NULL);
+    free(security);
+    assert(kill(server, SIGTERM) == 0);
+    int server_status;
+    assert(waitpid(server, &server_status, 0) == server);
+    assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
+    assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
-    alarm(25);
+    alarm(40);
     char directory[] = "/tmp/hikaru-lock-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -352,7 +440,8 @@ int main(int argc, char **argv) {
     assert(waitpid(server, &server_status, 0) == server);
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
-    puts("Session lock lock/unlock, fail-closed death, and replacement locker completed.");
+    test_zero_output_stays_locking(argv[1], argv[2]);
+    puts("Session lock lock/unlock, fail-closed death, replacement locker, and zero-output locking completed.");
     alarm(0);
     return 0;
 }

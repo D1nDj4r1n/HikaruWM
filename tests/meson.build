@@ -59,6 +59,14 @@ test_lock = executable('test_lock', 'test_lock.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
 
+test_session = executable('test_session', 'test_session.c',
+  xdg_client_header, xdg_protocol_code,
+  content_type_client_header, content_type_client_code,
+  security_context_client_header, security_context_protocol_code,
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 30)
+
 test_protocols = executable('test_protocols', 'test_protocols.c',
   xdg_client_header, xdg_protocol_code,
   decoration_client_header, decoration_protocol_code,

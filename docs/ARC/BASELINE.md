@@ -70,7 +70,7 @@ Meson
   -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input / hikaru_xwayland adapters
        -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
   -> hikaru runtime
-  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_protocols / test_application
+  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_session / test_protocols / test_application
 ```
 
 Core remains independent of wlroots. Protocol surfaces are associated with Core
@@ -102,7 +102,7 @@ meson test -C build/sanitize --print-errorlogs
 meson compile -C build/analyzer
 ```
 
-Result: fifteen tests passed in Clang debug, GCC release werror, and GCC
+Result: sixteen tests passed in Clang debug, GCC release werror, and GCC
 ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
 and Ghostty/Firefox/physical hardware are not claimed by this baseline.
 

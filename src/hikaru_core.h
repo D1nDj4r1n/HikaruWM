@@ -134,8 +134,10 @@ struct hikaru_view {
     int floating_y;
     enum hikaru_view_arrangement arrangement;
     enum hikaru_view_arrangement restored_arrangement;
+    int content_type;
     bool mapped;
     bool focused;
+    bool minimized;
     bool close_requested;
 };
 
@@ -201,7 +203,8 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_RELOAD = 1 << 10,
     HIKARU_CHANGE_PRIMARY = 1 << 11,
     HIKARU_CHANGE_LOCKER = 1 << 12,
-    HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13
+    HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
+    HIKARU_CHANGE_MARKS = 1 << 14
 };
 
 struct hikaru_change_set {
@@ -265,6 +268,7 @@ enum hikaru_action_type {
     HIKARU_ACTION_TOGGLE_FLOAT,
     HIKARU_ACTION_MAXIMIZE,
     HIKARU_ACTION_FULLSCREEN,
+    HIKARU_ACTION_MINIMIZE,
     HIKARU_ACTION_MODE,
     HIKARU_ACTION_MODE_SYMBOL,
     HIKARU_ACTION_LOCK,
@@ -370,6 +374,10 @@ bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int
     struct hikaru_change_set *changes);
 bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
     enum hikaru_view_arrangement arrangement, struct hikaru_change_set *changes);
+bool hikaru_state_view_minimize(struct hikaru_state *state, int view_id, bool minimized,
+    struct hikaru_change_set *changes);
+bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int content_type,
+    struct hikaru_change_set *changes);
 bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
 bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id);
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,

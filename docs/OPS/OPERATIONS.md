@@ -1,0 +1,62 @@
+# Operations
+
+Date: 2026-09-14
+
+## Build
+
+See [README.md](../../README.md). Development matrix:
+
+```bash
+meson setup build --buildtype=debug
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+Release, sanitizer, and analyzer commands are in the README. Use `CC=gcc` for
+ASan/UBSan when the Clang sanitizer runtime is incomplete. `b_lundef=false` is
+required for sanitizer linking on some toolchains.
+
+## Install
+
+Meson installs `hikaru`, `hikaructl`, `hikaru.desktop` under
+`$datadir/wayland-sessions`, and `/etc/hikaru/hikaru.conf`. Distribution
+packaging beyond Meson is not provided.
+
+## Session
+
+A display manager or `exec hikaru` from a tty can start the compositor. The
+process prints `WAYLAND_DISPLAY=...` when ready. Default terminal launch
+(`Super+Return`) looks up `ghostty` on PATH as configuration data.
+
+Headless check:
+
+```bash
+runtime_dir=$(mktemp -d)
+chmod 700 "$runtime_dir"
+XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
+  WLR_RENDERER=pixman hikaru
+```
+
+## Control
+
+```text
+hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
+         input|renderer|damage|security|lock|reload
+```
+
+`lock` starts the configured locker process. `reload` reapplies a valid
+configuration file and keeps the previous file if parsing or Core apply fails.
+
+## Failure
+
+- SIGINT/SIGTERM stop the session after client teardown.
+- Renderer or backend loss terminates the process; GPU recovery is not
+  implemented.
+- Lock-client death while LOCKED keeps the session locked with contents hidden.
+- Missing `Xwayland` is non-fatal for native Wayland clients.
+
+## Logs
+
+Diagnostics go to stderr. They include lifecycle, seat device counts, output
+add/remove, and lock phase changes. They must not include clipboard or buffer
+contents.

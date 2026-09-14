@@ -12,6 +12,7 @@ physical hardware.
 
 ## Evidence
 
+- **E13 - Session diagnostics, content-type, minimize, sandbox filter (2026-09-14):** Core stores minimize and a committed `wp-content-type-v1` hint on views. `FOCUS_VIEW` and output-focus repair treat minimized and group-hidden views as hidden. Shell stacking raises visible views by `stack_rank` with transients. Hikaru owns the content-type global and applies the pending hint on `wl_surface.commit` into Core (so `hikaructl views` reports `content=`). `scanout_candidate` is derived for fullscreen video/game; Pixman headless `scanout=` stays 0. Sandboxed `wp-security-context-v1` clients cannot bind session lock, wlr-output-management, input-method, or nested security-context. Zero enabled outputs keep a lock client in LOCKING until it disconnects. [Session client](../../tests/test_session.c) mapped a SHM toplevel, set content-type video, observed idle `submitted` unchanged over 400ms, minimized via xdg, and connected a nested security-context client. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
 - **E12 - IME relay, FULL layout, application protocols (2026-09-14):** Core `HIKARU_LAYOUT_FULL` is exclusive (including floating views). Group hide repairs focus so a hidden view cannot remain focused. Move/resize grabs keep layout-absolute origins and store output-relative floating geometry, including workspace reassignment when the pointer crosses outputs. The shell relays `text-input-v3` to `input-method-v2` (activate/surrounding/content-type, commit/preedit/delete, keyboard grab, IM popups). Tablet-v2 is advertised; tablet tools attach to the cursor. Presentation-time is required at startup. Idle inhibitors listen to map/unmap. XWayland dissociate releases managed trees; maximize/fullscreen/move/resize are refused while locked. Headless [protocol client](../../tests/test_protocols.c) asserts advertised globals (including input-method and tablet), CSD, fractional-scale ≥120, presentation feedback, text-input enter, idle notify, and viewporter. Optional weston-terminal mapped and tore down under the existing application harness. Clang debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 15/15 tests. GCC `-fanalyzer -Dwerror=true` compiled after a NULL-check on wlr-output-management apply. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
 - **E11 - Arrangement, output layout, popup dismissal, optional XWayland (2026-09-14):** Core honors protocol maximize/fullscreen requested state (keyboard actions still toggle), restores floating geometry after leaving fullscreen/maximize, and supports explicit output layout coordinates alongside packed placement. `zwlr_output_manager_v1` is advertised; apply/test feed Core transactions. Headless input protocol test clicks outside a grabbed xdg popup after relative motion and expects `popup_done`. Touch devices attach to the seat; confined pointer constraints clip motion. IPC `accept` checks `SO_PEERCRED` uid. Optional XWayland adapter compiles when wlroots reports `have_xwayland`; `wlr_xwayland_create` is lazy and fail-soft if the `Xwayland` binary is absent. Clang debug and GCC 13.3 ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 13/13 tests, including foot application tests. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH, so Ghostty/hardware/X11-app evidence is not recorded.
 - **E10 - Session lock protocol and sanitizer matrix (2026-09-13):** Headless `ext-session-lock-v1` client locked, unlocked, died fail-closed while LOCKED, and a replacement lock client unlocked. `hikaructl security` observed `lock=locked` / `contents_exposed=0` and restoration to `lock=normal`. GCC 13.3 ASan/UBSan (`-Db_lundef=false -Dwerror=true`) and GCC release `-Dwerror=true` each ran 13/13 tests. GCC `-fanalyzer -Dwerror=true` compiled. Clang 18 debug also ran 13/13. This machine has no Ghostty package and no GPU; physical lockers, nested sessions, and Ghostty-under-lock are not recorded.
@@ -34,9 +35,9 @@ GPU recovery, performance, or battery result is claimed.
 
 - **Basic managed-window lifecycle: SLICE COMPLETE** for client/surface/view association, map/unmap, transients, and ungrabbed popups. The full Client/Surface/View Gate remains IN PROGRESS.
 - **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, a KEY_E enter/release regression, and a serial-checked xdg popup grab exist in the input protocol test. Shortcut inhibit, relative pointer, pointer gestures, constraints, text-input enter, and IME relay exist at adapter level without hardware certification.
-- **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen are Core-derived. Group hide repairs focus. Move/resize grabs are output-relative. Ghostty navigation on real outputs is not recorded.
+- **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen/minimize are Core-derived. Group hide and minimize repair focus. Move/resize grabs are output-relative. Ghostty navigation on real outputs is not recorded.
 - **IPC/config/lock: IN PROGRESS.** hikaructl, data-only config, and ext-session-lock exist. Headless protocol lock/unlock, fail-closed lock-client death, and replacement-locker unlock are tested. External locker spawn and hardware lock/unlock are not certified.
-- **Next selected slice:** Ghostty interactive validation on a machine with a GPU and the real terminal binary; physical outputs and hotplug; X11 application runs when `Xwayland` is installed; in-process IME client pairing; video/scanout.
+- **Next selected slice:** Ghostty interactive validation on a machine with a GPU and the real terminal binary; physical outputs and hotplug; X11 application runs when `Xwayland` is installed; in-process IME client pairing; video/scanout on a GPU.
 
 ## Status Summary
 
@@ -44,7 +45,7 @@ GPU recovery, performance, or battery result is claimed.
 | --- | --- | --- | --- |
 | 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md). |
 | 1 | Hikaru identity | IN PROGRESS | hikaru, hikaructl, session file, config path, logs, and version strings use Hikaru. Packaging beyond Meson install remains thin. |
-| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E12: debug, GCC release werror, and GCC ASan/UBSan each ran the current 15-test suite. |
+| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E13: debug, GCC release werror, and GCC ASan/UBSan each ran the current 16-test suite. |
 | 3 | Runtime foundation | IN PROGRESS | Display, backend, seat, adapters, IPC socket, shutdown; physical/nested unvalidated. |
 | 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grab serial-checked; click-outside dismissal unvalidated. |
 | 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures, IME relay; real-device/Ghostty matrix outstanding. |
@@ -52,13 +53,13 @@ GPU recovery, performance, or battery result is claimed.
 | 7 | Layout | IN PROGRESS | Deterministic Core presentation for split/stack/full, float, max, fullscreen. Renderer-independent tests cover FULL exclusivity and output-relative move grabs. |
 | 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions, packed and explicit layout, wlr-output-management apply/test; physical hotplug unvalidated. |
 | 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; headless client received preferred-scale ≥120. Mixed-scale hardware unvalidated. |
-| 10 | Rendering | IN PROGRESS | Scene damage path plus required presentation-time; client presented/discarded asserted headlessly; scanout/video unvalidated. |
+| 10 | Rendering | IN PROGRESS | Scene damage path plus required presentation-time; session test observed idle submitted frames unchanged; scanout/video unvalidated. |
 | 11 | Application compatibility | NOT STARTED | No current Ghostty/Firefox interactive matrix. E12 adds headless protocol, foot, and weston-terminal map/teardown only. |
 | 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grab serial-checked; click-outside dismissal asserted in the headless input protocol test; hardware menus unvalidated. |
-| 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize plus protocol requested-state; video/scanout unvalidated. |
+| 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize plus protocol requested-state; content-type hint in Core; video/scanout unvalidated. |
 | 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; headless lock/unlock/fail-closed/replacement tested (E10). Hardware lock/unlock and suspend/resume unvalidated. |
-| 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600 + SO_PEERCRED, no capture global; no security audit. |
-| 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; uid check; command unit tests exist. |
+| 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600 + SO_PEERCRED, security-context filter, no capture global; no security audit. |
+| 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; uid check; command unit tests plus live session diagnostics. |
 | 17 | Configuration | IN PROGRESS | Parse/validate/typed apply/reload-keep-old; move-workspace/move-output binds; live reload on a daily session unvalidated. |
 | 18 | XWayland | IN PROGRESS | Optional isolated adapter compiles and fail-softs without the `Xwayland` binary. No X11 application evidence. |
 | 19 | Performance | NOT STARTED | No representative measurements. |
@@ -102,7 +103,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Meson setup, compile, and test paths.
 - **Required tests:** Repeatable debug, release, ASan/UBSan, warning, and test commands documented and exercised.
 - **Required real-world validation:** Reproduction on another supported installation remains outstanding.
-- **Evidence:** E4/E5/E6/E10/E12: current 15-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled without diagnostics after the output-apply NULL check.
+- **Evidence:** E4/E5/E6/E10/E12/E13: current 16-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled without diagnostics after the output-apply NULL check.
 - **Known limitations:** CI is Ubuntu 24.04 only; distribution libraries are not sanitizer-instrumented; Clang ASan runtime was incomplete on one development image (GCC used for sanitizers).
 - **Blocking issues:** No observed critical build failure in the validated environment.
 - **Date:** 2026-09-14
@@ -150,7 +151,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete switching/movement, authoritative active sheets and derivation, group membership/operations, mark jump, and focus restoration.
 - **Required tests:** Primitives and destruction cleanup tested; action sequences, groups, visibility, and layout derivation required.
 - **Required real-world validation:** Ghostty/Firefox navigation and movement across all contexts.
-- **Evidence:** E1/E12; workspaces/views/marks survive output loss without identity renumbering. Group hide repairs focus; GROUP_ASSIGN emits view/focus ChangeSets.
+- **Evidence:** E1/E12/E13; workspaces/views/marks survive output loss without identity renumbering. Group hide and minimize repair focus; GROUP_ASSIGN emits view/focus ChangeSets. Super+n and xdg `request_minimize` hide the view.
 - **Known limitations:** Groups, sheets, marks, and actions exist in Core; daily navigation unvalidated.
 - **Blocking issues:** Ghostty/Firefox navigation outstanding.
 - **Date:** 2026-09-14
@@ -198,7 +199,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Background rendering and demand-driven submission implemented; complete application scenes, frame callbacks, presentation protocol, buffer synchronization, and release behavior.
 - **Required tests:** Pixel, no-op, and bounded idle tests exist; application damage, frame timing, synchronization, and release tests required.
 - **Required real-world validation:** Normal desktop, video, fullscreen, and real GPU rendering.
-- **Evidence:** E3/E4/E12; nonblank scene pixels, separate submission/presentation observations, no idle/no-op submissions in the tested interval. Presentation-time is required at compositor startup; a client received presented or discarded feedback.
+- **Evidence:** E3/E4/E12/E13; nonblank scene pixels, separate submission/presentation observations, no idle/no-op submissions in the tested interval. Presentation-time is required at compositor startup; a client received presented or discarded feedback. The session client observed `hikaructl renderer submitted=` unchanged across 400ms with a mapped SHM toplevel.
 - **Known limitations:** No complete application scene certification; modeset clear buffers are not scene frames; no latency or wakeup benchmark.
 - **Blocking issues:** GPU rendering and remaining scanout/video work outstanding.
 - **Date:** 2026-09-14
@@ -234,7 +235,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Output selection, geometry/focus restoration, stacking, input, efficient damage, and a scanout-compatible design.
 - **Required tests:** Entry/exit, output loss, focus/input, restoration, and playback scenarios.
 - **Required real-world validation:** Fullscreen Ghostty/Firefox, video, and representative fullscreen applications.
-- **Evidence:** E1/E11: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. No video or scanout run.
+- **Evidence:** E1/E11/E13: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. Committed content-type is stored on the view; `scanout_candidate` is reported for fullscreen video/game. Pixman headless `scanout=` remains 0. No video or GPU scanout run.
 - **Known limitations:** Using the wlroots scene API does not prove direct scanout or video support.
 - **Blocking issues:** Video/scanout and hardware fullscreen acceptance outstanding.
 - **Date:** 2026-09-14
@@ -246,7 +247,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Deny normal input/focus/content while locked, explicit unlock, and secure failure behavior.
 - **Required tests:** Lock/unlock, client activity/destruction, output changes, focus events, and lock-client failure.
 - **Required real-world validation:** Locking and suspend/resume on a real session.
-- **Evidence:** E1/E10: Core phases plus headless protocol lock/unlock, fail-closed death, and replacement locker. Super+o/`hikaructl lock` spawn an external locker and do not Core-lock by themselves.
+- **Evidence:** E1/E10/E13: Core phases plus headless protocol lock/unlock, fail-closed death, replacement locker, and zero-output LOCKING until the lock client disconnects. Super+o/`hikaructl lock` spawn an external locker and do not Core-lock by themselves.
 - **Known limitations:** No hardware locker, nested session, or suspend/resume evidence. Fail-closed death leaves a blank locked session until a new lock client appears.
 - **Blocking issues:** Do not treat this as a certified protected login session.
 - **Date:** 2026-09-13
@@ -258,7 +259,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete security controls and a documented threat-model review for all exposed paths.
 - **Required tests:** ASan/UBSan/static analysis exist; fault injection, relevant fuzz/property tests, and security regressions remain required.
 - **Required real-world validation:** Review deployment privileges, dependencies, isolation, and locking on supported systems.
-- **Evidence:** E2/E4/E5/E12; [current controls](../ADR/0001-RUNTIME-FOUNDATION.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 15/15 and `-fanalyzer` compile on this slice.
+- **Evidence:** E2/E4/E5/E12/E13; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 16/16 and `-fanalyzer` compile on this slice. Security-context filter asserted by the session client.
 - **Known limitations:** System libraries uninstrumented; no complete security review or real lock.
 - **Blocking issues:** Security-critical product paths remain missing and must not be self-certified.
 - **Date:** 2026-09-14
@@ -270,7 +271,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** hikaructl over an authorized Unix socket for state, outputs, views, focus, contexts, input, renderer, security, lock, and reload; reject arbitrary shell execution.
 - **Required tests:** Framing, malformed input, authorization, lifetime, and command behavior.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
-- **Evidence:** E8/E10: command unit tests plus live `hikaructl` against a headless runtime during the session-lock protocol test. Socket mode 0600.
+- **Evidence:** E8/E10/E13: command unit tests plus live `hikaructl` against a headless runtime during session-lock and session-diagnostics tests. Socket mode 0600.
 - **Known limitations:** Authorization is Unix socket mode 0600 plus SO_PEERCRED uid match; not a remote admin API.
 - **Blocking issues:** Daily-session diagnostic use unvalidated.
 - **Date:** 2026-09-14
