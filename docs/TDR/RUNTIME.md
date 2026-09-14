@@ -62,7 +62,8 @@ the input adapter. Compositor bindings are skipped while the focused surface
 inhibits shortcuts. Pointer constraints are activated only by the input adapter
 when the constrained surface has pointer focus. Locked constraints do not
 update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
-pointer events are still sent.
+pointer events are still sent. Confined constraints clip layout motion to the
+constraint region, or to the surface box when the region is empty.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still

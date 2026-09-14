@@ -69,6 +69,7 @@ struct test_client {
     struct zwp_pointer_constraints_v1 *constraints;
     struct zwp_relative_pointer_manager_v1 *relative_manager;
     bool pointer_locked;
+    bool pointer_confined;
     unsigned pointer_motions;
     double relative_dx;
     double relative_dy;
@@ -406,6 +407,22 @@ static void pointer_unlocked(void *data, struct zwp_locked_pointer_v1 *locked) {
 
 static const struct zwp_locked_pointer_v1_listener locked_pointer_listener = {
     .locked = pointer_locked, .unlocked = pointer_unlocked
+};
+
+static void pointer_confined(void *data, struct zwp_confined_pointer_v1 *confined) {
+    struct test_client *client = data;
+    (void)confined;
+    client->pointer_confined = true;
+}
+
+static void pointer_unconfined(void *data, struct zwp_confined_pointer_v1 *confined) {
+    struct test_client *client = data;
+    (void)confined;
+    client->pointer_confined = false;
+}
+
+static const struct zwp_confined_pointer_v1_listener confined_pointer_listener = {
+    .confined = pointer_confined, .unconfined = pointer_unconfined
 };
 
 static void relative_motion(void *data, struct zwp_relative_pointer_v1 *pointer,
@@ -1046,6 +1063,25 @@ static int test_input_client(const char *socket, int control) {
     assert(first.pointer_motions == motions_before_lock);
     zwp_locked_pointer_v1_destroy(locked);
     zwp_relative_pointer_v1_destroy(relative);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    struct zwp_confined_pointer_v1 *confined = zwp_pointer_constraints_v1_confine_pointer(
+        first.constraints, first_window.surface, first.pointer, NULL,
+        ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+    assert(zwp_confined_pointer_v1_add_listener(confined, &confined_pointer_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pointer_confined);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.pointer_confined == 1 && reply.pointer_locked == 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 500, .y = 500 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.pointer_confined == 1);
+    assert(reply.pointer_x - locked_x < 80 && reply.pointer_y - locked_y < 80);
+    input_request(control, (struct test_input_request){
+        .command = TEST_INPUT_MOTION, .x = (double)(locked_x - reply.pointer_x),
+        .y = (double)(locked_y - reply.pointer_y) });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    zwp_confined_pointer_v1_destroy(confined);
     assert(wl_display_roundtrip(first_display) >= 0);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });

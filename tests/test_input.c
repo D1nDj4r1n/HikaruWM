@@ -164,7 +164,9 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .pointer_x = (int)runtime->core.input.pointer_x,
         .pointer_y = (int)runtime->core.input.pointer_y,
         .pointer_locked = runtime->input.constraint != NULL &&
-            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED
+            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED,
+        .pointer_confined = runtime->input.constraint != NULL &&
+            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
