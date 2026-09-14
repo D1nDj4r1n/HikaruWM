@@ -62,7 +62,9 @@ payloads. `wl_data_device` and `zwp_primary_selection_device_v1` set-selection
 requests must come from the focused seat client with a valid serial while the
 session is NORMAL. Clearing the source, or disconnecting the owner, resets the
 Core owner. `hikaructl state` reports `selection=` and `primary=`. Hikaru is
-not a clipboard manager.
+not a clipboard manager. Pointer drags require a valid pointer or touch grab
+serial; they are refused while locked (the source is destroyed). A live input
+protocol test transfers UTF-8 from `start_drag` through `enter`/`drop`/`receive`.
 
 ## Input and text
 

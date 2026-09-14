@@ -68,6 +68,9 @@ struct test_client {
     int offer_count;
     struct wl_data_offer *selection;
     bool selection_received;
+    bool drag_entered;
+    bool drag_dropped;
+    struct wl_data_offer *drag_offer;
     struct zwp_primary_selection_device_manager_v1 *primary_manager;
     struct zwp_primary_selection_device_v1 *primary_device;
     struct zwp_primary_selection_source_v1 *primary_source;
@@ -366,13 +369,28 @@ static void data_offer(void *data, struct wl_data_device *device, struct wl_data
 }
 static void data_enter(void *data, struct wl_data_device *device, uint32_t serial,
         struct wl_surface *surface, wl_fixed_t position_x, wl_fixed_t position_y, struct wl_data_offer *offer) {
-    (void)data; (void)device; (void)serial; (void)surface; (void)position_x; (void)position_y; (void)offer;
+    struct test_client *client = data;
+    (void)device;
+    (void)position_x;
+    (void)position_y;
+    client->drag_entered = true;
+    client->drag_offer = offer;
+    if (offer != NULL) {
+        wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
+            WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+        wl_data_offer_accept(offer, serial, "text/plain;charset=utf-8");
+    }
+    (void)surface;
 }
 static void data_leave(void *data, struct wl_data_device *device) { (void)data; (void)device; }
 static void data_motion(void *data, struct wl_data_device *device, uint32_t time, wl_fixed_t position_x, wl_fixed_t position_y) {
     (void)data; (void)device; (void)time; (void)position_x; (void)position_y;
 }
-static void data_drop(void *data, struct wl_data_device *device) { (void)data; (void)device; }
+static void data_drop(void *data, struct wl_data_device *device) {
+    struct test_client *client = data;
+    (void)device;
+    client->drag_dropped = true;
+}
 static void data_selection(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
     struct test_client *client = data;
     (void)device;
@@ -400,6 +418,43 @@ static void source_cancel(void *data, struct wl_data_source *source) {
 }
 static const struct wl_data_source_listener source_listener = {
     .target = source_target, .send = source_send, .cancelled = source_cancel
+};
+
+static void drag_source_send(void *data, struct wl_data_source *source, const char *mime, int32_t descriptor) {
+    (void)data;
+    (void)source;
+    assert(strcmp(mime, "text/plain;charset=utf-8") == 0);
+    const char payload[] = "hikaru drag regression";
+    assert(write(descriptor, payload, sizeof(payload)) == sizeof(payload));
+    close(descriptor);
+}
+
+static void drag_source_cancelled(void *data, struct wl_data_source *source) {
+    bool *cancelled = data;
+    (void)source;
+    *cancelled = true;
+}
+
+static void drag_source_drop_performed(void *data, struct wl_data_source *source) {
+    (void)data;
+    (void)source;
+}
+
+static void drag_source_finished(void *data, struct wl_data_source *source) {
+    (void)data;
+    (void)source;
+}
+
+static void drag_source_action(void *data, struct wl_data_source *source, uint32_t action) {
+    (void)data;
+    (void)source;
+    (void)action;
+}
+
+static const struct wl_data_source_listener drag_source_listener = {
+    .target = source_target, .send = drag_source_send, .cancelled = drag_source_cancelled,
+    .dnd_drop_performed = drag_source_drop_performed, .dnd_finished = drag_source_finished,
+    .action = drag_source_action
 };
 
 static void primary_offer_offer(void *data, struct zwp_primary_selection_offer_v1 *offer, const char *mime) {
@@ -1515,6 +1570,42 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 32, .y = 32 });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.pointer_surface == first_window.surface);
+
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    const uint32_t drag_serial = first.last_serial;
+    assert(drag_serial != 0);
+    bool drag_cancelled = false;
+    struct wl_data_source *drag_source = wl_data_device_manager_create_data_source(first.data_manager);
+    assert(wl_data_source_add_listener(drag_source, &drag_source_listener, &drag_cancelled) == 0);
+    wl_data_source_offer(drag_source, "text/plain;charset=utf-8");
+    wl_data_source_set_actions(drag_source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+    wl_data_device_start_drag(first.data_device, drag_source, first_window.surface, NULL, drag_serial);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_get_error(first_display) == 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 400, .y = 0 });
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(second.drag_entered && second.drag_offer != NULL);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(second.drag_dropped && second.drag_offer != NULL);
+    int drag_transfer[2];
+    assert(pipe(drag_transfer) == 0);
+    wl_data_offer_receive(second.drag_offer, "text/plain;charset=utf-8", drag_transfer[1]);
+    close(drag_transfer[1]);
+    assert(wl_display_roundtrip(second_display) >= 0 && wl_display_roundtrip(first_display) >= 0);
+    char drag_payload[64];
+    const ssize_t drag_size = read(drag_transfer[0], drag_payload, sizeof(drag_payload));
+    close(drag_transfer[0]);
+    assert(drag_size == sizeof("hikaru drag regression") && strcmp(drag_payload, "hikaru drag regression") == 0);
+    wl_data_offer_finish(second.drag_offer);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(!drag_cancelled);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -400, .y = 0 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pointer_surface == first_window.surface);
+
     assert(first.constraints != NULL && first.relative_manager != NULL && first.pointer != NULL);
     struct zwp_relative_pointer_v1 *relative =
         zwp_relative_pointer_manager_v1_get_relative_pointer(first.relative_manager, first.pointer);
@@ -1692,7 +1783,7 @@ static int test_input_client(const char *socket, int control) {
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
     assert(wl_display_roundtrip(first_display) >= 0);
-    assert(first.pointer_buttons == 2 && first.pointer_releases == 2);
+    assert(first.pointer_buttons == 3 && first.pointer_releases == 2);
     assert(first.capabilities == 0);
     wl_data_source_destroy(first_source);
     disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);
