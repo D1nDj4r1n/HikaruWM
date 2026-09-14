@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
@@ -23,7 +24,10 @@
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_touch.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/util/box.h>
+#include <wlr/util/region.h>
 #include <xkbcommon/xkbcommon.h>
 
 extern char **environ;
@@ -306,19 +310,49 @@ static void locate_surface(struct wlr_scene_buffer *buffer, int position_x, int 
     }
 }
 
+static struct wlr_surface *surface_at(struct hikaru_input_adapter *adapter,
+        double lx, double ly, double *sx, double *sy) {
+    struct wlr_scene_node *node = wlr_scene_node_at(&adapter->shell->outputs->scene->tree.node,
+        lx, ly, sx, sy);
+    if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) {
+        return NULL;
+    }
+    struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+    return scene_surface != NULL ? scene_surface->surface : NULL;
+}
+
+static void apply_confine(struct hikaru_input_adapter *adapter, double *lx, double *ly) {
+    struct wlr_pointer_constraint_v1 *constraint = adapter->constraint;
+    double sx;
+    double sy;
+    if (constraint == NULL || constraint->type != WLR_POINTER_CONSTRAINT_V1_CONFINED ||
+        constraint->surface == NULL) {
+        return;
+    }
+    sx = adapter->last_sx + (*lx - adapter->shell->core->input.pointer_x);
+    sy = adapter->last_sy + (*ly - adapter->shell->core->input.pointer_y);
+    if (pixman_region32_not_empty(&constraint->region)) {
+        wlr_region_confine(&constraint->region, adapter->last_sx, adapter->last_sy, sx, sy, &sx, &sy);
+    } else {
+        const struct wlr_box box = {
+            .width = constraint->surface->current.width,
+            .height = constraint->surface->current.height
+        };
+        wlr_box_closest_point(&box, sx, sy, &sx, &sy);
+    }
+    *lx = adapter->shell->core->input.pointer_x + (sx - adapter->last_sx);
+    *ly = adapter->shell->core->input.pointer_y + (sy - adapter->last_sy);
+}
+
 static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t time) {
     hikaru_state *core = adapter->shell->core;
     struct wlr_seat *seat = adapter->shell->seat;
     struct wlr_surface *surface = NULL;
     double surface_x = 0, surface_y = 0;
-    if (core->input.pointer_count > 0 && core->focus.output_id >= 0) {
+    if (core->input.pointer_count > 0 || core->input.touch_count > 0) {
+        if (core->focus.output_id >= 0) {
         wlr_cursor_warp_closest(adapter->cursor, NULL, core->input.pointer_x, core->input.pointer_y);
-        struct wlr_scene_node *node = wlr_scene_node_at(&adapter->shell->outputs->scene->tree.node,
-            core->input.pointer_x, core->input.pointer_y, &surface_x, &surface_y);
-        if (node != NULL && node->type == WLR_SCENE_NODE_BUFFER) {
-            struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
-            if (scene_surface != NULL) surface = scene_surface->surface;
-        }
+        surface = surface_at(adapter, core->input.pointer_x, core->input.pointer_y, &surface_x, &surface_y);
         if (seat->pointer_state.button_count > 0 && seat->drag == NULL && seat->pointer_state.focused_surface != NULL) {
             struct surface_location location = { .surface = seat->pointer_state.focused_surface };
             wlr_scene_node_for_each_buffer(&adapter->shell->outputs->scene->tree.node, locate_surface, &location);
@@ -327,6 +361,7 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
                 surface_x = core->input.pointer_x - location.x;
                 surface_y = core->input.pointer_y - location.y;
             }
+        }
         }
     }
     if (core->lock != HIKARU_LOCK_NORMAL) {
@@ -367,9 +402,10 @@ static void handle_motion(struct wl_listener *listener, void *data) {
         wlr_seat_pointer_notify_motion(adapter->shell->seat, event->time_msec, adapter->last_sx, adapter->last_sy);
         return;
     }
-    const struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE,
+    struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE,
         .x = adapter->shell->core->input.pointer_x + event->delta_x,
         .y = adapter->shell->core->input.pointer_y + event->delta_y };
+    apply_confine(adapter, &action.x, &action.y);
     if (apply_action(adapter, &action)) reconcile_pointer(adapter, event->time_msec);
 }
 
@@ -380,6 +416,7 @@ static void handle_absolute(struct wl_listener *listener, void *data) {
     struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE };
     wlr_cursor_absolute_to_layout_coords(adapter->cursor, &event->pointer->base,
         event->x, event->y, &action.x, &action.y);
+    apply_confine(adapter, &action.x, &action.y);
     if (apply_action(adapter, &action)) reconcile_pointer(adapter, event->time_msec);
 }
 
@@ -540,6 +577,82 @@ static void handle_hold_end(struct wl_listener *listener, void *data) {
         event->time_msec, event->cancelled);
 }
 
+static void touch_to_layout(struct hikaru_input_adapter *adapter, struct wlr_input_device *device,
+        double x, double y, double *lx, double *ly) {
+    wlr_cursor_absolute_to_layout_coords(adapter->cursor, device, x, y, lx, ly);
+}
+
+static void handle_touch_down(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_down);
+    const struct wlr_touch_down_event *event = data;
+    double lx = 0, ly = 0, sx = 0, sy = 0;
+    struct wlr_surface *surface;
+    notify_idle(adapter);
+    touch_to_layout(adapter, &event->touch->base, event->x, event->y, &lx, &ly);
+    if (!adapter->touch_pointer_valid) {
+        struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE, .x = lx, .y = ly };
+        adapter->touch_pointer_id = event->touch_id;
+        adapter->touch_pointer_valid = true;
+        if (apply_action(adapter, &action)) {
+            reconcile_pointer(adapter, event->time_msec);
+        }
+    }
+    surface = surface_at(adapter, lx, ly, &sx, &sy);
+    if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL &&
+        (surface == NULL || adapter->shell->lock == NULL ||
+            !hikaru_lock_owns_surface(adapter->shell->lock, surface))) {
+        surface = hikaru_lock_focus_surface(adapter->shell->lock);
+        sx = 0;
+        sy = 0;
+    }
+    if (surface != NULL) {
+        wlr_seat_touch_notify_down(adapter->shell->seat, surface, event->time_msec,
+            event->touch_id, sx, sy);
+    }
+}
+
+static void handle_touch_up(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_up);
+    const struct wlr_touch_up_event *event = data;
+    wlr_seat_touch_notify_up(adapter->shell->seat, event->time_msec, event->touch_id);
+    if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
+        adapter->touch_pointer_valid = false;
+    }
+}
+
+static void handle_touch_motion(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_motion);
+    const struct wlr_touch_motion_event *event = data;
+    double lx = 0, ly = 0, sx = 0, sy = 0;
+    touch_to_layout(adapter, &event->touch->base, event->x, event->y, &lx, &ly);
+    if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
+        struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE, .x = lx, .y = ly };
+        if (apply_action(adapter, &action)) {
+            reconcile_pointer(adapter, event->time_msec);
+        }
+    }
+    surface_at(adapter, lx, ly, &sx, &sy);
+    wlr_seat_touch_notify_motion(adapter->shell->seat, event->time_msec, event->touch_id, sx, sy);
+}
+
+static void handle_touch_cancel(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_cancel);
+    const struct wlr_touch_cancel_event *event = data;
+    struct wlr_touch_point *point = wlr_seat_touch_get_point(adapter->shell->seat, event->touch_id);
+    if (point != NULL && point->surface != NULL) {
+        wlr_seat_touch_notify_cancel(adapter->shell->seat, point->surface);
+    }
+    if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
+        adapter->touch_pointer_valid = false;
+    }
+}
+
+static void handle_touch_frame(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_frame);
+    (void)data;
+    wlr_seat_touch_notify_frame(adapter->shell->seat);
+}
+
 static void handle_cursor_request(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, request_cursor);
     const struct wlr_seat_pointer_request_set_cursor_event *event = data;
@@ -576,17 +689,22 @@ static void handle_shell_changed(struct wl_listener *listener, void *data) {
 }
 
 static void update_capabilities(struct hikaru_input_adapter *adapter) {
-    int keyboards = 0, pointers = 0;
+    int keyboards = 0, pointers = 0, touches = 0;
     struct hikaru_input_binding *binding;
     wl_list_for_each(binding, &adapter->devices, link) {
         if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) ++keyboards;
         else if (binding->device->type == WLR_INPUT_DEVICE_POINTER) ++pointers;
+        else if (binding->device->type == WLR_INPUT_DEVICE_TOUCH) ++touches;
     }
     hikaru_state_input_devices(adapter->shell->core, keyboards, pointers);
+    hikaru_state_input_touches(adapter->shell->core, touches);
     wlr_seat_set_keyboard(adapter->shell->seat, keyboards > 0 ? &adapter->keyboards->keyboard : NULL);
     wlr_seat_set_capabilities(adapter->shell->seat,
-        (keyboards > 0 ? WL_SEAT_CAPABILITY_KEYBOARD : 0) | (pointers > 0 ? WL_SEAT_CAPABILITY_POINTER : 0));
-    fprintf(stderr, "Hikaru: seat devices keyboards=%d pointers=%d\n", keyboards, pointers);
+        (keyboards > 0 ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
+        (pointers > 0 ? WL_SEAT_CAPABILITY_POINTER : 0) |
+        (touches > 0 ? WL_SEAT_CAPABILITY_TOUCH : 0));
+    fprintf(stderr, "Hikaru: seat devices keyboards=%d pointers=%d touches=%d\n",
+        keyboards, pointers, touches);
     reconcile_pointer(adapter, event_time());
 }
 
@@ -595,7 +713,7 @@ static void release_device(struct hikaru_input_binding *binding) {
     if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
         struct wlr_keyboard *keyboard = wlr_keyboard_from_input_device(binding->device);
         if (keyboard->group == adapter->keyboards) wlr_keyboard_group_remove_keyboard(adapter->keyboards, keyboard);
-    } else {
+    } else if (binding->device->type == WLR_INPUT_DEVICE_POINTER) {
         while (binding->button_count > 0) {
             const uint32_t button = binding->buttons[0];
             if (track_button(binding, button, false)) {
@@ -603,6 +721,8 @@ static void release_device(struct hikaru_input_binding *binding) {
             }
         }
         wlr_seat_pointer_notify_frame(adapter->shell->seat);
+        wlr_cursor_detach_input_device(adapter->cursor, binding->device);
+    } else {
         wlr_cursor_detach_input_device(adapter->cursor, binding->device);
     }
     wl_list_remove(&binding->destroy.link);
@@ -621,9 +741,12 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, new_input);
     struct wlr_input_device *device = data;
     const bool keyboard = device->type == WLR_INPUT_DEVICE_KEYBOARD;
-    if (!keyboard && device->type != WLR_INPUT_DEVICE_POINTER) return;
+    const bool pointer = device->type == WLR_INPUT_DEVICE_POINTER;
+    const bool touch = device->type == WLR_INPUT_DEVICE_TOUCH;
+    if (!keyboard && !pointer && !touch) return;
     const struct hikaru_input_state *input = &adapter->shell->core->input;
-    if ((keyboard ? input->keyboard_count : input->pointer_count) >= 64) {
+    if ((keyboard && input->keyboard_count >= 64) || (pointer && input->pointer_count >= 64) ||
+        (touch && input->touch_count >= 64)) {
         fprintf(stderr, "Hikaru: input device capacity reached\n");
         return;
     }
@@ -714,6 +837,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         &adapter->modifiers, &adapter->keyboard_leave, &adapter->keyboard_enter, &adapter->motion, &adapter->absolute, &adapter->button,
         &adapter->axis, &adapter->frame, &adapter->swipe_begin, &adapter->swipe_update, &adapter->swipe_end,
         &adapter->pinch_begin, &adapter->pinch_update, &adapter->pinch_end, &adapter->hold_begin, &adapter->hold_end,
+        &adapter->touch_down, &adapter->touch_up, &adapter->touch_motion, &adapter->touch_cancel, &adapter->touch_frame,
         &adapter->request_cursor, &adapter->cursor_shape, &adapter->shell_changed,
         &adapter->constraint_destroy };
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) wl_list_init(&listeners[index]->link);
@@ -746,6 +870,11 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->pinch_end.notify = handle_pinch_end;
     adapter->hold_begin.notify = handle_hold_begin;
     adapter->hold_end.notify = handle_hold_end;
+    adapter->touch_down.notify = handle_touch_down;
+    adapter->touch_up.notify = handle_touch_up;
+    adapter->touch_motion.notify = handle_touch_motion;
+    adapter->touch_cancel.notify = handle_touch_cancel;
+    adapter->touch_frame.notify = handle_touch_frame;
     adapter->request_cursor.notify = handle_cursor_request;
     adapter->cursor_shape.notify = handle_cursor_shape;
     adapter->shell_changed.notify = handle_shell_changed;
@@ -768,6 +897,11 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     wl_signal_add(&adapter->cursor->events.pinch_end, &adapter->pinch_end);
     wl_signal_add(&adapter->cursor->events.hold_begin, &adapter->hold_begin);
     wl_signal_add(&adapter->cursor->events.hold_end, &adapter->hold_end);
+    wl_signal_add(&adapter->cursor->events.touch_down, &adapter->touch_down);
+    wl_signal_add(&adapter->cursor->events.touch_up, &adapter->touch_up);
+    wl_signal_add(&adapter->cursor->events.touch_motion, &adapter->touch_motion);
+    wl_signal_add(&adapter->cursor->events.touch_cancel, &adapter->touch_cancel);
+    wl_signal_add(&adapter->cursor->events.touch_frame, &adapter->touch_frame);
     wl_signal_add(&shell->seat->events.request_set_cursor, &adapter->request_cursor);
     wl_signal_add(&shell->changed, &adapter->shell_changed);
     if (shell->cursor_shape != NULL) {
@@ -806,6 +940,11 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->pinch_end);
     reset_listener(&adapter->hold_begin);
     reset_listener(&adapter->hold_end);
+    reset_listener(&adapter->touch_down);
+    reset_listener(&adapter->touch_up);
+    reset_listener(&adapter->touch_motion);
+    reset_listener(&adapter->touch_cancel);
+    reset_listener(&adapter->touch_frame);
     reset_listener(&adapter->request_cursor);
     if (adapter->children != NULL) wl_event_source_remove(adapter->children);
     if (adapter->cursor != NULL) wlr_cursor_destroy(adapter->cursor);

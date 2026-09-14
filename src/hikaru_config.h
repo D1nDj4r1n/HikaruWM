@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
-#define HIKARU_MAX_BINDINGS 64
+#define HIKARU_MAX_BINDINGS 96
 #define HIKARU_COMMAND_LEN 128
 
 struct hikaru_binding {

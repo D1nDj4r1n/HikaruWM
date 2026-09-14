@@ -72,6 +72,12 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_7, HIKARU_ACTION_MOVE_SHEET, 6);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_8, HIKARU_ACTION_MOVE_SHEET, 7);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_9, HIKARU_ACTION_MOVE_SHEET, 8);
+    for (int workspace = 0; workspace < 8; ++workspace) {
+        add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_1 + workspace,
+            HIKARU_ACTION_MOVE_WORKSPACE, workspace);
+    }
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketright, HIKARU_ACTION_MOVE_OUTPUT, -1);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketleft, HIKARU_ACTION_MOVE_OUTPUT, -2);
 }
 
 static bool fail_parse(struct hikaru_config *config, const char *message) {
@@ -120,6 +126,15 @@ static bool parse_action(const char *name, enum hikaru_action_type *action, int 
     } else if (strncmp(name, "move-sheet-", 11) == 0) {
         *action = HIKARU_ACTION_MOVE_SHEET;
         *target = atoi(name + 11) - 1;
+    } else if (strncmp(name, "move-workspace-", 15) == 0) {
+        *action = HIKARU_ACTION_MOVE_WORKSPACE;
+        *target = atoi(name + 15) - 1;
+    } else if (strcmp(name, "move-output-next") == 0) {
+        *action = HIKARU_ACTION_MOVE_OUTPUT;
+        *target = -1;
+    } else if (strcmp(name, "move-output-previous") == 0) {
+        *action = HIKARU_ACTION_MOVE_OUTPUT;
+        *target = -2;
     } else {
         return false;
     }

@@ -15,7 +15,8 @@ jobs:
           sudo apt-get install -y meson ninja-build pkg-config \
             libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
             libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
-            libgbm-dev libdrm-dev libseat-dev libudev-dev
+            libgbm-dev libdrm-dev libseat-dev libudev-dev \
+            libxcb-dev libxcb-icccm4-dev libxcb-ewmh-dev
       - name: Configure
         run: meson setup build --buildtype=debug
       - name: Compile
@@ -32,7 +33,8 @@ jobs:
           sudo apt-get install -y meson ninja-build pkg-config gcc \
             libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
             libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
-            libgbm-dev libdrm-dev libseat-dev libudev-dev
+            libgbm-dev libdrm-dev libseat-dev libudev-dev \
+            libxcb-dev libxcb-icccm4-dev libxcb-ewmh-dev
       - name: Configure
         run: |
           CC=gcc meson setup build/sanitize --buildtype=debug \

@@ -5,6 +5,7 @@
 #include "hikaru_input.h"
 #include "hikaru_lock.h"
 #include "hikaru_ipc.h"
+#include "hikaru_xwayland.h"
 
 #include <signal.h>
 #include <spawn.h>
@@ -47,6 +48,8 @@ struct hikaru_runtime {
     bool input_initialized;
     struct hikaru_lock_adapter lock;
     bool lock_initialized;
+    struct hikaru_xwayland_adapter xwayland;
+    bool xwayland_initialized;
     struct hikaru_ipc ipc;
     bool ipc_initialized;
     struct wlr_seat *seat;
@@ -141,6 +144,9 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     }
     if (runtime->input_initialized) {
         hikaru_input_finish(&runtime->input);
+    }
+    if (runtime->xwayland_initialized) {
+        hikaru_xwayland_finish(&runtime->xwayland);
     }
     if (runtime->lock_initialized) {
         hikaru_lock_finish(&runtime->lock);
@@ -293,6 +299,11 @@ int main(int argc, char **argv) {
     }
     runtime.lock_initialized = true;
     runtime.shell.lock = &runtime.lock;
+    failure = "initializing optional XWayland adapter";
+    if (!hikaru_xwayland_init(&runtime.xwayland, &runtime.shell)) {
+        goto fail;
+    }
+    runtime.xwayland_initialized = true;
     failure = "initializing input adapter";
     if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config)) {
         goto fail;

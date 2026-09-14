@@ -15,6 +15,7 @@
 #define HIKARU_MAX_GROUPS 32
 
 #define HIKARU_NAME_LEN 32
+#define HIKARU_TITLE_LEN 256
 
 enum hikaru_layout_mode {
     HIKARU_LAYOUT_SPLIT = 0,
@@ -111,8 +112,8 @@ struct hikaru_surface_tree {
 };
 
 struct hikaru_view {
-    char title[HIKARU_NAME_LEN];
-    char app_id[HIKARU_NAME_LEN];
+    char title[HIKARU_TITLE_LEN];
+    char app_id[HIKARU_TITLE_LEN];
     int id;
     int surface_id;
     int parent_view_id;
@@ -125,6 +126,7 @@ struct hikaru_view {
     int floating_x;
     int floating_y;
     enum hikaru_view_arrangement arrangement;
+    enum hikaru_view_arrangement restored_arrangement;
     bool mapped;
     bool focused;
     bool close_requested;
@@ -158,6 +160,9 @@ struct hikaru_output_config {
     float scale;
     enum hikaru_output_transform transform;
     bool enabled;
+    int x;
+    int y;
+    bool custom_position;
 };
 
 struct hikaru_box {
@@ -188,7 +193,8 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_MODE = 1 << 9,
     HIKARU_CHANGE_RELOAD = 1 << 10,
     HIKARU_CHANGE_PRIMARY = 1 << 11,
-    HIKARU_CHANGE_LOCKER = 1 << 12
+    HIKARU_CHANGE_LOCKER = 1 << 12,
+    HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13
 };
 
 struct hikaru_change_set {
@@ -207,6 +213,9 @@ struct hikaru_output {
     enum hikaru_output_transform transform;
     int id;
     int workspace_index;
+    int layout_x;
+    int layout_y;
+    bool layout_explicit;
     hikaru_output_state state;
     hikaru_output_state previous_state;
     struct hikaru_output_config pending;
@@ -270,6 +279,7 @@ struct hikaru_action {
 struct hikaru_input_state {
     int keyboard_count;
     int pointer_count;
+    int touch_count;
     double pointer_x;
     double pointer_y;
     int pointer_surface_id;
@@ -349,6 +359,10 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
     struct hikaru_change_set *changes);
+bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int y, int width, int height,
+    struct hikaru_change_set *changes);
+bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
+    enum hikaru_view_arrangement arrangement, struct hikaru_change_set *changes);
 bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
 bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id);
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
@@ -362,6 +376,7 @@ void hikaru_state_clear_primary_selection(struct hikaru_state *state);
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
     struct hikaru_change_set *changes);
 bool hikaru_state_input_devices(struct hikaru_state *state, int keyboards, int pointers);
+bool hikaru_state_input_touches(struct hikaru_state *state, int touches);
 void hikaru_state_input_key(struct hikaru_state *state, uint32_t keycode, bool pressed);
 bool hikaru_state_add_workspace(struct hikaru_state *state, const char *name);
 bool hikaru_state_add_sheet(struct hikaru_state *state, int workspace_index, const char *name);
@@ -374,6 +389,7 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
 int hikaru_state_output_index_from_id(const struct hikaru_state *state, int output_id);
 bool hikaru_state_detect_output(struct hikaru_state *state, const char *name);
 bool hikaru_state_create_output(struct hikaru_state *state, int output_id);
+bool hikaru_output_config_is_valid(const struct hikaru_output_config *config);
 bool hikaru_state_prepare_output(struct hikaru_state *state, int output_id,
     const struct hikaru_output_config *config, struct hikaru_change_set *changes);
 bool hikaru_state_finish_output(struct hikaru_state *state,

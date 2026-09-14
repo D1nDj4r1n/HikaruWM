@@ -32,14 +32,16 @@ int hikaru_state_view_index_from_id(const struct hikaru_state *state, int view_i
     return -1;
 }
 
-static bool hikaru_output_config_is_valid(const struct hikaru_output_config *config) {
+bool hikaru_output_config_is_valid(const struct hikaru_output_config *config) {
     return config != NULL && config->width > 0 && config->height > 0 &&
         config->refresh_mhz >= 0 && isfinite(config->scale) &&
         config->scale >= 0.25f && config->scale <= 8.0f &&
         config->transform >= HIKARU_TRANSFORM_NORMAL && config->transform <= HIKARU_TRANSFORM_FLIPPED_270 &&
         (double)config->width / config->scale >= 1 && (double)config->height / config->scale >= 1 &&
         (double)config->width / config->scale <= INT_MAX / HIKARU_MAX_OUTPUTS &&
-        (double)config->height / config->scale <= INT_MAX / HIKARU_MAX_OUTPUTS;
+        (double)config->height / config->scale <= INT_MAX / HIKARU_MAX_OUTPUTS &&
+        (!config->custom_position || (config->x >= -32768 && config->x <= 32767 &&
+            config->y >= -32768 && config->y <= 32767));
 }
 
 static struct hikaru_output_config hikaru_output_current_config(const struct hikaru_output *output) {
@@ -48,8 +50,17 @@ static struct hikaru_output_config hikaru_output_current_config(const struct hik
         .refresh_mhz = output->refresh_mhz, .scale = output->scale,
         .transform = output->transform,
         .enabled = output->state == HIKARU_OUTPUT_ACTIVE ||
-            (output->state == HIKARU_OUTPUT_RECONFIGURING && output->previous_state == HIKARU_OUTPUT_ACTIVE)
+            (output->state == HIKARU_OUTPUT_RECONFIGURING && output->previous_state == HIKARU_OUTPUT_ACTIVE),
+        .x = output->layout_x, .y = output->layout_y,
+        .custom_position = output->layout_explicit
     };
+}
+
+static bool hikaru_output_logical_size(const struct hikaru_output_config *config, int *width, int *height) {
+    const bool rotated = config->transform % 2 != 0;
+    *width = (int)((double)(rotated ? config->height : config->width) / config->scale);
+    *height = (int)((double)(rotated ? config->width : config->height) / config->scale);
+    return *width >= 1 && *height >= 1;
 }
 
 static int hikaru_first_sheet(const struct hikaru_state *state, int workspace_index) {
@@ -216,6 +227,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
     }
     if (state->input.keyboard_count < 0 || state->input.keyboard_count > 64 ||
         state->input.pointer_count < 0 || state->input.pointer_count > 64 ||
+        state->input.touch_count < 0 || state->input.touch_count > 64 ||
         !isfinite(state->input.pointer_x) || !isfinite(state->input.pointer_y) || state->input.pressed_key_count > 32 ||
         (state->input.pointer_surface_id != -1 &&
          hikaru_state_surface_index_from_id(state, state->input.pointer_surface_id) < 0)) {
@@ -339,6 +351,8 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             return false;
         }
         if (view->arrangement < HIKARU_ARRANGE_TILED || view->arrangement > HIKARU_ARRANGE_FULLSCREEN ||
+            view->restored_arrangement < HIKARU_ARRANGE_TILED ||
+            view->restored_arrangement > HIKARU_ARRANGE_FLOATING ||
             view->stack_rank < 0) {
             return false;
         }
@@ -701,6 +715,51 @@ bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, 
     return true;
 }
 
+bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int y, int width, int height,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL || width <= 0 || height <= 0 || width > INT_MAX / 4 || height > INT_MAX / 4 ||
+        x < -32768 || x > 32767 || y < -32768 || y > 32767) {
+        return false;
+    }
+    struct hikaru_view *view = &state->views[index];
+    view->arrangement = HIKARU_ARRANGE_FLOATING;
+    view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+    view->floating_x = x;
+    view->floating_y = y;
+    view->width = width;
+    view->height = height;
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS, .view_id = view_id };
+    return true;
+}
+
+bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
+        enum hikaru_view_arrangement arrangement, struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL || arrangement < HIKARU_ARRANGE_TILED ||
+        arrangement > HIKARU_ARRANGE_FULLSCREEN) {
+        return false;
+    }
+    struct hikaru_view *view = &state->views[index];
+    if (view->arrangement != arrangement) {
+        if (arrangement == HIKARU_ARRANGE_FULLSCREEN || arrangement == HIKARU_ARRANGE_MAXIMIZED) {
+            if (view->arrangement == HIKARU_ARRANGE_TILED || view->arrangement == HIKARU_ARRANGE_FLOATING) {
+                view->restored_arrangement = view->arrangement;
+            }
+        } else if ((view->arrangement == HIKARU_ARRANGE_FULLSCREEN ||
+            view->arrangement == HIKARU_ARRANGE_MAXIMIZED) &&
+            arrangement == HIKARU_ARRANGE_TILED &&
+            view->restored_arrangement == HIKARU_ARRANGE_FLOATING) {
+            arrangement = HIKARU_ARRANGE_FLOATING;
+        }
+        view->arrangement = arrangement;
+    }
+    *changes = (struct hikaru_change_set){
+        .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS, .view_id = view_id
+    };
+    return true;
+}
+
 bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, bool has_source,
         struct hikaru_change_set *changes) {
     if (state == NULL || changes == NULL || state->focus.view_index < 0 || state->focus.output_id < 0 ||
@@ -958,6 +1017,14 @@ bool hikaru_state_input_devices(struct hikaru_state *state, int keyboards, int p
     if (pointers == 0) {
         state->input.pointer_surface_id = -1;
     }
+    return true;
+}
+
+bool hikaru_state_input_touches(struct hikaru_state *state, int touches) {
+    if (state == NULL || touches < 0 || touches > 64) {
+        return false;
+    }
+    state->input.touch_count = touches;
     return true;
 }
 
@@ -1281,7 +1348,23 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return hikaru_switch_workspace(state, action->target_id, changes);
     }
     if (action->type == HIKARU_ACTION_MOVE_OUTPUT && state->focus.view_index >= 0) {
-        const int output_index = hikaru_state_output_index_from_id(state, action->target_id);
+        int output_index = -1;
+        if (action->target_id == -1 || action->target_id == -2) {
+            const int current = hikaru_state_output_index_from_id(state, state->focus.output_id);
+            const int direction = action->target_id == -1 ? 1 : -1;
+            if (current >= 0 && state->output_count > 0) {
+                for (int offset = 1; offset <= state->output_count; ++offset) {
+                    const int candidate = (current + direction * offset + state->output_count) % state->output_count;
+                    struct hikaru_box geometry;
+                    if (hikaru_state_output_geometry(state, state->outputs[candidate].id, &geometry)) {
+                        output_index = candidate;
+                        break;
+                    }
+                }
+            }
+        } else {
+            output_index = hikaru_state_output_index_from_id(state, action->target_id);
+        }
         if (output_index < 0) {
             return false;
         }
@@ -1366,10 +1449,9 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         struct hikaru_view *view = &state->views[state->focus.view_index];
         const enum hikaru_view_arrangement target = action->type == HIKARU_ACTION_FULLSCREEN ?
             HIKARU_ARRANGE_FULLSCREEN : HIKARU_ARRANGE_MAXIMIZED;
-        view->arrangement = view->arrangement == target ? HIKARU_ARRANGE_TILED : target;
-        changes->flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS;
-        changes->view_id = view->id;
-        return true;
+        const enum hikaru_view_arrangement next = view->arrangement == target ?
+            HIKARU_ARRANGE_TILED : target;
+        return hikaru_state_view_arrangement(state, view->id, next, changes);
     }
     int view_index = -1;
     if (action->type == HIKARU_ACTION_FOCUS_VIEW) {
@@ -1462,6 +1544,7 @@ bool hikaru_state_add_view(struct hikaru_state *state, const char *title, int wo
     view->floating_x = 24 * (1 + state->view_count % 8);
     view->floating_y = view->floating_x;
     view->arrangement = HIKARU_ARRANGE_TILED;
+    view->restored_arrangement = HIKARU_ARRANGE_TILED;
     view->mapped = true;
     view->focused = false;
     view->close_requested = false;
@@ -1641,10 +1724,21 @@ bool hikaru_state_prepare_output(struct hikaru_state *state, int output_id,
         current.scale != config->scale || current.transform != config->transform)) {
         return false;
     }
-    if (current.width == config->width && current.height == config->height &&
+    const bool mode_unchanged = current.width == config->width && current.height == config->height &&
         current.refresh_mhz == config->refresh_mhz && current.scale == config->scale &&
-        current.transform == config->transform && current.enabled == config->enabled) {
+        current.transform == config->transform && current.enabled == config->enabled;
+    if (mode_unchanged && (!config->custom_position ||
+        (output->layout_explicit && output->layout_x == config->x && output->layout_y == config->y))) {
         *changes = (struct hikaru_change_set){ .output_id = output_id, .serial = output->config_serial };
+        return true;
+    }
+    if (mode_unchanged && config->custom_position) {
+        output->layout_x = config->x;
+        output->layout_y = config->y;
+        output->layout_explicit = true;
+        *changes = (struct hikaru_change_set){
+            .flags = HIKARU_CHANGE_OUTPUT_LAYOUT, .output_id = output_id, .serial = output->config_serial
+        };
         return true;
     }
     if (output->config_serial == UINT64_MAX) {
@@ -1681,6 +1775,11 @@ bool hikaru_state_finish_output(struct hikaru_state *state,
         output->scale = output->pending.scale;
         output->transform = output->pending.transform;
         output->state = output->pending.enabled ? HIKARU_OUTPUT_ACTIVE : HIKARU_OUTPUT_DISABLED;
+        if (output->pending.custom_position) {
+            output->layout_x = output->pending.x;
+            output->layout_y = output->pending.y;
+            output->layout_explicit = true;
+        }
     } else {
         output->state = output->previous_state;
     }
@@ -1701,7 +1800,19 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         return false;
     }
     struct hikaru_box result = {0};
-    for (int position = 0; position <= index; ++position) {
+    if (!hikaru_output_logical_size(&current, &result.width, &result.height)) {
+        return false;
+    }
+    if (state->outputs[index].layout_explicit) {
+        result.x = state->outputs[index].layout_x;
+        result.y = state->outputs[index].layout_y;
+        *geometry = result;
+        return true;
+    }
+    for (int position = 0; position < index; ++position) {
+        if (state->outputs[position].layout_explicit) {
+            continue;
+        }
         const struct hikaru_output_config config = hikaru_output_current_config(&state->outputs[position]);
         if (!config.enabled) {
             continue;
@@ -1709,15 +1820,12 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         if (!hikaru_output_config_is_valid(&config)) {
             return false;
         }
-        const bool rotated = config.transform % 2 != 0;
-        const int width = (int)((double)(rotated ? config.height : config.width) / config.scale);
-        const int height = (int)((double)(rotated ? config.width : config.height) / config.scale);
-        if (position == index) {
-            result.width = width;
-            result.height = height;
-        } else {
-            result.x += width;
+        int width = 0, height = 0;
+        if (!hikaru_output_logical_size(&config, &width, &height)) {
+            return false;
         }
+        result.x += width;
+        (void)height;
     }
     *geometry = result;
     return true;

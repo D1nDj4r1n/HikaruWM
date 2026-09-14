@@ -24,6 +24,8 @@ static void test_ipc_commands(void) {
     assert(strstr(reply, "name=a") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, "security", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "capture_advertised=0") != NULL);
+    assert(hikaru_ipc_handle_command(&state, NULL, "input", reply, sizeof(reply)) > 0);
+    assert(strstr(reply, "touches=") != NULL);
     int     result = hikaru_ipc_handle_command(&state, NULL, "reload", reply, sizeof(reply));
     assert((result & HIKARU_IPC_FLAG_RELOAD) != 0);
     assert((result & ~HIKARU_IPC_FLAG_MASK) < (int)sizeof(reply));

@@ -133,6 +133,18 @@ int main(void) {
     assert(hikaru_state_prepare_output(&core, first_id, &config, &changes));
     assert(hikaru_output_reconcile(&adapter, &changes));
     assert(first->enabled && first->global != NULL);
+    {
+        const struct hikaru_output *right = &core.outputs[1];
+        struct hikaru_output_config placed = {
+            .width = right->width, .height = right->height, .refresh_mhz = right->refresh_mhz,
+            .scale = right->scale, .transform = right->transform, .enabled = true,
+            .x = 2400, .y = 40, .custom_position = true
+        };
+        assert(hikaru_state_prepare_output(&core, second_id, &placed, &changes));
+        assert(hikaru_output_reconcile(&adapter, &changes));
+        wlr_output_layout_get_box(adapter.layout, second, &box);
+        assert(box.x == 2400 && box.y == 40);
+    }
     wl_list_remove(&probe.commit.link);
     wlr_output_destroy(first);
     assert(core.output_count == 1 && core.outputs[0].id == second_id);

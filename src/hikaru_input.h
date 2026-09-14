@@ -41,6 +41,11 @@ struct hikaru_input_adapter {
     struct wl_listener pinch_end;
     struct wl_listener hold_begin;
     struct wl_listener hold_end;
+    struct wl_listener touch_down;
+    struct wl_listener touch_up;
+    struct wl_listener touch_motion;
+    struct wl_listener touch_cancel;
+    struct wl_listener touch_frame;
     struct wl_listener request_cursor;
     struct wl_listener cursor_shape;
     struct wl_listener shell_changed;
@@ -48,6 +53,8 @@ struct hikaru_input_adapter {
     struct wl_event_source *children;
     double last_sx;
     double last_sy;
+    int touch_pointer_id;
+    bool touch_pointer_valid;
     bool consumed_keys[768];
     bool forwarded_keys[768];
 };

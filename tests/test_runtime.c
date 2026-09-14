@@ -33,6 +33,8 @@ struct test_client {
     struct wl_seat *seat;
     struct xdg_wm_base *wm_base;
     struct wl_data_device_manager *data_manager;
+    bool has_output_manager;
+    bool has_xdg_output;
     bool seat_name_received;
     bool capabilities_received;
     bool argb_received;
@@ -385,6 +387,10 @@ static void registry_global(void *data, struct wl_registry *registry,
     } else if (strcmp(interface, "wl_data_device_manager") == 0) {
         assert(version >= 3);
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+    } else if (strcmp(interface, "zwlr_output_manager_v1") == 0) {
+        client->has_output_manager = true;
+    } else if (strcmp(interface, "zxdg_output_manager_v1") == 0) {
+        client->has_xdg_output = true;
     }
 }
 
@@ -703,6 +709,7 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     assert(wl_display_roundtrip(display) >= 0);
     assert(client.compositor && client.subcompositor && client.shm && client.seat && client.wm_base);
     assert(client.data_manager != NULL);
+    assert(client.has_output_manager && client.has_xdg_output);
     assert(client.seat_name_received && client.capabilities_received && client.argb_received);
     assert(client.output_count == output_count);
     for (int index = 0; index < client.output_count; ++index) {
@@ -915,6 +922,17 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     assert(reply.focus_view_id == first_view);
+    /* Click outside the grab. TEST_INPUT_MOTION is relative. After the grab
+     * click the pointer is at 32,32 on the 32x32 popup; move far below it. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 0, .y = 400 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(menu.popup_done);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    assert(wl_display_roundtrip(first_display) >= 0);
     destroy_window(&menu, false);
     wl_proxy_destroy((struct wl_proxy *)menu_buffer);
     assert(wl_display_roundtrip(first_display) >= 0);

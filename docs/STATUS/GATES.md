@@ -1,6 +1,6 @@
 # Hikaru Staged Completion Gates
 
-**Assessment date:** 2026-09-13
+**Assessment date:** 2026-09-14
 **Repository version:** `0.1.0`
 **Overall status:** IN PROGRESS
 
@@ -12,6 +12,7 @@ physical hardware.
 
 ## Evidence
 
+- **E11 - Arrangement, output layout, popup dismissal, optional XWayland (2026-09-14):** Core honors protocol maximize/fullscreen requested state (keyboard actions still toggle), restores floating geometry after leaving fullscreen/maximize, and supports explicit output layout coordinates alongside packed placement. `zwlr_output_manager_v1` is advertised; apply/test feed Core transactions. Headless input protocol test clicks outside a grabbed xdg popup after relative motion and expects `popup_done`. Touch devices attach to the seat; confined pointer constraints clip motion. IPC `accept` checks `SO_PEERCRED` uid. Optional XWayland adapter compiles when wlroots reports `have_xwayland`; `wlr_xwayland_create` is lazy and fail-soft if the `Xwayland` binary is absent. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH, so Ghostty/hardware/X11-app evidence is not recorded.
 - **E10 - Session lock protocol and sanitizer matrix (2026-09-13):** Headless `ext-session-lock-v1` client locked, unlocked, died fail-closed while LOCKED, and a replacement lock client unlocked. `hikaructl security` observed `lock=locked` / `contents_exposed=0` and restoration to `lock=normal`. GCC 13.3 ASan/UBSan (`-Db_lundef=false -Dwerror=true`) and GCC release `-Dwerror=true` each ran 13/13 tests. GCC `-fanalyzer -Dwerror=true` compiled. Clang 18 debug also ran 13/13. This machine has no Ghostty package and no GPU; physical lockers, nested sessions, and Ghostty-under-lock are not recorded.
 - **E9 - xdg-shell v5 and tiled pointer hit-testing (2026-09-13):** xdg-shell is advertised at v5. `wm_capabilities` is sent only when the toplevel resource version is at least 5, so v3 test clients no longer abort the compositor. Input protocol pointer motions target tiled column geometry for 64×64 buffers. Trailing newlines were restored for `-Wnewline-eof`.
 - **E8 - Config/IPC/lock model (2026-09-13):** Typed configuration, `hikaructl` command encoding, Core lock/layout/group/mark actions, and session-lock adapter code exist in-tree. Unit tests cover the config parser and IPC command replies. Super+o requests an external locker process; Core LOCKING begins when an `ext-session-lock-v1` client connects. IPC `lock`/`reload` flag bits are stripped before sending the reply. No physical lock/unlock or Ghostty-under-lock run is recorded here.
@@ -34,7 +35,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, a KEY_E enter/release regression, and a serial-checked xdg popup grab exist in the input protocol test. Shortcut inhibit, relative pointer, pointer gestures, and constraints are implemented at adapter level without hardware certification.
 - **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen are Core-derived. Ghostty navigation on real outputs is not recorded.
 - **IPC/config/lock: IN PROGRESS.** hikaructl, data-only config, and ext-session-lock exist. Headless protocol lock/unlock, fail-closed lock-client death, and replacement-locker unlock are tested. External locker spawn and hardware lock/unlock are not certified.
-- **Next selected slice:** Ghostty interactive validation on a machine with a GPU and the real terminal binary; physical outputs; popup grab dismissal edge cases; optional XWayland.
+- **Next selected slice:** Ghostty interactive validation on a machine with a GPU and the real terminal binary; physical outputs and hotplug; X11 application runs when `Xwayland` is installed; IME/input-method client; video/scanout.
 
 ## Status Summary
 
@@ -48,17 +49,17 @@ GPU recovery, performance, or battery result is claimed.
 | 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures; real-device/Ghostty matrix outstanding. |
 | 6 | Core user model | IN PROGRESS | Workspaces, sheets, groups, marks, and actions exist; daily navigation unvalidated. |
 | 7 | Layout | IN PROGRESS | Deterministic Core presentation for split/stack/full, float, max, fullscreen. Renderer-independent tests exist; interactive resize/move lightly covered. |
-| 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions; physical hotplug unvalidated. |
-| 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; mixed-scale apps unvalidated. |
+| 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions, packed and explicit layout, wlr-output-management apply/test; physical hotplug unvalidated. |
+| 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify on commit and view reconcile; mixed-scale apps unvalidated. |
 | 10 | Rendering | IN PROGRESS | Scene damage path plus presentation-time hook; scanout/video unvalidated. |
 | 11 | Application compatibility | NOT STARTED | No current Ghostty/Firefox interactive matrix for this slice. |
-| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grab serial-checked in the input protocol test; click-outside dismissal and hardware menus unvalidated. |
-| 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize exist; video/scanout unvalidated. |
+| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grab serial-checked; click-outside dismissal asserted in the headless input protocol test; hardware menus unvalidated. |
+| 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize plus protocol requested-state; video/scanout unvalidated. |
 | 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; headless lock/unlock/fail-closed/replacement tested (E10). Hardware lock/unlock and suspend/resume unvalidated. |
-| 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600, no capture global; no security audit. |
-| 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; command unit tests exist. |
-| 17 | Configuration | IN PROGRESS | Parse/validate/typed apply/reload-keep-old; live reload on a daily session unvalidated. |
-| 18 | XWayland | NOT STARTED | No XWayland adapter. |
+| 15 | Security hardening | IN PROGRESS | Directory checks, lock fail-closed, IPC 0600 + SO_PEERCRED, no capture global; no security audit. |
+| 16 | IPC and diagnostics | IN PROGRESS | hikaructl over a private Unix socket; uid check; command unit tests exist. |
+| 17 | Configuration | IN PROGRESS | Parse/validate/typed apply/reload-keep-old; move-workspace/move-output binds; live reload on a daily session unvalidated. |
+| 18 | XWayland | IN PROGRESS | Optional isolated adapter compiles and fail-softs without the `Xwayland` binary. No X11 application evidence. |
 | 19 | Performance | NOT STARTED | No representative measurements. |
 | 20 | Battery | NOT STARTED | No laptop workload. |
 | 21 | Failure recovery | IN PROGRESS | Model rollback and shutdown cleanup; GPU recovery absent. |
@@ -113,9 +114,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Independent clients, startup rejection, live-client cleanup, backend lifecycle, and installed runtime.
 - **Required real-world validation:** Nested and physical session startup/shutdown.
 - **Evidence:** E2/E3/E4/E6; [ownership decision](../ADR/0001-RUNTIME-FOUNDATION.md).
-- **Known limitations:** Seat advertises zero input capabilities; no managed application windows.
-- **Blocking issues:** Input/client adapters and physical/nested acceptance are missing.
-- **Date:** 2026-09-13
+- **Known limitations:** Seat capabilities follow attached keyboard/pointer/touch devices. Nested and physical sessions remain unvalidated.
+- **Blocking issues:** Physical/nested acceptance outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 4: Client / Surface / View
 
@@ -125,9 +126,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Existing ID/mark/focus and raw surface tests must be extended to complete client ownership and destruction.
 - **Required real-world validation:** Multiple real application windows, abrupt exit, popups, and rapid open/close.
 - **Evidence:** E1/E2; stable IDs and raw SHM/subsurface lifecycles tested separately.
-- **Known limitations:** Client connections and protocol surfaces are not yet associated with Core views.
-- **Blocking issues:** xdg-shell and client adapter are missing; development packages are available.
-- **Date:** 2026-09-13
+- **Known limitations:** Popup click-outside is covered in a headless protocol test; real application menus and rapid open/close on hardware are not.
+- **Blocking issues:** Ghostty/Firefox lifecycle on a GPU session outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 5: Focus and Input
 
@@ -137,9 +138,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Core ownership and output-focus tests exist; device, action, mode, and protocol input tests remain required.
 - **Required real-world validation:** Ghostty keyboard/pointer workflows, multiple keyboards, layout switching, and popup focus.
 - **Evidence:** E1/E2 verify focus invariants and a zero-capability seat only.
-- **Known limitations:** No input is routed to clients; per-view focus flags remain a checked legacy cache.
-- **Blocking issues:** Input and managed-client adapters absent.
-- **Date:** 2026-09-13
+- **Known limitations:** Touch and confined-pointer paths exist without hardware certification. Per-view focus flags remain a checked cache of the focus record.
+- **Blocking issues:** Real-device/Ghostty input matrix outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 6: Core User Model
 
@@ -149,9 +150,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Primitives and destruction cleanup tested; action sequences, groups, visibility, and layout derivation required.
 - **Required real-world validation:** Ghostty/Firefox navigation and movement across all contexts.
 - **Evidence:** E1; workspaces/views/marks survive output loss without identity renumbering.
-- **Known limitations:** No groups, active-sheet state, mark jump, or complete action model.
-- **Blocking issues:** Semantic actions and managed view reconciliation remain missing.
-- **Date:** 2026-09-13
+- **Known limitations:** Groups, sheets, marks, and actions exist in Core; daily navigation unvalidated.
+- **Blocking issues:** Ghostty/Firefox navigation outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 7: Layout
 
@@ -173,9 +174,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** E1/E2/E3 cover current paths; physical backend rejection/failure injection and connected-client hotplug sequences remain required.
 - **Required real-world validation:** Laptop, external and multiple monitors, unplug/reconnect, modes, refresh, transforms, and application migration.
 - **Evidence:** E1/E2/E3/E4; actual headless backend events, registry metadata, scene pixels, and twenty reconnect cycles.
-- **Known limitations:** Eight-output bound; lifetime IDs are not persistent connector IDs; default/mirrored workspace assignments are not full presentation policy. Modesets may temporarily clear before the scene frame.
+- **Known limitations:** Eight-output bound; lifetime IDs are not persistent connector IDs; default/mirrored workspace assignments are not full presentation policy. Modesets may temporarily clear before the scene frame. Packed layout remains the default; explicit positions come from wlr-output-management or Core config.
 - **Blocking issues:** Physical/nested validation, managed application migration, and GPU/backend failure recovery unimplemented or unvalidated.
-- **Date:** 2026-09-13
+- **Date:** 2026-09-14
 
 ## Gate 9: Scaling
 
@@ -185,9 +186,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Geometry agreement tested at fractional scales; mixed-scale real surfaces and output migration required.
 - **Required real-world validation:** Ghostty/Firefox between differently scaled displays.
 - **Evidence:** E1/E3; 1.25/1.5 scales and rotated logical geometry.
-- **Known limitations:** Scale bound 0.25-8; no application scaling protocol or viewport support yet.
-- **Blocking issues:** Managed surfaces, protocol support, and real application/hardware acceptance missing.
-- **Date:** 2026-09-13
+- **Known limitations:** Scale bound 0.25-8; fractional-scale notify exists; mixed-scale hardware unvalidated.
+- **Blocking issues:** Real application/hardware acceptance missing.
+- **Date:** 2026-09-14
 
 ## Gate 10: Rendering
 
@@ -197,9 +198,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Pixel, no-op, and bounded idle tests exist; application damage, frame timing, synchronization, and release tests required.
 - **Required real-world validation:** Normal desktop, video, fullscreen, and real GPU rendering.
 - **Evidence:** E3/E4; nonblank scene pixels, separate submission/presentation observations, no idle/no-op submissions in the tested interval.
-- **Known limitations:** No application scene or explicit sync; modeset clear buffers are not scene frames; no latency or wakeup benchmark.
-- **Blocking issues:** Managed clients and remaining rendering protocols absent.
-- **Date:** 2026-09-13
+- **Known limitations:** No complete application scene certification; modeset clear buffers are not scene frames; no latency or wakeup benchmark.
+- **Blocking issues:** GPU rendering and remaining scanout/video work outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 11: Application Compatibility
 
@@ -208,10 +209,10 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete the protocols and policies needed by ordinary applications without app-specific behavior.
 - **Required tests:** Focus, resize, menus/dialogs, clipboard, fullscreen, scaling, keyboard, pointer, rapid creation/destruction.
 - **Required real-world validation:** Run the application matrix; Ghostty is the primary terminal target, never a dependency.
-- **Evidence:** No application acceptance run. Raw protocol tests E2 do not qualify.
-- **Known limitations:** Normal windows cannot run in the current runtime.
-- **Blocking issues:** xdg-shell, input, window layout, clipboard, and other application paths missing.
-- **Date:** 2026-09-13
+- **Evidence:** E7 records earlier Ghostty 1.3.1 and foot map/teardown against headless/Pixman only. No interactive matrix.
+- **Known limitations:** Interactive Ghostty/Firefox/GTK/Qt acceptance is not recorded on this machine.
+- **Blocking issues:** GPU session and application matrix outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 12: Clipboard / Popups / Transients
 
@@ -220,22 +221,22 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Clipboard ownership/offers, drag/drop, popups/dialogs/menus/tooltips, grabs, positioning, and dismissal.
 - **Required tests:** Basic subsurface lifecycle exists; cross-client transfer and full transient/grab destruction tests required.
 - **Required real-world validation:** Ordinary Ghostty, GTK, Qt, and Firefox interaction without workarounds.
-- **Evidence:** E2 for synchronized subsurface creation, SHM commit, and destruction only.
-- **Known limitations:** No clipboard, primary selection, xdg popup, or transient policy.
-- **Blocking issues:** Client adapter and protocol implementations absent.
-- **Date:** 2026-09-13
+- **Evidence:** E2/E11: clipboard transfer, serial-checked popup grab, and click-outside `popup_done` in the headless input protocol test. Drag icons are attached to the scene when a drag starts.
+- **Known limitations:** Hardware menus and application-specific transients unvalidated.
+- **Blocking issues:** Daily-application popup/clipboard acceptance outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 13: Fullscreen / Video
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Normal/maximized/fullscreen transitions and video workloads.
 - **Required implementation:** Output selection, geometry/focus restoration, stacking, input, efficient damage, and a scanout-compatible design.
 - **Required tests:** Entry/exit, output loss, focus/input, restoration, and playback scenarios.
 - **Required real-world validation:** Fullscreen Ghostty/Firefox, video, and representative fullscreen applications.
-- **Evidence:** No fullscreen or video acceptance.
+- **Evidence:** E1/E11: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. No video or scanout run.
 - **Known limitations:** Using the wlroots scene API does not prove direct scanout or video support.
-- **Blocking issues:** Managed windows, input, and fullscreen policy absent.
-- **Date:** 2026-09-13
+- **Blocking issues:** Video/scanout and hardware fullscreen acceptance outstanding.
+- **Date:** 2026-09-14
 
 ## Gate 14: Session Lock
 
@@ -269,9 +270,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Framing, malformed input, authorization, lifetime, and command behavior.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
 - **Evidence:** E8/E10: command unit tests plus live `hikaructl` against a headless runtime during the session-lock protocol test. Socket mode 0600.
-- **Known limitations:** No authorization beyond Unix socket credentials/mode; not a remote admin API.
+- **Known limitations:** Authorization is Unix socket mode 0600 plus SO_PEERCRED uid match; not a remote admin API.
 - **Blocking issues:** Daily-session diagnostic use unvalidated.
-- **Date:** 2026-09-13
+- **Date:** 2026-09-14
 
 ## Gate 17: Configuration
 
@@ -287,15 +288,15 @@ GPU recovery, performance, or battery result is claimed.
 
 ## Gate 18: XWayland
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Optional isolated X11 compatibility.
 - **Required implementation:** Adapter to common clients/views for lifecycle, focus, stacking, fullscreen, input, clipboard, and failure isolation.
 - **Required tests:** Native-only operation plus adapter lifecycle and XWayland failure tests when enabled.
 - **Required real-world validation:** Representative X11 applications with XWayland enabled.
-- **Evidence:** Current native runtime has no XWayland dependency; no compatibility test performed.
-- **Known limitations:** No X11 support.
-- **Blocking issues:** Common managed client path and optional adapter absent.
-- **Date:** 2026-09-13
+- **Evidence:** E11: optional adapter is compiled when wlroots `have_xwayland` is true. Creation is lazy and fail-soft if `Xwayland` is missing. Native Wayland does not depend on it. No X11 client was run (binary not in PATH).
+- **Known limitations:** No X11 application compatibility evidence. Clipboard bridging through XWayland is wlroots' XWM, not separately tested.
+- **Blocking issues:** Install `Xwayland` and run representative X11 applications before claiming compatibility.
+- **Date:** 2026-09-14
 
 ## Gate 19: Performance
 
@@ -341,9 +342,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Full application and system acceptance sequence.
 - **Required real-world validation:** Substantial maintainer work without recurring compositor blockers.
 - **Evidence:** None; headless runtime/output success is insufficient.
-- **Known limitations:** Normal application workflow cannot currently run.
-- **Blocking issues:** Multiple foundational software gates and all daily-use acceptance remain incomplete.
-- **Date:** 2026-09-13
+- **Known limitations:** Normal application workflow cannot currently be certified as daily-driver ready.
+- **Blocking issues:** Hardware, Ghostty interactive, and remaining acceptance gates remain incomplete.
+- **Date:** 2026-09-14
 
 ## Gate 23: Hardened Daily Driver
 
@@ -383,9 +384,7 @@ GPU recovery, performance, or battery result is claimed.
 
 ## Gate Advancement Rule
 
-Continue on the existing runtime with Client/SurfaceTree/View integration,
-xdg-shell, input, and window layout. A background frame and protocol roundtrip
-are not application usability. Preserve the output/Core tests while extending
-the ChangeSet boundary. When acceptance regresses, record `REGRESSED`, add a
-reproducer and regression test, fix the cause, and rerun the affected gate before
-restoring any earlier status. No future feature may bypass these requirements.
+Continue on the existing runtime. Preserve Core, the ChangeSet boundary, and
+headless tests. When acceptance regresses, record `REGRESSED`, add a reproducer
+and regression test, fix the cause, and rerun the affected gate before restoring
+any earlier status. No future feature may bypass these requirements.

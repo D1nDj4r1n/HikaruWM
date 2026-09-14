@@ -18,6 +18,22 @@ pixman_dep = dependency('pixman-1')
 xkb_dep = dependency('xkbcommon')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
+
+xcb_dep = dependency('xcb', required: get_option('xwayland'))
+xcb_icccm_dep = dependency('xcb-icccm', required: get_option('xwayland'))
+xcb_ewmh_dep = dependency('xcb-ewmh', required: get_option('xwayland'))
+have_xwayland = wlroots_dep.get_variable(pkgconfig: 'have_xwayland', default_value: 'false') == 'true'
+hikaru_has_xwayland = have_xwayland and xcb_dep.found() and xcb_icccm_dep.found() and xcb_ewmh_dep.found()
+if get_option('xwayland').enabled() and not hikaru_has_xwayland
+  error('XWayland was requested, but wlroots or xcb development files are missing')
+endif
+if get_option('xwayland').disabled()
+  hikaru_has_xwayland = false
+endif
+if hikaru_has_xwayland
+  hikaru_wlroots_args += ['-DHIKARU_HAS_XWAYLAND']
+endif
+
 hikaru_output = static_library(
   'hikaru_output',
   'hikaru_output.c',
@@ -74,9 +90,15 @@ session_lock_protocol_code = custom_target('session-lock protocol code',
   input: session_lock_xml, output: 'ext-session-lock-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c'],
+hikaru_shell_deps = [hikaru_output_dep]
+if hikaru_has_xwayland
+  hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
+endif
+
+hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
-  dependencies: hikaru_output_dep)
+  dependencies: hikaru_shell_deps,
+  c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
   dependencies: hikaru_output_dep, sources: xdg_server_header)
 

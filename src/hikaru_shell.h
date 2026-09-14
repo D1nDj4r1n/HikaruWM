@@ -7,6 +7,7 @@ struct hikaru_lock_adapter;
 struct wlr_compositor;
 struct wlr_seat;
 struct wlr_surface;
+struct wlr_scene_tree;
 struct wlr_xdg_shell;
 struct wlr_xdg_decoration_manager_v1;
 struct wlr_xdg_activation_v1;
@@ -24,6 +25,7 @@ struct hikaru_shell_adapter {
     struct hikaru_output_adapter *outputs;
     struct hikaru_lock_adapter *lock;
     struct wl_display *display;
+    struct wlr_compositor *compositor;
     struct wlr_seat *seat;
     struct wlr_xdg_shell *xdg_shell;
     struct wlr_xdg_decoration_manager_v1 *decorations;
@@ -64,6 +66,9 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
 void hikaru_shell_finish(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     const struct hikaru_change_set *changes);
+bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
+    struct wlr_surface *surface, int view_id, struct wlr_scene_tree *tree,
+    struct wlr_scene_tree *content);
 int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
 

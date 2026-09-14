@@ -31,33 +31,26 @@ This baseline records the current repository after runtime and output integratio
 
 ## What Is Partial
 
-- Output lifecycle is connected to wlroots and tested headlessly, but physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
-- wlroots provides protocol surfaces, but they are not yet associated with Core view records. No xdg-shell toplevel or popup management exists.
-- View lifecycle is currently limited to in-memory creation and destruction; it is not connected to a client or surface lifecycle.
-- Focus is represented in the core model. A seat exists but advertises no input capabilities; device routing and the action pipeline are absent.
-- Project source, executable, help/version output, logs, and staged installation use Hikaru naming. Packaging, configuration, hikaructl, CI, and session installation remain absent. Wayland sockets retain the standard auto-selected `wayland-N` naming.
+- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
+- xdg-shell toplevels, popups, transients, clipboard, lock, IPC, and configuration exist and have headless tests. Ghostty interactive use, Firefox, physical outputs, suspend/resume, and battery measurements are not recorded.
+- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
 
 ## What Is Broken or Absent
 
-Missing product functionality:
+Missing or unvalidated product functionality:
 
-- Core Client/SurfaceTree integration and managed application lifecycle
-- real focus and input handling
-- window layout, stacking, and application geometry
-- application rendering, presentation protocol, and explicit synchronization integration
-- clipboard, popups, transients, fullscreen, and video behavior
-- session lock
-- IPC and `hikaructl`
-- configuration parsing and reload
-- XWayland adapter
-- real-application, hardware, performance, battery, and full recovery validation
+- Ghostty/Firefox interactive acceptance on GPU hardware
+- video/direct scanout certification
+- session lock on a real locker plus suspend/resume
+- performance and battery measurements
+- GPU/backend recovery that continues the session
+- X11 application compatibility evidence
 
 Known model debt: legacy per-view focus flags remain as a checked cache of the
-focus record. Groups, authoritative active sheets, general actions, and stable
-Client/SurfaceTree ownership are absent. Fixed-capacity storage is bounded but
-not yet configurable. New outputs use the default workspace unless context
-preservation or explicit reassignment selects another; mirrored assignments
-are not yet a complete multi-workspace presentation policy.
+focus record. Fixed-capacity storage is bounded but not yet configurable. New
+outputs use the default workspace unless context preservation or explicit
+reassignment selects another; packed layout is the default when no explicit
+position is set.
 
 ## Inherited Hikari Material
 
@@ -74,7 +67,7 @@ Meson
   -> hikaru_core private static library
        -> explicit in-memory Hikaru state (workspaces, sheets, groups, marks, lock, layout)
   -> hikaru_config / hikaru_ipc private libraries and hikaructl
-  -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input adapters
+  -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input / hikaru_xwayland adapters
        -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
   -> hikaru runtime
   -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_application
@@ -127,6 +120,6 @@ Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: Ghostty/Firefox interactive acceptance, physical outputs, optional
-XWayland, and remaining popup-dismissal/IME/input-method work. Headless protocol
+Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
+`Xwayland` is installed, and remaining IME/video/scanout work. Headless protocol
 coverage is not daily-driver certification.

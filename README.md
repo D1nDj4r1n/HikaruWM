@@ -9,12 +9,12 @@ terminal compatibility target, not a dependency or a special protocol client.
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
 renderer, seat, xdg-shell, data devices, and additional application protocols,
-accepts client connections, routes keyboard/pointer input through Core actions,
-derives sheet layout, and shuts down on SIGINT/SIGTERM. A single output adapter
-connects Core-owned configuration transactions to wlroots. Session locking uses
-`ext-session-lock-v1`; Super+o launches an external locker (default `swaylock`)
-rather than faking a lock with a black window. Headless protocol tests cover
-lock/unlock, fail-closed lock-client death, and a replacement lock client.
+accepts client connections, routes keyboard/pointer/touch input through Core
+actions, derives sheet layout, and shuts down on SIGINT/SIGTERM. Output
+configuration uses Core transactions, packed or explicit layout, and
+`zwlr_output_manager_v1`. Session locking uses `ext-session-lock-v1`. An optional
+XWayland adapter is compiled when wlroots provides it; native Wayland does not
+depend on the `Xwayland` binary.
 
 **This is not yet a certified daily-driver session.** Headless protocol tests and
 Core model tests exist. Ghostty, Firefox, physical outputs, suspend/resume, and
@@ -35,6 +35,7 @@ sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev \
 
 The runtime currently requires wlroots `>=0.17,<0.18` and Wayland `>=1.22`.
 Later wlroots versions require an explicit adapter update, not just a version bump.
+XWayland is a Meson feature (`-Dxwayland=auto|enabled|disabled`, default auto).
 
 ```bash
 python3 -m pip install --user meson ninja

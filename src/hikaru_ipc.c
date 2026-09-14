@@ -77,9 +77,11 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     presented = binding->presented_frames;
                 }
             }
-            APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d submitted=%llu presented=%llu\n",
+            APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
+                "layout=%d,%d explicit=%d submitted=%llu presented=%llu\n",
                 output->id, output->name, output->state, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
+                output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented);
         }
         APPEND("OK\n");
@@ -124,8 +126,9 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         }
         APPEND("OK\n");
     } else if (strcmp(command, "input") == 0) {
-        APPEND("keyboards=%d pointers=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d\nOK\n",
-            core->input.keyboard_count, core->input.pointer_count, (int)core->input.pointer_x,
+        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d\nOK\n",
+            core->input.keyboard_count, core->input.pointer_count, core->input.touch_count,
+            (int)core->input.pointer_x,
             (int)core->input.pointer_y, core->input.pointer_surface_id, core->input.pressed_key_count,
             mode_name(core->mode), core->input.grab_view_id);
     } else if (strcmp(command, "renderer") == 0 || strcmp(command, "damage") == 0) {
@@ -160,6 +163,13 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
     (void)mask;
     int client = accept(fd, NULL, NULL);
     if (client < 0) {
+        return 0;
+    }
+    struct ucred cred;
+    socklen_t cred_len = sizeof(cred);
+    if (getsockopt(client, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
+        cred_len < sizeof(cred) || cred.uid != getuid()) {
+        close(client);
         return 0;
     }
     char command[256];
