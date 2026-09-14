@@ -107,6 +107,8 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action mark-set", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "action sheet", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action sheet 2 extra", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
 

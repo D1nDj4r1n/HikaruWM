@@ -59,9 +59,12 @@ static bool ipc_token_is_safe(const char *token) {
 }
 
 static bool ipc_parse_count(const char *text, int minimum, int maximum, int *value) {
+    if (text == NULL || text[0] == '\0' || value == NULL) {
+        return false;
+    }
     char *end = NULL;
     const long parsed = strtol(text, &end, 10);
-    if (text[0] == '\0' || end == NULL || *end != '\0' || parsed < minimum || parsed > maximum) {
+    if (end == text || *end != '\0' || parsed < minimum || parsed > maximum) {
         return false;
     }
     *value = (int)parsed;
