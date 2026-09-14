@@ -22,6 +22,8 @@ struct wlr_text_input_manager_v3;
 struct wlr_input_method_manager_v2;
 struct wlr_input_method_v2;
 struct wlr_input_method_keyboard_grab_v2;
+struct wl_global;
+struct wlr_security_context_manager_v1;
 struct wlr_tablet_manager_v2;
 
 struct hikaru_shell_adapter {
@@ -45,6 +47,8 @@ struct hikaru_shell_adapter {
     struct wlr_input_method_manager_v2 *input_method_manager;
     struct wlr_input_method_v2 *input_method;
     struct wlr_tablet_manager_v2 *tablet_manager;
+    struct wl_global *content_types;
+    struct wlr_security_context_manager_v1 *security_context;
     struct wl_list clients;
     struct wl_list surfaces;
     struct wl_listener new_client;
@@ -59,7 +63,6 @@ struct hikaru_shell_adapter {
     struct wl_listener start_drag;
     struct wl_listener new_decoration;
     struct wl_listener request_activate;
-    struct wl_listener new_constraint;
     struct wl_listener new_inhibitor;
     struct wl_listener new_idle_inhibitor;
     struct wl_listener new_text_input;

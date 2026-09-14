@@ -69,20 +69,21 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             const struct hikaru_output *output = &core->outputs[index];
             struct hikaru_box geometry = {0};
             hikaru_state_output_geometry(core, output->id, &geometry);
-            uint64_t submitted = 0, presented = 0;
+            uint64_t submitted = 0, presented = 0, scanout = 0;
             if (outputs != NULL) {
                 struct hikaru_output_binding *binding = hikaru_output_binding_from_id(outputs, output->id);
                 if (binding != NULL) {
                     submitted = binding->submitted_frames;
                     presented = binding->presented_frames;
+                    scanout = binding->scanout_frames;
                 }
             }
             APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
-                "layout=%d,%d explicit=%d submitted=%llu presented=%llu\n",
+                "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
                 output->id, output->name, output->state, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
-                (unsigned long long)submitted, (unsigned long long)presented);
+                (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "views") == 0) {
@@ -90,17 +91,24 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             const struct hikaru_view *view = &core->views[index];
             struct hikaru_view_presentation presentation = {0};
             hikaru_state_view_presentation(core, view->id, &presentation);
-            APPEND("view id=%d title=%s app=%s mapped=%d focused=%d ws=%d sheet=%d group=%d arrange=%d "
-                "geom=%d,%d %dx%d visible=%d\n",
-                view->id, view->title, view->app_id, view->mapped, view->focused, view->workspace_index,
+            const char *content = "none";
+            if (view->content_type == 1) content = "photo";
+            else if (view->content_type == 2) content = "video";
+            else if (view->content_type == 3) content = "game";
+            const int scanout_candidate = (view->content_type == 2 || view->content_type == 3) &&
+                view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
+            APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
+                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d\n",
+                view->id, view->title, view->app_id, view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
-                presentation.visible);
+                presentation.visible, content, scanout_candidate);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {
+        const int view_id = core->focus.view_index >= 0 ? core->views[core->focus.view_index].id : -1;
         APPEND("output=%d workspace=%d sheet=%d view=%d\nOK\n",
-            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, core->focus.view_index);
+            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, view_id);
     } else if (strcmp(command, "workspaces") == 0) {
         for (int index = 0; index < core->workspace_count; ++index) {
             APPEND("workspace id=%d name=%s last_sheet=%d\n",
@@ -132,18 +140,20 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             (int)core->input.pointer_y, core->input.pointer_surface_id, core->input.pressed_key_count,
             mode_name(core->mode), core->input.grab_view_id);
     } else if (strcmp(command, "renderer") == 0 || strcmp(command, "damage") == 0) {
-        uint64_t submitted = 0, presented = 0;
+        uint64_t submitted = 0, presented = 0, scanout = 0;
         if (outputs != NULL) {
             struct hikaru_output_binding *binding;
             wl_list_for_each(binding, &outputs->outputs, link) {
                 submitted += binding->submitted_frames;
                 presented += binding->presented_frames;
+                scanout += binding->scanout_frames;
             }
         }
-        APPEND("submitted=%llu presented=%llu failed=%d\nOK\n",
-            (unsigned long long)submitted, (unsigned long long)presented, outputs != NULL && outputs->failed);
+        APPEND("submitted=%llu presented=%llu scanout=%llu failed=%d\nOK\n",
+            (unsigned long long)submitted, (unsigned long long)presented,
+            (unsigned long long)scanout, outputs != NULL && outputs->failed);
     } else if (strcmp(command, "security") == 0) {
-        APPEND("lock=%s contents_exposed=%d capture_advertised=%d socket_private=1\nOK\n",
+        APPEND("lock=%s contents_exposed=%d capture_advertised=%d socket_private=1 sandbox_filter=1\nOK\n",
             lock_name(core->lock), core->security.session_contents_exposed, core->security.capture_advertised);
     } else if (strcmp(command, "lock") == 0) {
         APPEND("OK locker-requested\n");

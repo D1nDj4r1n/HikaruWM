@@ -123,6 +123,10 @@ static char symbol_character(xkb_keysym_t symbol) {
     return 0;
 }
 
+static void clear_constraint(struct hikaru_input_adapter *adapter);
+static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surface *surface);
+static void handle_constraint_destroy(struct wl_listener *listener, void *data);
+
 static void clear_constraint(struct hikaru_input_adapter *adapter) {
     if (adapter->constraint == NULL) {
         return;
@@ -130,6 +134,17 @@ static void clear_constraint(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->constraint_destroy);
     wlr_pointer_constraint_v1_send_deactivated(adapter->constraint);
     adapter->constraint = NULL;
+}
+
+static void handle_new_constraint(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, new_constraint);
+    struct wlr_pointer_constraint_v1 *constraint = data;
+    if (constraint == NULL || adapter->shell->seat == NULL) {
+        return;
+    }
+    if (constraint->surface == adapter->shell->seat->pointer_state.focused_surface) {
+        set_constraint(adapter, constraint->surface);
+    }
 }
 
 static void handle_constraint_destroy(struct wl_listener *listener, void *data) {
@@ -868,7 +883,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         &adapter->pinch_begin, &adapter->pinch_update, &adapter->pinch_end, &adapter->hold_begin, &adapter->hold_end,
         &adapter->touch_down, &adapter->touch_up, &adapter->touch_motion, &adapter->touch_cancel, &adapter->touch_frame,
         &adapter->request_cursor, &adapter->cursor_shape, &adapter->shell_changed,
-        &adapter->constraint_destroy };
+        &adapter->new_constraint, &adapter->constraint_destroy };
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) wl_list_init(&listeners[index]->link);
     adapter->keyboards = wlr_keyboard_group_create();
     adapter->cursor = wlr_cursor_create();
@@ -907,6 +922,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->request_cursor.notify = handle_cursor_request;
     adapter->cursor_shape.notify = handle_cursor_shape;
     adapter->shell_changed.notify = handle_shell_changed;
+    adapter->new_constraint.notify = handle_new_constraint;
     wl_signal_add(&backend->events.new_input, &adapter->new_input);
     wl_signal_add(&backend->events.destroy, &adapter->backend_destroy);
     wl_signal_add(&adapter->keyboards->keyboard.events.key, &adapter->key);
@@ -936,6 +952,9 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     if (shell->cursor_shape != NULL) {
         wl_signal_add(&shell->cursor_shape->events.request_set_shape, &adapter->cursor_shape);
     }
+    if (shell->constraints != NULL) {
+        wl_signal_add(&shell->constraints->events.new_constraint, &adapter->new_constraint);
+    }
     adapter->children = wl_event_loop_add_signal(wl_display_get_event_loop(shell->display), SIGCHLD, reap_children, adapter);
     if (adapter->children == NULL) {
         hikaru_input_finish(adapter);
@@ -947,6 +966,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
 
 void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     clear_constraint(adapter);
+    reset_listener(&adapter->new_constraint);
     reset_listener(&adapter->new_input);
     reset_listener(&adapter->backend_destroy);
     reset_listener(&adapter->shell_changed);

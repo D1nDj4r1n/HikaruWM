@@ -135,7 +135,10 @@ static void test_client_ownership(void) {
     assert(hikaru_state_add_output(&state, "headless", 800, 600));
     const int first_client = hikaru_state_connect_client(&state);
     const int second_client = hikaru_state_connect_client(&state);
+    assert(state.clients[0].phase == HIKARU_CLIENT_CONNECTING);
+    assert(state.clients[1].phase == HIKARU_CLIENT_CONNECTING);
     const int root = hikaru_state_create_surface(&state, first_client);
+    assert(state.clients[0].phase == HIKARU_CLIENT_SURFACES_CREATED);
     const int dialog = hikaru_state_create_surface(&state, first_client);
     const int popup = hikaru_state_create_surface(&state, first_client);
     const int subsurface = hikaru_state_create_surface(&state, first_client);
@@ -163,6 +166,7 @@ static void test_client_ownership(void) {
     assert(hikaru_state_surface_tree(&state, subsurface, &tree));
     assert(tree.root_id == root && tree.view_id == root_view && tree.client_id == first_client);
     assert(hikaru_state_surface_map(&state, root, true, &changes));
+    assert(state.clients[0].phase == HIKARU_CLIENT_MAPPED || state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
     assert(hikaru_state_request_selection(&state, first_client, true, &changes));
     assert(state.selection_client_id == first_client);
     assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
@@ -297,6 +301,10 @@ static void test_layout_sheets_groups_lock(void) {
     assert(state.lock == HIKARU_LOCK_LOCKED);
     action.type = HIKARU_ACTION_UNLOCK;
     assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.lock == HIKARU_LOCK_UNLOCKING);
+    assert(!state.security.session_contents_exposed);
+    assert(state.focus.view_index == -1);
+    assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_NORMAL && state.focus.view_index == 0);
     action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MARK };
     assert(hikaru_state_apply_action(&state, &action, &changes));
@@ -423,6 +431,107 @@ static void test_output_layout_and_move(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_client_phases_and_group_focus(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const int idle = hikaru_state_connect_client(&state);
+    assert(state.clients[0].phase == HIKARU_CLIENT_CONNECTING);
+    struct hikaru_change_set changes;
+    assert(hikaru_state_disconnect_client(&state, idle, &changes));
+    assert(state.client_count == 0);
+
+    const int client = hikaru_state_connect_client(&state);
+    const int root = hikaru_state_create_surface(&state, client);
+    const int extra = hikaru_state_create_surface(&state, client);
+    assert(state.clients[0].phase == HIKARU_CLIENT_SURFACES_CREATED);
+    assert(hikaru_state_surface_role(&state, root, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_surface_role(&state, extra, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int root_view = hikaru_state_manage_view(&state, root, &changes);
+    const int extra_view = hikaru_state_manage_view(&state, extra, &changes);
+    assert(root_view >= 0 && extra_view >= 0);
+    assert(hikaru_state_surface_map(&state, root, true, &changes));
+    assert(state.clients[0].phase == HIKARU_CLIENT_MAPPED || state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
+    assert(hikaru_state_surface_map(&state, extra, true, &changes));
+    assert(hikaru_state_set_focus(&state, 0, 0, hikaru_state_view_index_from_id(&state, extra_view)));
+    assert(state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
+    assert(hikaru_state_surface_map(&state, extra, false, &changes));
+    assert(state.clients[0].phase == HIKARU_CLIENT_ACTIVE || state.clients[0].phase == HIKARU_CLIENT_MAPPED);
+    assert(hikaru_state_surface_map(&state, root, false, &changes));
+    assert(state.clients[0].phase == HIKARU_CLIENT_UNMAPPING);
+
+    assert(hikaru_state_surface_map(&state, root, true, &changes));
+    assert(hikaru_state_surface_map(&state, extra, true, &changes));
+    const int group = hikaru_state_ensure_group(&state, "hidden");
+    assert(hikaru_state_assign_group(&state, extra_view, group));
+    assert(hikaru_state_set_focus(&state, 0, 0, hikaru_state_view_index_from_id(&state, extra_view)));
+    struct hikaru_action action = { .type = HIKARU_ACTION_GROUP_TOGGLE };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    const int extra_index = hikaru_state_view_index_from_id(&state, extra_view);
+    assert(extra_index >= 0 && state.groups[0].hidden);
+    assert(state.focus.view_index != extra_index);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = extra_view };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_minimize_marks_layout_and_content(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "development"));
+    assert(hikaru_state_add_sheet(&state, 1, "code"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 1024, 768));
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+
+    struct hikaru_output_config explicit_left = {
+        .width = 800, .height = 600, .refresh_mhz = 0, .scale = 1.0f,
+        .enabled = true, .x = 0, .y = 0, .custom_position = true
+    };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_prepare_output(&state, state.outputs[0].id, &explicit_left, &changes));
+    struct hikaru_box geometry;
+    assert(hikaru_state_output_geometry(&state, state.outputs[1].id, &geometry));
+    assert(geometry.x == 800);
+
+    assert(hikaru_state_add_view(&state, "one", 0, 0));
+    assert(hikaru_state_add_view(&state, "two", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+    struct hikaru_action action = { .type = HIKARU_ACTION_MINIMIZE };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[1].minimized);
+    assert(state.focus.view_index == 0);
+    struct hikaru_view_presentation presentation;
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(!presentation.visible);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = state.views[1].id };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(!state.views[1].minimized);
+    assert(state.focus.view_index == 1);
+
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MARK_SET, .target_id = 'z' };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert((changes.flags & HIKARU_CHANGE_MARKS) != 0);
+    assert(hikaru_state_mark_view(&state, "z") == state.views[1].id);
+
+    assert(hikaru_state_view_content_type(&state, state.views[1].id, 2, &changes));
+    assert(state.views[1].content_type == 2);
+    assert((changes.flags & HIKARU_CHANGE_VIEWS) != 0);
+
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_ensure_sheets(&state, 1, 2));
+    const int first_dev_sheet = hikaru_state_first_sheet(&state, 1);
+    const int second_dev_sheet = hikaru_state_sheet_ordinal(&state, 1, 1);
+    assert(first_dev_sheet >= 0 && second_dev_sheet >= 0 && second_dev_sheet != first_dev_sheet);
+    state.workspaces[1].last_sheet_index = second_dev_sheet;
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MOVE_WORKSPACE, .target_id = 1 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].workspace_index == 1);
+    assert(state.views[0].sheet_index == second_dev_sheet);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_input_actions();
     test_client_ownership();
@@ -434,6 +543,8 @@ int main(void) {
     test_move_grab_stays_output_relative();
     test_arrangement_restore_and_titles();
     test_output_layout_and_move();
+    test_minimize_marks_layout_and_content();
+    test_client_phases_and_group_focus();
     hikaru_state state;
 
     hikaru_state_init(&state);

@@ -401,6 +401,9 @@ static void handle_frame(struct wl_listener *listener, void *data) {
             fail_adapter(binding->adapter, "rendering or committing a frame");
             return;
         }
+        if (binding->scene_output->prev_scanout) {
+            binding->scanout_frames += 1;
+        }
     }
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {

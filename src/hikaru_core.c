@@ -28,6 +28,16 @@ static bool hikaru_group_hides_view(const struct hikaru_state *state, const stru
     return group_index >= 0 && state->groups[group_index].hidden;
 }
 
+static bool hikaru_view_is_hidden(const struct hikaru_state *state, const struct hikaru_view *view) {
+    return !view->mapped || view->minimized || hikaru_group_hides_view(state, view);
+}
+
+static bool hikaru_boxes_overlap(struct hikaru_box a, struct hikaru_box b) {
+    return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
+        a.x < b.x + b.width && b.x < a.x + a.width &&
+        a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
 int hikaru_state_view_index_from_id(const struct hikaru_state *state, int view_id) {
     if (state == NULL || state->view_count < 0 || state->view_count > HIKARU_MAX_VIEWS || view_id < 0) {
         return -1;
@@ -148,13 +158,15 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
         sheet_index = hikaru_first_sheet(state, workspace_index);
     }
     int view_index = state->lock == HIKARU_LOCK_NORMAL ? state->focus.view_index : -1;
-    if (view_index >= 0 && (!state->views[view_index].mapped ||
-        state->views[view_index].workspace_index != workspace_index || state->views[view_index].sheet_index != sheet_index)) {
+    if (view_index >= 0 && (hikaru_view_is_hidden(state, &state->views[view_index]) ||
+        state->views[view_index].workspace_index != workspace_index ||
+        state->views[view_index].sheet_index != sheet_index)) {
         view_index = -1;
     }
     if (view_index < 0 && (!preserved || workspace_index != state->focus.workspace_index)) {
         for (int index = 0; index < state->view_count; ++index) {
-            if (state->views[index].mapped && state->views[index].workspace_index == workspace_index &&
+            if (!hikaru_view_is_hidden(state, &state->views[index]) &&
+                state->views[index].workspace_index == workspace_index &&
                 state->views[index].sheet_index == sheet_index) {
                 view_index = index;
                 break;
@@ -299,8 +311,8 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
     }
     if (state->focus.view_index >= 0) {
         const struct hikaru_view *focused = &state->views[state->focus.view_index];
-        if (!focused->mapped || focused->workspace_index != state->focus.workspace_index ||
-            focused->sheet_index != state->focus.sheet_index || hikaru_group_hides_view(state, focused)) {
+        if (hikaru_view_is_hidden(state, focused) || focused->workspace_index != state->focus.workspace_index ||
+            focused->sheet_index != state->focus.sheet_index) {
             return false;
         }
     }
@@ -361,7 +373,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         if (view->arrangement < HIKARU_ARRANGE_TILED || view->arrangement > HIKARU_ARRANGE_FULLSCREEN ||
             view->restored_arrangement < HIKARU_ARRANGE_TILED ||
             view->restored_arrangement > HIKARU_ARRANGE_FLOATING ||
-            view->stack_rank < 0) {
+            view->stack_rank < 0 || view->content_type < 0 || view->content_type > 3) {
             return false;
         }
         if (view->workspace_index < 0 || view->workspace_index >= state->workspace_count ||
@@ -450,7 +462,7 @@ int hikaru_state_connect_client(struct hikaru_state *state) {
     }
     const int client_id = state->next_client_id++;
     state->clients[state->client_count].id = client_id;
-    state->clients[state->client_count].phase = HIKARU_CLIENT_CONNECTED;
+    state->clients[state->client_count].phase = HIKARU_CLIENT_CONNECTING;
     state->client_count += 1;
     return client_id;
 }
@@ -466,8 +478,13 @@ int hikaru_state_create_surface(struct hikaru_state *state, int client_id) {
         .role = HIKARU_SURFACE_NONE, .phase = HIKARU_SURFACE_CREATED
     };
     const int client_index = hikaru_state_client_index_from_id(state, client_id);
-    if (client_index >= 0 && state->clients[client_index].phase == HIKARU_CLIENT_CONNECTED) {
-        state->clients[client_index].phase = HIKARU_CLIENT_SURFACES_CREATED;
+    if (client_index >= 0) {
+        if (state->clients[client_index].phase == HIKARU_CLIENT_CONNECTING) {
+            state->clients[client_index].phase = HIKARU_CLIENT_CONNECTED;
+        }
+        if (state->clients[client_index].phase == HIKARU_CLIENT_CONNECTED) {
+            state->clients[client_index].phase = HIKARU_CLIENT_SURFACES_CREATED;
+        }
     }
     return surface_id;
 }
@@ -537,7 +554,7 @@ static bool hikaru_view_can_focus(const struct hikaru_state *state, int view_ind
         return false;
     }
     const struct hikaru_view *view = &state->views[view_index];
-    return view->mapped && view->workspace_index == state->focus.workspace_index &&
+    return view->mapped && !view->minimized && view->workspace_index == state->focus.workspace_index &&
         view->sheet_index == state->focus.sheet_index && !hikaru_group_hides_view(state, view);
 }
 
@@ -627,7 +644,7 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
                 state->clients[client_index].phase = HIKARU_CLIENT_MAPPED;
             }
         } else if (state->clients[client_index].phase >= HIKARU_CLIENT_MAPPED) {
-            state->clients[client_index].phase = HIKARU_CLIENT_SURFACES_CREATED;
+            state->clients[client_index].phase = HIKARU_CLIENT_UNMAPPING;
         }
     }
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
@@ -755,6 +772,7 @@ bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
         return false;
     }
     struct hikaru_view *view = &state->views[index];
+    view->minimized = false;
     if (view->arrangement != arrangement) {
         if (arrangement == HIKARU_ARRANGE_FULLSCREEN || arrangement == HIKARU_ARRANGE_MAXIMIZED) {
             if (view->arrangement == HIKARU_ARRANGE_TILED || view->arrangement == HIKARU_ARRANGE_FLOATING) {
@@ -771,6 +789,38 @@ bool hikaru_state_view_arrangement(struct hikaru_state *state, int view_id,
     *changes = (struct hikaru_change_set){
         .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS, .view_id = view_id
     };
+    return true;
+}
+
+bool hikaru_state_view_minimize(struct hikaru_state *state, int view_id, bool minimized,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL || state->lock != HIKARU_LOCK_NORMAL) {
+        return false;
+    }
+    struct hikaru_view *view = &state->views[index];
+    if (view->minimized == minimized) {
+        *changes = (struct hikaru_change_set){ .flags = 0, .view_id = view_id };
+        return true;
+    }
+    view->minimized = minimized;
+    hikaru_repair_view_focus(state);
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS, .view_id = view_id };
+    return true;
+}
+
+bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int content_type,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL || content_type < 0 || content_type > 3) {
+        return false;
+    }
+    if (state->views[index].content_type == content_type) {
+        *changes = (struct hikaru_change_set){0};
+        return true;
+    }
+    state->views[index].content_type = content_type;
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS, .view_id = view_id };
     return true;
 }
 
@@ -854,8 +904,8 @@ static void hikaru_collect_tiled(const struct hikaru_state *state, int workspace
     *count = 0;
     for (int index = 0; index < state->view_count; ++index) {
         const struct hikaru_view *view = &state->views[index];
-        if (!view->mapped || view->workspace_index != workspace_index || view->sheet_index != sheet_index ||
-            view->arrangement != HIKARU_ARRANGE_TILED || hikaru_group_hides_view(state, view)) {
+        if (hikaru_view_is_hidden(state, view) || view->workspace_index != workspace_index ||
+            view->sheet_index != sheet_index || view->arrangement != HIKARU_ARRANGE_TILED) {
             continue;
         }
         indices[(*count)++] = index;
@@ -883,7 +933,7 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
     }
     presentation->output_id = state->outputs[output_index].id;
     const int sheet_index = hikaru_active_sheet_for_workspace(state, view->workspace_index);
-    const bool on_sheet = view->mapped && sheet_index == view->sheet_index && !hikaru_group_hides_view(state, view);
+    const bool on_sheet = !hikaru_view_is_hidden(state, view) && sheet_index == view->sheet_index;
     if (!on_sheet) {
         return true;
     }
@@ -891,9 +941,8 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
     int fullscreen = -1;
     for (int candidate = 0; candidate < state->view_count; ++candidate) {
         const struct hikaru_view *other = &state->views[candidate];
-        if (other->mapped && other->workspace_index == view->workspace_index &&
-            other->sheet_index == view->sheet_index && other->arrangement == HIKARU_ARRANGE_FULLSCREEN &&
-            !hikaru_group_hides_view(state, other)) {
+        if (!hikaru_view_is_hidden(state, other) && other->workspace_index == view->workspace_index &&
+            other->sheet_index == view->sheet_index && other->arrangement == HIKARU_ARRANGE_FULLSCREEN) {
             if (fullscreen < 0 || other->stack_rank >= state->views[fullscreen].stack_rank) {
                 fullscreen = candidate;
             }
@@ -915,8 +964,8 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         int best_rank = -1;
         for (int candidate = 0; candidate < state->view_count; ++candidate) {
             const struct hikaru_view *other = &state->views[candidate];
-            if (!other->mapped || other->workspace_index != view->workspace_index ||
-                other->sheet_index != view->sheet_index || hikaru_group_hides_view(state, other)) {
+            if (hikaru_view_is_hidden(state, other) || other->workspace_index != view->workspace_index ||
+                other->sheet_index != view->sheet_index) {
                 continue;
             }
             if (state->focus.view_index == candidate) {
@@ -1088,10 +1137,12 @@ static bool hikaru_switch_sheet(struct hikaru_state *state, int sheet_index, str
         return false;
     }
     int view_index = hikaru_state_view_index_from_id(state, state->sheets[sheet_index].last_view_id);
-    if (view_index < 0 || !state->views[view_index].mapped || state->views[view_index].sheet_index != sheet_index) {
+    if (view_index < 0 || hikaru_view_is_hidden(state, &state->views[view_index]) ||
+        state->views[view_index].sheet_index != sheet_index) {
         view_index = -1;
         for (int index = state->view_count - 1; index >= 0; --index) {
-            if (state->views[index].mapped && state->views[index].sheet_index == sheet_index) {
+            if (!hikaru_view_is_hidden(state, &state->views[index]) &&
+                state->views[index].sheet_index == sheet_index) {
                 view_index = index;
                 break;
             }
@@ -1212,7 +1263,10 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return hikaru_state_set_lock(state, HIKARU_LOCK_LOCKED, changes);
     }
     if (action->type == HIKARU_ACTION_UNLOCK) {
-        return hikaru_state_set_lock(state, HIKARU_LOCK_NORMAL, changes);
+        if (state->lock == HIKARU_LOCK_UNLOCKING || state->lock == HIKARU_LOCK_LOCKING) {
+            return hikaru_state_set_lock(state, HIKARU_LOCK_NORMAL, changes);
+        }
+        return hikaru_state_set_lock(state, HIKARU_LOCK_UNLOCKING, changes);
     }
     if (action->type == HIKARU_ACTION_POINTER_SURFACE) {
         if (action->target_id != -1 && state->lock == HIKARU_LOCK_NORMAL) {
@@ -1396,7 +1450,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         }
         struct hikaru_view *view = &state->views[state->focus.view_index];
         view->workspace_index = action->target_id;
-        view->sheet_index = hikaru_first_sheet(state, action->target_id);
+        view->sheet_index = hikaru_active_sheet_for_workspace(state, action->target_id);
         return hikaru_switch_workspace(state, action->target_id, changes);
     }
     if (action->type == HIKARU_ACTION_MOVE_OUTPUT && state->focus.view_index >= 0) {
@@ -1434,11 +1488,16 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         if (name[0] == 0 || !hikaru_state_set_mark(state, name, state->views[state->focus.view_index].id)) {
             return false;
         }
+        changes->flags = HIKARU_CHANGE_MARKS;
         return true;
     }
     if (action->type == HIKARU_ACTION_MARK_CLEAR) {
         char name[2] = { hikaru_action_symbol(action), '\0' };
-        return name[0] != 0 && hikaru_state_clear_mark(state, name);
+        if (name[0] == 0 || !hikaru_state_clear_mark(state, name)) {
+            return false;
+        }
+        changes->flags = HIKARU_CHANGE_MARKS;
+        return true;
     }
     if (action->type == HIKARU_ACTION_MARK_JUMP) {
         char name[2] = { hikaru_action_symbol(action), '\0' };
@@ -1486,6 +1545,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     }
     if (action->type == HIKARU_ACTION_TOGGLE_FLOAT && state->focus.view_index >= 0) {
         struct hikaru_view *view = &state->views[state->focus.view_index];
+        view->minimized = false;
         if (view->arrangement == HIKARU_ARRANGE_FLOATING) {
             view->arrangement = HIKARU_ARRANGE_TILED;
         } else {
@@ -1513,9 +1573,28 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
             HIKARU_ARRANGE_TILED : target;
         return hikaru_state_view_arrangement(state, view->id, next, changes);
     }
+    if (action->type == HIKARU_ACTION_MINIMIZE && state->focus.view_index >= 0) {
+        struct hikaru_view *view = &state->views[state->focus.view_index];
+        return hikaru_state_view_minimize(state, view->id, !view->minimized, changes);
+    }
     int view_index = -1;
     if (action->type == HIKARU_ACTION_FOCUS_VIEW) {
         view_index = hikaru_state_view_index_from_id(state, action->target_id);
+        if (view_index < 0 || !state->views[view_index].mapped ||
+            hikaru_group_hides_view(state, &state->views[view_index])) {
+            return false;
+        }
+        state->views[view_index].minimized = false;
+        struct hikaru_view *view = &state->views[view_index];
+        int output_index = hikaru_state_output_index_from_id(state, state->focus.output_id);
+        if (output_index >= 0) {
+            hikaru_state_reassign_output_workspace(state, output_index, view->workspace_index);
+        }
+        if (!hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, view_index)) {
+            return false;
+        }
+        changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
+        return true;
     } else if (action->type == HIKARU_ACTION_FOCUS_NEXT || action->type == HIKARU_ACTION_FOCUS_PREVIOUS) {
         const int direction = action->type == HIKARU_ACTION_FOCUS_NEXT ? 1 : -1;
         for (int offset = 1; offset <= state->view_count; ++offset) {
@@ -1605,8 +1684,10 @@ bool hikaru_state_add_view(struct hikaru_state *state, const char *title, int wo
     view->floating_y = view->floating_x;
     view->arrangement = HIKARU_ARRANGE_TILED;
     view->restored_arrangement = HIKARU_ARRANGE_TILED;
+    view->content_type = 0;
     view->mapped = true;
     view->focused = false;
+    view->minimized = false;
     view->close_requested = false;
     state->view_count += 1;
     return true;
@@ -1671,8 +1752,12 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
         state->sheets[sheet_index].workspace_index != workspace_index) {
         return false;
     }
-    if (view_index >= 0 && (!state->views[view_index].mapped ||
-        state->views[view_index].workspace_index != workspace_index || state->views[view_index].sheet_index != sheet_index)) {
+    if (view_index >= 0 && state->views[view_index].minimized) {
+        state->views[view_index].minimized = false;
+    }
+    if (view_index >= 0 && (hikaru_view_is_hidden(state, &state->views[view_index]) ||
+        state->views[view_index].workspace_index != workspace_index ||
+        state->views[view_index].sheet_index != sheet_index)) {
         return false;
     }
     int output_id = -1;
@@ -1753,6 +1838,19 @@ bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
     hikaru_copy_name(output->name, sizeof(output->name), name);
     output->id = state->next_output_id++;
     output->workspace_index = 0;
+    for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
+        bool used = false;
+        for (int existing = 0; existing < state->output_count; ++existing) {
+            if (state->outputs[existing].workspace_index == workspace) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) {
+            output->workspace_index = workspace;
+            break;
+        }
+    }
     output->state = HIKARU_OUTPUT_DETECTED;
     state->output_count += 1;
     return true;
@@ -1886,6 +1984,25 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         }
         result.x += width;
         (void)height;
+    }
+    for (int attempt = 0; attempt < HIKARU_MAX_OUTPUTS; ++attempt) {
+        bool moved = false;
+        for (int other = 0; other < state->output_count; ++other) {
+            if (other == index || !state->outputs[other].layout_explicit) {
+                continue;
+            }
+            struct hikaru_box explicit_box = {0};
+            if (!hikaru_state_output_geometry(state, state->outputs[other].id, &explicit_box)) {
+                continue;
+            }
+            if (hikaru_boxes_overlap(result, explicit_box)) {
+                result.x = explicit_box.x + explicit_box.width;
+                moved = true;
+            }
+        }
+        if (!moved) {
+            break;
+        }
     }
     *geometry = result;
     return true;
@@ -2110,15 +2227,19 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
     if (phase == HIKARU_LOCK_LOCKED && state->lock != HIKARU_LOCK_LOCKING) {
         return false;
     }
-    if (phase == HIKARU_LOCK_UNLOCKING && state->lock != HIKARU_LOCK_LOCKED && state->lock != HIKARU_LOCK_LOCKING) {
+    if (phase == HIKARU_LOCK_UNLOCKING && state->lock != HIKARU_LOCK_LOCKED) {
         return false;
     }
-    if (phase == HIKARU_LOCK_NORMAL || phase == HIKARU_LOCK_UNLOCKING) {
+    if (phase == HIKARU_LOCK_NORMAL && state->lock != HIKARU_LOCK_UNLOCKING &&
+        state->lock != HIKARU_LOCK_LOCKING) {
+        return false;
+    }
+    if (phase == HIKARU_LOCK_NORMAL) {
         state->lock = HIKARU_LOCK_NORMAL;
         state->security.session_contents_exposed = true;
         int view_index = hikaru_state_view_index_from_id(state,
             state->sheets[state->focus.sheet_index].last_view_id);
-        if (view_index >= 0 && (!state->views[view_index].mapped ||
+        if (view_index >= 0 && (hikaru_view_is_hidden(state, &state->views[view_index]) ||
             state->views[view_index].sheet_index != state->focus.sheet_index)) {
             view_index = -1;
         }

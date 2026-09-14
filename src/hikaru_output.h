@@ -47,6 +47,7 @@ struct hikaru_output_binding {
     struct wl_listener destroy;
     uint64_t submitted_frames;
     uint64_t presented_frames;
+    uint64_t scanout_frames;
 };
 
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,

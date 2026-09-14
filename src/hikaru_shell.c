@@ -3,8 +3,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <wayland-server-core.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_content_type_v1.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
@@ -31,6 +32,7 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
+#include "content-type-v1-protocol.h"
 #ifdef HIKARU_HAS_XWAYLAND
 #include <xcb/xproto.h>
 #include <wlr/xwayland.h>
@@ -53,6 +55,9 @@ struct hikaru_surface_binding {
     struct wlr_xdg_surface *xdg;
     struct wlr_scene_tree *tree;
     struct wlr_scene_tree *content;
+    struct wl_resource *content_type_resource;
+    int content_pending;
+    int content_applied;
     struct wl_list link;
     struct wl_listener destroy;
     struct wl_listener map;
@@ -113,6 +118,7 @@ struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapt
 
 static void handle_tree_destroy(struct wl_listener *listener, void *data);
 static void hikaru_shell_sync_input_method(struct hikaru_shell_adapter *adapter);
+static void hikaru_shell_publish_content_type(struct hikaru_surface_binding *binding);
 
 bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
         struct wlr_surface *surface, int view_id, struct wlr_scene_tree *tree,
@@ -124,11 +130,21 @@ bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
     binding->view_id = view_id;
     binding->tree = tree;
     binding->content = content;
+    hikaru_shell_publish_content_type(binding);
     if (wl_list_empty(&binding->tree_destroy.link)) {
         binding->tree_destroy.notify = handle_tree_destroy;
         wl_signal_add(&tree->node.events.destroy, &binding->tree_destroy);
     }
     return true;
+}
+
+static void hikaru_shell_cancel_drag(struct hikaru_shell_adapter *adapter) {
+    if (adapter->seat == NULL) {
+        return;
+    }
+    if (adapter->seat->drag_source != NULL) {
+        wlr_data_source_destroy(adapter->seat->drag_source);
+    }
 }
 
 static void reconcile_all(struct hikaru_shell_adapter *adapter) {
@@ -141,10 +157,22 @@ static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {
     if (adapter->idle_inhibit != NULL && adapter->core->lock == HIKARU_LOCK_NORMAL) {
         struct wlr_idle_inhibitor_v1 *inhibitor;
         wl_list_for_each(inhibitor, &adapter->idle_inhibit->inhibitors, link) {
-            if (inhibitor->surface != NULL && inhibitor->surface->mapped) {
-                inhibited = true;
-                break;
+            if (inhibitor->surface == NULL || !inhibitor->surface->mapped) {
+                continue;
             }
+            struct hikaru_surface_tree tree;
+            const int surface_id = hikaru_shell_surface_id(adapter, inhibitor->surface);
+            struct hikaru_view_presentation presentation = {0};
+            if (surface_id >= 0 && hikaru_state_surface_tree(adapter->core, surface_id, &tree) &&
+                tree.view_id >= 0 && hikaru_state_view_presentation(adapter->core, tree.view_id, &presentation)) {
+                if (presentation.visible) {
+                    inhibited = true;
+                    break;
+                }
+                continue;
+            }
+            inhibited = true;
+            break;
         }
     }
     if (adapter->idle != NULL) {
@@ -157,9 +185,16 @@ static void hikaru_shell_focus_text_inputs(struct hikaru_shell_adapter *adapter,
     if (adapter->text_input == NULL) {
         return;
     }
+    struct wl_client *surface_client = surface != NULL ? wl_resource_get_client(surface->resource) : NULL;
     struct wlr_text_input_v3 *text_input;
     wl_list_for_each(text_input, &adapter->text_input->text_inputs, link) {
         if (text_input->seat != NULL && text_input->seat != adapter->seat) {
+            continue;
+        }
+        if (surface_client != NULL && wl_resource_get_client(text_input->resource) != surface_client) {
+            if (text_input->focused_surface != NULL) {
+                wlr_text_input_v3_send_leave(text_input);
+            }
             continue;
         }
         if (text_input->focused_surface == surface) {
@@ -174,11 +209,203 @@ static void hikaru_shell_focus_text_inputs(struct hikaru_shell_adapter *adapter,
     }
 }
 
+static struct hikaru_surface_binding *binding_for_view(struct hikaru_shell_adapter *adapter, int view_id) {
+    struct hikaru_surface_binding *binding;
+    if (view_id < 0) {
+        return NULL;
+    }
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        if (binding->view_id == view_id && binding->tree != NULL) {
+            return binding;
+        }
+    }
+    return NULL;
+}
+
+static bool view_is_presented(struct hikaru_shell_adapter *adapter, int view_id) {
+    struct hikaru_view_presentation presentation;
+    return hikaru_state_view_presentation(adapter->core, view_id, &presentation) && presentation.visible;
+}
+
+static void hikaru_shell_raise_view_family(struct hikaru_shell_adapter *adapter, int view_id) {
+    struct hikaru_surface_binding *binding = binding_for_view(adapter, view_id);
+    if (binding != NULL) {
+        wlr_scene_node_raise_to_top(&binding->tree->node);
+    }
+    int children[HIKARU_MAX_VIEWS];
+    int child_count = 0;
+    for (int index = 0; index < adapter->core->view_count; ++index) {
+        const struct hikaru_view *view = &adapter->core->views[index];
+        if (view->parent_view_id == view_id && view_is_presented(adapter, view->id) &&
+            child_count < HIKARU_MAX_VIEWS) {
+            children[child_count++] = view->id;
+        }
+    }
+    for (int i = 1; i < child_count; ++i) {
+        const int current = children[i];
+        const int current_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, current)].stack_rank;
+        int insert = i;
+        while (insert > 0) {
+            const int previous = children[insert - 1];
+            const int previous_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, previous)].stack_rank;
+            if (previous_rank <= current_rank) {
+                break;
+            }
+            children[insert] = previous;
+            insert -= 1;
+        }
+        children[insert] = current;
+    }
+    for (int index = 0; index < child_count; ++index) {
+        hikaru_shell_raise_view_family(adapter, children[index]);
+    }
+}
+
+static void hikaru_shell_raise_stack(struct hikaru_shell_adapter *adapter) {
+    int roots[HIKARU_MAX_VIEWS];
+    int root_count = 0;
+    for (int index = 0; index < adapter->core->view_count; ++index) {
+        const struct hikaru_view *view = &adapter->core->views[index];
+        if (!view_is_presented(adapter, view->id)) {
+            continue;
+        }
+        bool parent_visible = false;
+        if (view->parent_view_id >= 0) {
+            parent_visible = view_is_presented(adapter, view->parent_view_id);
+        }
+        if (!parent_visible && root_count < HIKARU_MAX_VIEWS) {
+            roots[root_count++] = view->id;
+        }
+    }
+    for (int i = 1; i < root_count; ++i) {
+        const int current = roots[i];
+        const int current_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, current)].stack_rank;
+        int insert = i;
+        while (insert > 0) {
+            const int previous = roots[insert - 1];
+            const int previous_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, previous)].stack_rank;
+            if (previous_rank <= current_rank) {
+                break;
+            }
+            roots[insert] = previous;
+            insert -= 1;
+        }
+        roots[insert] = current;
+    }
+    for (int index = 0; index < root_count; ++index) {
+        hikaru_shell_raise_view_family(adapter, roots[index]);
+    }
+}
+
 static void hikaru_shell_refresh_aux(struct hikaru_shell_adapter *adapter) {
     hikaru_shell_refresh_idle(adapter);
     hikaru_shell_focus_text_inputs(adapter, adapter->seat != NULL ?
         adapter->seat->keyboard_state.focused_surface : NULL);
     hikaru_shell_sync_input_method(adapter);
+}
+
+static void hikaru_shell_detach_content_type(struct hikaru_surface_binding *binding) {
+    if (binding->content_type_resource != NULL) {
+        wl_resource_set_user_data(binding->content_type_resource, NULL);
+        binding->content_type_resource = NULL;
+    }
+}
+
+static void hikaru_shell_apply_content_type(struct hikaru_surface_binding *binding) {
+    if (binding->content_applied == binding->content_pending) {
+        return;
+    }
+    binding->content_applied = binding->content_pending;
+    if (binding->view_id < 0) {
+        return;
+    }
+    struct hikaru_change_set changes;
+    hikaru_state_view_content_type(binding->adapter->core, binding->view_id,
+        binding->content_applied, &changes);
+}
+
+static void hikaru_shell_publish_content_type(struct hikaru_surface_binding *binding) {
+    if (binding->view_id < 0) {
+        return;
+    }
+    struct hikaru_change_set changes;
+    hikaru_state_view_content_type(binding->adapter->core, binding->view_id,
+        binding->content_applied, &changes);
+}
+
+static void content_type_destroy(struct wl_client *client, struct wl_resource *resource) {
+    struct hikaru_surface_binding *binding = wl_resource_get_user_data(resource);
+    (void)client;
+    if (binding != NULL) {
+        binding->content_pending = WP_CONTENT_TYPE_V1_TYPE_NONE;
+    }
+    wl_resource_destroy(resource);
+}
+
+static void content_type_set(struct wl_client *client, struct wl_resource *resource, uint32_t type) {
+    struct hikaru_surface_binding *binding = wl_resource_get_user_data(resource);
+    (void)client;
+    if (binding == NULL || type > WP_CONTENT_TYPE_V1_TYPE_GAME) {
+        return;
+    }
+    binding->content_pending = (int)type;
+}
+
+static const struct wp_content_type_v1_interface content_type_impl = {
+    .destroy = content_type_destroy,
+    .set_content_type = content_type_set
+};
+
+static void content_type_resource_destroy(struct wl_resource *resource) {
+    struct hikaru_surface_binding *binding = wl_resource_get_user_data(resource);
+    if (binding != NULL && binding->content_type_resource == resource) {
+        binding->content_type_resource = NULL;
+    }
+}
+
+static void content_manager_destroy(struct wl_client *client, struct wl_resource *resource) {
+    (void)client;
+    wl_resource_destroy(resource);
+}
+
+static void content_manager_get(struct wl_client *client, struct wl_resource *resource,
+        uint32_t id, struct wl_resource *surface_resource) {
+    struct hikaru_shell_adapter *adapter = wl_resource_get_user_data(resource);
+    struct wlr_surface *surface = wlr_surface_from_resource(surface_resource);
+    struct hikaru_surface_binding *binding = surface != NULL ? find_surface(adapter, surface) : NULL;
+    if (binding == NULL) {
+        wl_client_post_implementation_error(client, "unknown surface for content type");
+        return;
+    }
+    if (binding->content_type_resource != NULL) {
+        wl_resource_post_error(resource, WP_CONTENT_TYPE_MANAGER_V1_ERROR_ALREADY_CONSTRUCTED,
+            "wp_content_type_v1 already constructed for this surface");
+        return;
+    }
+    struct wl_resource *object = wl_resource_create(client, &wp_content_type_v1_interface,
+        wl_resource_get_version(resource), id);
+    if (object == NULL) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    binding->content_type_resource = object;
+    wl_resource_set_implementation(object, &content_type_impl, binding, content_type_resource_destroy);
+}
+
+static const struct wp_content_type_manager_v1_interface content_manager_impl = {
+    .destroy = content_manager_destroy,
+    .get_surface_content_type = content_manager_get
+};
+
+static void content_manager_bind(struct wl_client *client, void *data, uint32_t version, uint32_t id) {
+    struct hikaru_shell_adapter *adapter = data;
+    struct wl_resource *object = wl_resource_create(client, &wp_content_type_manager_v1_interface,
+        (int)version, id);
+    if (object == NULL) {
+        wl_client_post_no_memory(client);
+        return;
+    }
+    wl_resource_set_implementation(object, &content_manager_impl, adapter, NULL);
 }
 
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
@@ -199,6 +426,9 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             wlr_xwayland_surface_close(xsurface);
         }
 #endif
+    }
+    if (changes->flags & HIKARU_CHANGE_LOCK) {
+        hikaru_shell_cancel_drag(adapter);
     }
     if (!(changes->flags & (HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_LOCK))) {
         return;
@@ -256,9 +486,9 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         }
         if (presentation.activated) {
             focused = binding->surface;
-            wlr_scene_node_raise_to_top(&binding->tree->node);
         }
     }
+    hikaru_shell_raise_stack(adapter);
     if (adapter->lock != NULL) {
         hikaru_lock_reconcile(adapter->lock);
     }
@@ -339,6 +569,7 @@ static void release_surface(struct hikaru_surface_binding *binding) {
     wl_list_remove(&binding->link);
     struct hikaru_change_set changes;
     hikaru_state_destroy_surface(binding->adapter->core, binding->surface_id, &changes);
+    hikaru_shell_detach_content_type(binding);
     free(binding);
 }
 
@@ -479,6 +710,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
                 binding->adapter->core->outputs[output_index].scale);
         }
     }
+    hikaru_shell_apply_content_type(binding);
     if (binding->xdg == NULL) {
         if (binding->view_id >= 0 && binding->surface->mapped) {
             struct hikaru_change_set changes;
@@ -605,8 +837,9 @@ static void handle_fullscreen(struct wl_listener *listener, void *data) {
 static void handle_minimize(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_minimize);
     (void)data;
-    if (binding->xdg != NULL && binding->xdg->initialized) {
-        wlr_xdg_surface_schedule_configure(binding->xdg);
+    struct hikaru_change_set changes;
+    if (hikaru_state_view_minimize(binding->adapter->core, binding->view_id, true, &changes)) {
+        hikaru_shell_reconcile(binding->adapter, &changes);
     }
 }
 
@@ -749,6 +982,7 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
         handle_title(&binding->set_title, NULL);
         handle_app_id(&binding->set_app_id, NULL);
         handle_parent(&binding->set_parent, NULL);
+        hikaru_shell_publish_content_type(binding);
         hikaru_shell_reconcile(adapter, &changes);
     } else {
         binding->reposition.notify = handle_reposition;
@@ -840,12 +1074,21 @@ static void handle_primary_changed(struct wl_listener *listener, void *data) {
 static void handle_request_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_drag);
     const struct wlr_seat_request_start_drag_event *event = data;
-    if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+    if (event == NULL || event->drag == NULL) {
         return;
     }
+    if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        if (event->drag->source != NULL) {
+            wlr_data_source_destroy(event->drag->source);
+        }
+        return;
+    }
+    struct wlr_touch_point *point = NULL;
     if (wlr_seat_validate_pointer_grab_serial(adapter->seat, event->origin, event->serial)) {
         wlr_seat_start_pointer_drag(adapter->seat, event->drag, event->serial);
-    } else if (event->drag != NULL && event->drag->source != NULL) {
+    } else if (wlr_seat_validate_touch_grab_serial(adapter->seat, event->origin, event->serial, &point)) {
+        wlr_seat_start_touch_drag(adapter->seat, event->drag, event->serial, point);
+    } else if (event->drag->source != NULL) {
         wlr_data_source_destroy(event->drag->source);
     }
 }
@@ -911,17 +1154,6 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes;
     if (hikaru_state_apply_action(adapter->core, &action, &changes)) {
         hikaru_shell_reconcile(adapter, &changes);
-    }
-}
-
-static void handle_new_constraint(struct wl_listener *listener, void *data) {
-    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_constraint);
-    struct wlr_pointer_constraint_v1 *constraint = data;
-    if (constraint == NULL) {
-        return;
-    }
-    if (constraint->surface == adapter->seat->pointer_state.focused_surface) {
-        wlr_pointer_constraint_v1_send_activated(constraint);
     }
 }
 
@@ -1255,6 +1487,23 @@ struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     return adapter->input_method->keyboard_grab;
 }
 
+static bool hikaru_global_filter(const struct wl_client *client, const struct wl_global *global, void *data) {
+    struct hikaru_shell_adapter *adapter = data;
+    if (adapter == NULL || adapter->security_context == NULL || client == NULL || global == NULL) {
+        return true;
+    }
+    const struct wlr_security_context_v1_state *context =
+        wlr_security_context_manager_v1_lookup_client(adapter->security_context, (struct wl_client *)client);
+    if (context == NULL) {
+        return true;
+    }
+    const char *name = wl_global_get_interface(global)->name;
+    return strcmp(name, "ext_session_lock_manager_v1") != 0 &&
+        strcmp(name, "zwlr_output_manager_v1") != 0 &&
+        strcmp(name, "zwp_input_method_manager_v2") != 0 &&
+        strcmp(name, "wp_security_context_manager_v1") != 0;
+}
+
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         struct wl_display *display, struct wlr_compositor *compositor,
         struct wlr_seat *seat, struct hikaru_output_adapter *outputs) {
@@ -1268,7 +1517,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         &adapter->new_client, &adapter->new_surface, &adapter->new_xdg, &adapter->outputs_changed,
         &adapter->request_selection, &adapter->selection_changed, &adapter->request_primary,
         &adapter->primary_changed, &adapter->request_drag, &adapter->start_drag, &adapter->new_decoration,
-        &adapter->request_activate, &adapter->new_constraint, &adapter->new_inhibitor,
+        &adapter->request_activate, &adapter->new_inhibitor,
         &adapter->new_idle_inhibitor, &adapter->new_text_input, &adapter->new_input_method,
         &adapter->input_method_commit, &adapter->input_method_grab, &adapter->input_method_popup,
         &adapter->input_method_destroy
@@ -1285,8 +1534,9 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         return false;
     }
     wlr_single_pixel_buffer_manager_v1_create(display);
-    wlr_content_type_manager_v1_create(display, 1);
-    wlr_security_context_manager_v1_create(display);
+    adapter->content_types = wl_global_create(display, &wp_content_type_manager_v1_interface, 1,
+        adapter, content_manager_bind);
+    adapter->security_context = wlr_security_context_manager_v1_create(display);
     adapter->decorations = wlr_xdg_decoration_manager_v1_create(display);
     adapter->activation = wlr_xdg_activation_v1_create(display);
     adapter->constraints = wlr_pointer_constraints_v1_create(display);
@@ -1303,7 +1553,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         adapter->relative_pointer == NULL || adapter->shortcuts == NULL || adapter->idle == NULL ||
         adapter->idle_inhibit == NULL || adapter->gestures == NULL || adapter->text_input == NULL ||
         adapter->cursor_shape == NULL || adapter->input_method_manager == NULL ||
-        adapter->tablet_manager == NULL) {
+        adapter->tablet_manager == NULL || adapter->content_types == NULL ||
+        adapter->security_context == NULL) {
         fprintf(stderr, "Hikaru: required application protocol is unavailable\n");
         return false;
     }
@@ -1320,7 +1571,6 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->start_drag.notify = handle_start_drag;
     adapter->new_decoration.notify = handle_new_decoration;
     adapter->request_activate.notify = handle_request_activate;
-    adapter->new_constraint.notify = handle_new_constraint;
     adapter->new_inhibitor.notify = handle_new_inhibitor;
     adapter->new_idle_inhibitor.notify = handle_new_idle_inhibitor;
     adapter->new_text_input.notify = handle_new_text_input;
@@ -1341,9 +1591,6 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     if (adapter->activation != NULL) {
         wl_signal_add(&adapter->activation->events.request_activate, &adapter->request_activate);
     }
-    if (adapter->constraints != NULL) {
-        wl_signal_add(&adapter->constraints->events.new_constraint, &adapter->new_constraint);
-    }
     if (adapter->shortcuts != NULL) {
         wl_signal_add(&adapter->shortcuts->events.new_inhibitor, &adapter->new_inhibitor);
     }
@@ -1356,6 +1603,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     if (adapter->input_method_manager != NULL) {
         wl_signal_add(&adapter->input_method_manager->events.input_method, &adapter->new_input_method);
     }
+    wl_display_set_global_filter(display, hikaru_global_filter, adapter);
     return true;
 }
 
@@ -1372,7 +1620,6 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->start_drag);
     remove_listener(&adapter->new_decoration);
     remove_listener(&adapter->request_activate);
-    remove_listener(&adapter->new_constraint);
     remove_listener(&adapter->new_inhibitor);
     remove_listener(&adapter->new_idle_inhibitor);
     remove_listener(&adapter->new_text_input);

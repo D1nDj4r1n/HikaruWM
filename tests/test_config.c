@@ -25,6 +25,11 @@ static void test_defaults_and_parse(void) {
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_bracketleft, &action));
     assert(action.type == HIKARU_ACTION_MOVE_OUTPUT && action.target_id == -2);
 
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_1, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE && action.target_id == 0);
+
     assert(hikaru_config_parse(&config,
         "terminal foot\n"
         "locker swaylock\n"
@@ -33,17 +38,23 @@ static void test_defaults_and_parse(void) {
         "sheets 3\n"
         "bind Super+x close\n"
         "bind Super+Ctrl+2 move-workspace-2\n"
+        "bind Super+Alt+3 workspace-3\n"
+        "bind Super+n minimize\n"
         "bind Super+bracketright move-output-next\n"));
     assert(strcmp(config.terminal, "foot") == 0);
     assert(config.workspace_count == 1);
     assert(strcmp(config.workspaces[0], "coding") == 0);
     assert(config.layout == HIKARU_LAYOUT_STACK);
     assert(config.sheets_per_workspace == 3);
-    assert(config.binding_count == 3);
+    assert(config.binding_count == 5);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_x, &action));
     assert(action.type == HIKARU_ACTION_CLOSE);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_2, &action));
     assert(action.type == HIKARU_ACTION_MOVE_WORKSPACE && action.target_id == 1);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_3, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE && action.target_id == 2);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_bracketright, &action));
     assert(action.type == HIKARU_ACTION_MOVE_OUTPUT && action.target_id == -1);
 

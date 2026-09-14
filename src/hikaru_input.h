@@ -49,6 +49,7 @@ struct hikaru_input_adapter {
     struct wl_listener request_cursor;
     struct wl_listener cursor_shape;
     struct wl_listener shell_changed;
+    struct wl_listener new_constraint;
     struct wl_listener constraint_destroy;
     struct wl_event_source *children;
     double last_sx;

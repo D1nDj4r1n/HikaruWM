@@ -48,6 +48,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Escape, HIKARU_ACTION_STOP, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_f, HIKARU_ACTION_FULLSCREEN, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_m, HIKARU_ACTION_MAXIMIZE, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_n, HIKARU_ACTION_MINIMIZE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_s, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_c, HIKARU_ACTION_LAYOUT_CYCLE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_g, HIKARU_ACTION_GROUP_TOGGLE, 0);
@@ -75,6 +76,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     for (int workspace = 0; workspace < 8; ++workspace) {
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_1 + workspace,
             HIKARU_ACTION_MOVE_WORKSPACE, workspace);
+        add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_ALT, XKB_KEY_1 + workspace,
+            HIKARU_ACTION_WORKSPACE, workspace);
     }
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketright, HIKARU_ACTION_MOVE_OUTPUT, -1);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketleft, HIKARU_ACTION_MOVE_OUTPUT, -2);
@@ -110,6 +113,7 @@ static bool parse_action(const char *name, enum hikaru_action_type *action, int 
     else if (strcmp(name, "stop") == 0) *action = HIKARU_ACTION_STOP;
     else if (strcmp(name, "fullscreen") == 0) *action = HIKARU_ACTION_FULLSCREEN;
     else if (strcmp(name, "maximize") == 0) *action = HIKARU_ACTION_MAXIMIZE;
+    else if (strcmp(name, "minimize") == 0) *action = HIKARU_ACTION_MINIMIZE;
     else if (strcmp(name, "toggle-float") == 0) *action = HIKARU_ACTION_TOGGLE_FLOAT;
     else if (strcmp(name, "layout-cycle") == 0) *action = HIKARU_ACTION_LAYOUT_CYCLE;
     else if (strcmp(name, "group-toggle") == 0) *action = HIKARU_ACTION_GROUP_TOGGLE;
@@ -123,6 +127,9 @@ static bool parse_action(const char *name, enum hikaru_action_type *action, int 
     else if (strncmp(name, "sheet-", 6) == 0) {
         *action = HIKARU_ACTION_SHEET;
         *target = atoi(name + 6) - 1;
+    } else if (strncmp(name, "workspace-", 10) == 0) {
+        *action = HIKARU_ACTION_WORKSPACE;
+        *target = atoi(name + 10) - 1;
     } else if (strncmp(name, "move-sheet-", 11) == 0) {
         *action = HIKARU_ACTION_MOVE_SHEET;
         *target = atoi(name + 11) - 1;
