@@ -166,6 +166,35 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_end, &end);
         break;
     }
+    case TEST_INPUT_PINCH: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_pinch_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 200, .fingers = 2
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_begin, &begin);
+        struct wlr_pointer_pinch_update_event update = {
+            .pointer = &runtime->pointer, .time_msec = 210, .fingers = 2,
+            .dx = 0, .dy = 0, .scale = 2, .rotation = 15
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_update, &update);
+        struct wlr_pointer_pinch_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 220, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_end, &end);
+        break;
+    }
+    case TEST_INPUT_HOLD: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_hold_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 300, .fingers = 1
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.hold_begin, &begin);
+        struct wlr_pointer_hold_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 310, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.hold_end, &end);
+        break;
+    }
     }
     assert(hikaru_state_is_valid(&runtime->core));
     const int focus_index = runtime->core.focus.view_index;

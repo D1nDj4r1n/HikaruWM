@@ -84,6 +84,11 @@ struct test_client {
     unsigned swipe_begins;
     unsigned swipe_updates;
     unsigned swipe_ends;
+    unsigned pinch_begins;
+    unsigned pinch_updates;
+    unsigned pinch_ends;
+    unsigned hold_begins;
+    unsigned hold_ends;
 };
 
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
@@ -538,6 +543,68 @@ static void swipe_end(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture, 
 
 static const struct zwp_pointer_gesture_swipe_v1_listener swipe_listener = {
     .begin = swipe_begin, .update = swipe_update, .end = swipe_end
+};
+
+static void pinch_begin(void *data, struct zwp_pointer_gesture_pinch_v1 *gesture, uint32_t serial,
+        uint32_t time, struct wl_surface *surface, uint32_t fingers) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    (void)surface;
+    assert(fingers == 2);
+    client->pinch_begins += 1;
+}
+
+static void pinch_update(void *data, struct zwp_pointer_gesture_pinch_v1 *gesture, uint32_t time,
+        wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t rotation) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)time;
+    (void)dx;
+    (void)dy;
+    assert(wl_fixed_to_double(scale) == 2);
+    assert(wl_fixed_to_double(rotation) == 15);
+    client->pinch_updates += 1;
+}
+
+static void pinch_end(void *data, struct zwp_pointer_gesture_pinch_v1 *gesture, uint32_t serial,
+        uint32_t time, int32_t cancelled) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    assert(cancelled == 0);
+    client->pinch_ends += 1;
+}
+
+static const struct zwp_pointer_gesture_pinch_v1_listener pinch_listener = {
+    .begin = pinch_begin, .update = pinch_update, .end = pinch_end
+};
+
+static void hold_begin(void *data, struct zwp_pointer_gesture_hold_v1 *gesture, uint32_t serial,
+        uint32_t time, struct wl_surface *surface, uint32_t fingers) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    (void)surface;
+    assert(fingers == 1);
+    client->hold_begins += 1;
+}
+
+static void hold_end(void *data, struct zwp_pointer_gesture_hold_v1 *gesture, uint32_t serial,
+        uint32_t time, int32_t cancelled) {
+    struct test_client *client = data;
+    (void)gesture;
+    (void)serial;
+    (void)time;
+    assert(cancelled == 0);
+    client->hold_ends += 1;
+}
+
+static const struct zwp_pointer_gesture_hold_v1_listener hold_listener = {
+    .begin = hold_begin, .end = hold_end
 };
 
 static void registry_global(void *data, struct wl_registry *registry,
@@ -1229,6 +1296,22 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
     zwp_pointer_gesture_swipe_v1_destroy(swipe);
+    struct zwp_pointer_gesture_pinch_v1 *pinch =
+        zwp_pointer_gestures_v1_get_pinch_gesture(first.gestures, first.pointer);
+    assert(zwp_pointer_gesture_pinch_v1_add_listener(pinch, &pinch_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_PINCH });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.pinch_begins == 1 && first.pinch_updates == 1 && first.pinch_ends == 1);
+    zwp_pointer_gesture_pinch_v1_destroy(pinch);
+    struct zwp_pointer_gesture_hold_v1 *hold =
+        zwp_pointer_gestures_v1_get_hold_gesture(first.gestures, first.pointer);
+    assert(zwp_pointer_gesture_hold_v1_add_listener(hold, &hold_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_HOLD });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.hold_begins == 1 && first.hold_ends == 1);
+    zwp_pointer_gesture_hold_v1_destroy(hold);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     assert(wl_display_roundtrip(first_display) >= 0);

@@ -12,7 +12,9 @@ enum test_input_command {
     TEST_INPUT_REMOVE_KEYBOARD,
     TEST_INPUT_ADD_HELD_KEYBOARD,
     TEST_INPUT_REMOVE_POINTER,
-    TEST_INPUT_SWIPE
+    TEST_INPUT_SWIPE,
+    TEST_INPUT_PINCH,
+    TEST_INPUT_HOLD
 };
 
 struct test_input_request {
