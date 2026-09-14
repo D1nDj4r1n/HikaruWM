@@ -20,23 +20,25 @@ Advertising a global is not the same as complete application acceptance.
 | xdg-activation | RECOMMENDED | wlroots manager; activate only with a seat-backed token | Focus requests | Focus stealing | Token must belong to this seat |
 | wl_data_device_manager | REQUIRED | v3 via wlroots | Clipboard and drag/drop | Cross-client data transfer | Clipboard transfer in the input protocol test; DnD starts pointer drags after serial check; drag icons are placed in the scene |
 | primary selection | RECOMMENDED | v1 device manager | Selection interoperability | Sensitive cross-client data | Core owner + seat serial path; not a clipboard manager |
-| presentation-time | REQUIRED | `wlr_presentation` attached to the scene | Client presentation feedback | Correct timing and lifecycle | Scene presentation hooked; client feedback not separately asserted |
-| viewporter | RECOMMENDED | wlroots viewporter | Viewport crop/scale | Geometry validation | Advertised; rendering uses wlroots scene |
-| fractional-scale | RECOMMENDED | v1 manager; scale notified on commit and view reconcile | Application scaling | Geometry and buffer validation | Notifies output scale; mixed-scale hardware unvalidated |
+| presentation-time | REQUIRED | `wlr_presentation` attached to the scene; compositor startup fails if the global cannot be created | Client presentation feedback | Correct timing and lifecycle | Headless protocol client received presented or discarded feedback |
+| viewporter | RECOMMENDED | wlroots viewporter | Viewport crop/scale | Geometry validation | Advertised; protocol client set destination 64×64 |
+| fractional-scale | RECOMMENDED | v1 manager; scale notified on commit and view reconcile | Application scaling | Geometry and buffer validation | Notifies output scale; protocol client received preferred-scale ≥120; mixed-scale hardware unvalidated |
 | pointer constraints | RECOMMENDED | v1; activate on pointer-focused surface | Pointer lock/confine | Input confinement | Locked constraints skip Core pointer motion and still send relative motion; confined constraints clip motion to the constraint region or surface box |
 | relative pointer | RECOMMENDED | v1 manager | Unfiltered motion | Input routing | Relative motion emitted on pointer motion |
 | keyboard shortcuts inhibit | RECOMMENDED | v1; inhibitors activated | Client shortcut capture | Shortcut authorization | Compositor bindings skipped while the focused surface inhibits |
-| idle notify | RECOMMENDED | v1 notifier | Idle timeouts for external lockers | Session activity | Activity notified on key/pointer events |
-| idle inhibit | RECOMMENDED | v1 manager | Clients may inhibit idle | Power/lock policy | Mapped inhibitors call `wlr_idle_notifier_v1_set_inhibited`; inhibitors are ignored while the session is not NORMAL |
-| text-input | RECOMMENDED | v3 manager | IME plumbing | Sensitive text | Enter/leave follow seat keyboard focus; no in-process input method |
+| idle notify | RECOMMENDED | v1 notifier | Idle timeouts for external lockers | Session activity | Activity notified on key/pointer/absolute-motion events; protocol client timeout 0 received `idled` |
+| idle inhibit | RECOMMENDED | v1 manager | Clients may inhibit idle | Power/lock policy | Mapped inhibitors call `wlr_idle_notifier_v1_set_inhibited`; map/unmap listeners refresh inhibit; inhibitors are ignored while the session is not NORMAL |
+| text-input | RECOMMENDED | v3 manager | IME plumbing | Sensitive text | Enter/leave follow seat keyboard focus; protocol client received enter. Relayed to input-method-v2; no in-process IME |
+| input-method | RECOMMENDED | v2 manager | External IME clients | Sensitive text and keyboard grab | One IM accepted; extras receive `unavailable`. Activate/surrounding/content-type/done follow enabled text-input. IM commit relays preedit/commit/delete. Keyboard grab forwards keys/modifiers instead of compositor bindings. IM popups use a scene subsurface tree |
+| tablet | RECOMMENDED | v2 manager | Tablet tools and pads | Input routing | Global advertised; tools attach to the cursor and count toward pointer seat capability; pad objects are created. Hardware tablet events unvalidated |
 | pointer-gestures | RECOMMENDED | v1 manager | Swipe/pinch/hold forwarding | Input routing | Cursor gesture events forwarded while unlocked; skipped while locked |
-| cursor-shape | RECOMMENDED | v1 | Named cursor requests | Pointer image | Honoured for the focused pointer client after serial check |
+| cursor-shape | RECOMMENDED | v1 | Named cursor requests | Pointer image | Honoured by the input adapter for the focused pointer client after serial check |
 | single-pixel buffer | RECOMMENDED | v1 | Tiny buffers | Buffer lifetime | Advertised |
 | content-type | RECOMMENDED | v1 | Hint for scanout/video | Hint only | Advertised; no scanout policy change |
 | security-context | RECOMMENDED | v1 manager | Nested client metadata | Sandbox identity | Created without a global filter; not a sandbox |
 | session lock | REQUIRED | `ext-session-lock-v1` via wlroots | Secure locking | Normal clients hidden and unfocused while locking/locked; lock client death while LOCKED stays fail-closed; a later lock client may take over a locked session | Core lock phases plus a headless protocol test for lock/unlock, fail-closed death, and replacement unlock. Hardware lockers and suspend/resume unvalidated |
 | capture / screencopy | CONTROLLED | Not implemented or advertised by Hikaru | Future authorized capture | Sensitive screen contents | `capture_advertised` is rejected by Core validity |
-| XWayland integration | OPTIONAL | Isolated adapter when Meson `xwayland` is enabled and wlroots was built with XWayland | Legacy application compatibility | Additional client/isolation boundary | Lazy `wlr_xwayland_create`; fail-soft if the `Xwayland` binary is missing. Native Wayland does not depend on it. No X11 application run is recorded |
+| XWayland integration | OPTIONAL | Isolated adapter when Meson `xwayland` is enabled and wlroots was built with XWayland | Legacy application compatibility | Additional client/isolation boundary | Lazy `wlr_xwayland_create`; fail-soft if the `Xwayland` binary is missing. Dissociate releases managed trees; arrangement/move/resize refused while locked. Native Wayland does not depend on it. No X11 application run is recorded |
 
 No staging protocol is enabled by assumption. Additions must specify actual
 versions, authorization, lifecycle, compatibility, tests, and failure behavior

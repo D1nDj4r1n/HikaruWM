@@ -10,16 +10,16 @@ The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
 renderer, seat, xdg-shell, data devices, and additional application protocols,
 accepts client connections, routes keyboard/pointer/touch input through Core
-actions, derives sheet layout, and shuts down on SIGINT/SIGTERM. Output
-configuration uses Core transactions, packed or explicit layout, and
-`zwlr_output_manager_v1`. Session locking uses `ext-session-lock-v1`. An optional
-XWayland adapter is compiled when wlroots provides it; native Wayland does not
-depend on the `Xwayland` binary.
+actions, derives sheet layout, relays text-input to an external input method,
+and shuts down on SIGINT/SIGTERM. Output configuration uses Core transactions,
+packed or explicit layout, and `zwlr_output_manager_v1`. Session locking uses
+`ext-session-lock-v1`. An optional XWayland adapter is compiled when wlroots
+provides it; native Wayland does not depend on the `Xwayland` binary.
 
-**This is not yet a certified daily-driver session.** Headless protocol tests and
-Core model tests exist. Ghostty, Firefox, physical outputs, suspend/resume, and
-battery measurements are not claimed by this tree. Do not treat an unvalidated
-lock path as a security audit.
+**This is not yet a certified daily-driver session.** Headless protocol tests,
+Core model tests, and foot/weston-terminal map/teardown exist. Ghostty, Firefox,
+physical outputs, suspend/resume, and battery measurements are not claimed by
+this tree. Do not treat an unvalidated lock path as a security audit.
 
 The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/STATUS/GATES.md), with the initial architecture and dependency baseline in [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md).
 
