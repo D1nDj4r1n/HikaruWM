@@ -21,6 +21,7 @@
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
 
 struct proto_client {
     struct wl_compositor *compositor;
@@ -52,6 +53,8 @@ struct proto_client {
     bool scale_received;
     bool presentation_done;
     bool text_entered;
+    bool text_commit_received;
+    char text_committed[64];
     bool idle_notified;
     bool shortcuts_active;
     bool activation_token_ready;
@@ -201,9 +204,16 @@ static void text_preedit(void *data, struct zwp_text_input_v3 *text_input, const
 }
 
 static void text_commit(void *data, struct zwp_text_input_v3 *text_input, const char *text) {
-    (void)data;
+    struct proto_client *client = data;
     (void)text_input;
-    (void)text;
+    if (text == NULL) {
+        client->text_committed[0] = '\0';
+        client->text_commit_received = false;
+        return;
+    }
+    assert(strlen(text) < sizeof(client->text_committed));
+    memcpy(client->text_committed, text, strlen(text) + 1);
+    client->text_commit_received = true;
 }
 
 static void text_delete(void *data, struct zwp_text_input_v3 *text_input, uint32_t before, uint32_t after) {
@@ -303,6 +313,99 @@ static const struct xdg_activation_token_v1_listener activation_token_listener =
     .done = activation_token_done
 };
 
+struct im_object {
+    bool activated;
+    bool deactivated;
+    bool unavailable;
+    bool surrounding;
+    uint32_t done_count;
+    char surrounding_text[128];
+};
+
+struct im_globals {
+    struct zwp_input_method_manager_v2 *manager;
+    struct wl_seat *seat;
+};
+
+static void im_activate(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->activated = true;
+}
+
+static void im_deactivate(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->deactivated = true;
+}
+
+static void im_surrounding(void *data, struct zwp_input_method_v2 *method, const char *text,
+        uint32_t cursor, uint32_t anchor) {
+    struct im_object *im = data;
+    (void)method;
+    (void)cursor;
+    (void)anchor;
+    const char *value = text != NULL ? text : "";
+    assert(strlen(value) < sizeof(im->surrounding_text));
+    memcpy(im->surrounding_text, value, strlen(value) + 1);
+    im->surrounding = true;
+}
+
+static void im_text_change_cause(void *data, struct zwp_input_method_v2 *method, uint32_t cause) {
+    (void)data;
+    (void)method;
+    (void)cause;
+}
+
+static void im_content_type(void *data, struct zwp_input_method_v2 *method, uint32_t hint, uint32_t purpose) {
+    (void)data;
+    (void)method;
+    (void)hint;
+    (void)purpose;
+}
+
+static void im_done(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->done_count += 1;
+}
+
+static void im_unavailable(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->unavailable = true;
+}
+
+static const struct zwp_input_method_v2_listener im_listener = {
+    .activate = im_activate,
+    .deactivate = im_deactivate,
+    .surrounding_text = im_surrounding,
+    .text_change_cause = im_text_change_cause,
+    .content_type = im_content_type,
+    .done = im_done,
+    .unavailable = im_unavailable
+};
+
+static void im_registry_global(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct im_globals *im = data;
+    if (strcmp(interface, zwp_input_method_manager_v2_interface.name) == 0) {
+        im->manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, 1);
+    } else if (strcmp(interface, wl_seat_interface.name) == 0) {
+        im->seat = wl_registry_bind(registry, name, &wl_seat_interface, version >= 5 ? 5 : version);
+    }
+}
+
+static void im_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener im_registry_listener = {
+    .global = im_registry_global, .global_remove = im_registry_remove
+};
+
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     struct proto_client *client = data;
@@ -381,6 +484,32 @@ static void wait_flag(struct wl_display *display, const bool *flag) {
     int spins = 0;
     while (!*flag && spins++ < 256) {
         assert(wl_display_dispatch(display) >= 0);
+    }
+    assert(*flag);
+}
+
+static void wait_flag_pair(struct wl_display *first, struct wl_display *second, const bool *flag) {
+    int spins = 0;
+    while (!*flag && spins++ < 256) {
+        assert(wl_display_flush(first) >= 0);
+        assert(wl_display_flush(second) >= 0);
+        assert(wl_display_dispatch_pending(first) >= 0);
+        assert(wl_display_dispatch_pending(second) >= 0);
+        if (*flag) {
+            break;
+        }
+        struct pollfd pfds[2] = {
+            { .fd = wl_display_get_fd(first), .events = POLLIN },
+            { .fd = wl_display_get_fd(second), .events = POLLIN }
+        };
+        const int ready = poll(pfds, 2, 50);
+        assert(ready >= 0);
+        if (pfds[0].revents & POLLIN) {
+            assert(wl_display_dispatch(first) >= 0);
+        }
+        if (pfds[1].revents & POLLIN) {
+            assert(wl_display_dispatch(second) >= 0);
+        }
     }
     assert(*flag);
 }
@@ -555,9 +684,49 @@ int main(int argc, char **argv) {
     assert(wl_display_roundtrip(display) >= 0);
     wait_flag(display, &client.text_entered);
     zwp_text_input_v3_enable(text);
+    zwp_text_input_v3_set_surrounding_text(text, "hello", 5, 5);
     zwp_text_input_v3_commit(text);
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_get_error(display) == 0);
+
+    struct wl_display *im_display = wl_display_connect(socket_path);
+    assert(im_display != NULL);
+    struct im_globals im_globals = {0};
+    struct wl_registry *im_registry = wl_display_get_registry(im_display);
+    assert(wl_registry_add_listener(im_registry, &im_registry_listener, &im_globals) == 0);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    assert(im_globals.manager != NULL && im_globals.seat != NULL);
+
+    struct im_object im = {0};
+    struct zwp_input_method_v2 *method =
+        zwp_input_method_manager_v2_get_input_method(im_globals.manager, im_globals.seat);
+    assert(zwp_input_method_v2_add_listener(method, &im_listener, &im) == 0);
+    wait_flag_pair(display, im_display, &im.activated);
+    assert(im.done_count >= 1);
+    assert(im.surrounding);
+    assert(strcmp(im.surrounding_text, "hello") == 0);
+
+    struct im_object extra_im = {0};
+    struct zwp_input_method_v2 *extra_method =
+        zwp_input_method_manager_v2_get_input_method(im_globals.manager, im_globals.seat);
+    assert(zwp_input_method_v2_add_listener(extra_method, &im_listener, &extra_im) == 0);
+    wait_flag_pair(display, im_display, &extra_im.unavailable);
+    assert(!extra_im.activated);
+
+    zwp_input_method_v2_commit_string(method, "hikaru");
+    zwp_input_method_v2_commit(method, im.done_count);
+    wait_flag_pair(display, im_display, &client.text_commit_received);
+    assert(strcmp(client.text_committed, "hikaru") == 0);
+    assert(wl_display_get_error(display) == 0);
+    assert(wl_display_get_error(im_display) == 0);
+
+    zwp_input_method_v2_destroy(extra_method);
+    zwp_input_method_v2_destroy(method);
+    zwp_input_method_manager_v2_destroy(im_globals.manager);
+    wl_seat_destroy(im_globals.seat);
+    wl_registry_destroy(im_registry);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    wl_display_disconnect(im_display);
 
     zxdg_toplevel_decoration_v1_destroy(decoration);
     wp_fractional_scale_v1_destroy(scale);
@@ -598,7 +767,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input, and idle notify exercised.");
+    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }

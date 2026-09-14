@@ -89,5 +89,6 @@ struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapt
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_shortcuts_inhibited(const struct hikaru_shell_adapter *adapter);
+bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter);
 
 #endif

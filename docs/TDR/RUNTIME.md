@@ -75,6 +75,9 @@ wlroots commit are allowed. Activation is refused while lock is not NORMAL.
 
 `text-input-v3` enter/leave is scoped to the focused surface's client.
 `input-method-v2` is an external client; Hikaru does not implement an IME.
+A second connection may bind the manager; extras receive `unavailable`.
+Client codegen uses `protocols/input-method-unstable-v2.xml` vendored from
+wlroots 0.17.1 because wayland-protocols only ships input-method-v1.
 
 ## Locking
 
@@ -99,7 +102,8 @@ Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
 a reply begins with `ERR`.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `input` reports `shortcut_inhibit=` when the focused
-surface has an active keyboard-shortcuts inhibitor. `renderer`/`damage`/`outputs`
+surface has an active keyboard-shortcuts inhibitor, and `ime=` when an
+`input-method-v2` client is bound. `renderer`/`damage`/`outputs`
 include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headless).
 
 ## Content type

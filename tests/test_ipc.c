@@ -35,6 +35,7 @@ static void test_ipc_commands(void) {
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "input", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "touches=") != NULL);
     assert(strstr(reply, "shortcut_inhibit=0") != NULL);
+    assert(strstr(reply, "ime=0") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "renderer", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "scanout=0") != NULL);
     assert(hikaru_state_connect_client(&state) >= 0);

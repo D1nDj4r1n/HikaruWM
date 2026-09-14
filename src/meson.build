@@ -210,6 +210,14 @@ activation_protocol_code = custom_target('xdg-activation protocol code',
   input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
   output: 'xdg-activation-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+# wlroots 0.17 implements input-method-v2; wayland-protocols only ships v1.
+input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_client_header = custom_target('input-method client header',
+  input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+input_method_protocol_code = custom_target('input-method protocol code',
+  input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland
