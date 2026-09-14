@@ -179,11 +179,11 @@ hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
 hikaru_ipc = static_library(
   'hikaru_ipc',
   'hikaru_ipc.c',
-  dependencies: hikaru_output_dep
+  dependencies: hikaru_shell_dep
 )
 hikaru_ipc_dep = declare_dependency(
   link_with: hikaru_ipc,
-  dependencies: hikaru_output_dep
+  dependencies: hikaru_shell_dep
 )
 
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define HIKARU_MOD_SHIFT (1u << 0)
 #define HIKARU_MOD_CTRL (1u << 2)
@@ -105,46 +106,12 @@ static uint32_t parse_modifier(const char *token) {
 }
 
 static bool parse_action(const char *name, enum hikaru_action_type *action, int *target) {
-    *target = 0;
-    if (strcmp(name, "terminal") == 0) *action = HIKARU_ACTION_TERMINAL;
-    else if (strcmp(name, "close") == 0) *action = HIKARU_ACTION_CLOSE;
-    else if (strcmp(name, "focus-next") == 0) *action = HIKARU_ACTION_FOCUS_NEXT;
-    else if (strcmp(name, "focus-previous") == 0) *action = HIKARU_ACTION_FOCUS_PREVIOUS;
-    else if (strcmp(name, "stop") == 0) *action = HIKARU_ACTION_STOP;
-    else if (strcmp(name, "fullscreen") == 0) *action = HIKARU_ACTION_FULLSCREEN;
-    else if (strcmp(name, "maximize") == 0) *action = HIKARU_ACTION_MAXIMIZE;
-    else if (strcmp(name, "minimize") == 0) *action = HIKARU_ACTION_MINIMIZE;
-    else if (strcmp(name, "toggle-float") == 0) *action = HIKARU_ACTION_TOGGLE_FLOAT;
-    else if (strcmp(name, "layout-cycle") == 0) *action = HIKARU_ACTION_LAYOUT_CYCLE;
-    else if (strcmp(name, "group-toggle") == 0) *action = HIKARU_ACTION_GROUP_TOGGLE;
-    else if (strcmp(name, "lock") == 0) *action = HIKARU_ACTION_LOCKER;
-    else if (strcmp(name, "reload") == 0) *action = HIKARU_ACTION_RELOAD;
-    else if (strcmp(name, "mark-set") == 0) *action = HIKARU_ACTION_MODE, *target = HIKARU_MODE_MARK;
-    else if (strcmp(name, "mark-jump") == 0) *action = HIKARU_ACTION_MODE, *target = HIKARU_MODE_MARK_JUMP;
-    else if (strcmp(name, "mode-group") == 0) *action = HIKARU_ACTION_MODE, *target = HIKARU_MODE_GROUP;
-    else if (strcmp(name, "mode-sheet") == 0) *action = HIKARU_ACTION_MODE, *target = HIKARU_MODE_SHEET;
-    else if (strcmp(name, "mode-workspace") == 0) *action = HIKARU_ACTION_MODE, *target = HIKARU_MODE_WORKSPACE;
-    else if (strncmp(name, "sheet-", 6) == 0) {
-        *action = HIKARU_ACTION_SHEET;
-        *target = atoi(name + 6) - 1;
-    } else if (strncmp(name, "workspace-", 10) == 0) {
-        *action = HIKARU_ACTION_WORKSPACE;
-        *target = atoi(name + 10) - 1;
-    } else if (strncmp(name, "move-sheet-", 11) == 0) {
-        *action = HIKARU_ACTION_MOVE_SHEET;
-        *target = atoi(name + 11) - 1;
-    } else if (strncmp(name, "move-workspace-", 15) == 0) {
-        *action = HIKARU_ACTION_MOVE_WORKSPACE;
-        *target = atoi(name + 15) - 1;
-    } else if (strcmp(name, "move-output-next") == 0) {
-        *action = HIKARU_ACTION_MOVE_OUTPUT;
-        *target = -1;
-    } else if (strcmp(name, "move-output-previous") == 0) {
-        *action = HIKARU_ACTION_MOVE_OUTPUT;
-        *target = -2;
-    } else {
+    struct hikaru_action parsed;
+    if (!hikaru_action_parse(name, &parsed)) {
         return false;
     }
+    *action = parsed.type;
+    *target = parsed.target_id;
     return true;
 }
 
@@ -348,15 +315,15 @@ bool hikaru_config_load(struct hikaru_config *config) {
     const char *config_home = getenv("XDG_CONFIG_HOME");
     const char *home = getenv("HOME");
     if (config_home != NULL && snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", config_home) > 0 &&
-        hikaru_config_load_path(config, path)) {
-        return true;
+        access(path, R_OK) == 0) {
+        return hikaru_config_load_path(config, path);
     }
     if (home != NULL && snprintf(path, sizeof(path), "%s/.config/hikaru/hikaru.conf", home) > 0 &&
-        hikaru_config_load_path(config, path)) {
-        return true;
+        access(path, R_OK) == 0) {
+        return hikaru_config_load_path(config, path);
     }
-    if (hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf")) {
-        return true;
+    if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
+        return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
     }
     hikaru_config_defaults(config);
     config->error[0] = '\0';

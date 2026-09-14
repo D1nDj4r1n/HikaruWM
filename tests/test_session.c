@@ -146,7 +146,7 @@ static struct wl_buffer *make_buffer(struct wl_shm *shm) {
     return buffer;
 }
 
-static char *run_ctl(const char *hikaructl, const char *command) {
+static char *run_ctl_status(const char *hikaructl, const char *command, int expected_exit) {
     int pipefd[2];
     assert(pipe(pipefd) == 0);
     const pid_t parent = getpid();
@@ -180,15 +180,19 @@ static char *run_ctl(const char *hikaructl, const char *command) {
     buffer[used] = '\0';
     int status;
     assert(waitpid(child, &status, 0) == child);
-    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == expected_exit);
     return buffer;
 }
 
-static char *wait_ctl(const char *hikaructl, const char *command, const char *needle) {
+static char *run_ctl(const char *hikaructl, const char *command) {
+    return run_ctl_status(hikaructl, command, 0);
+}
+
+static char *wait_ctl_status(const char *hikaructl, const char *command, const char *needle, int expected_exit) {
     char *reply = NULL;
     for (int attempt = 0; attempt < 50; ++attempt) {
         free(reply);
-        reply = run_ctl(hikaructl, command);
+        reply = run_ctl_status(hikaructl, command, expected_exit);
         if (strstr(reply, needle) != NULL) {
             return reply;
         }
@@ -197,6 +201,10 @@ static char *wait_ctl(const char *hikaructl, const char *command, const char *ne
     fprintf(stderr, "hikaructl %s missing %s:\n%s\n", command, needle, reply);
     assert(0);
     return reply;
+}
+
+static char *wait_ctl(const char *hikaructl, const char *command, const char *needle) {
+    return wait_ctl_status(hikaructl, command, needle, 0);
 }
 
 static unsigned long long field_u64(const char *text, const char *key) {
@@ -211,6 +219,41 @@ static void wait_configured(struct wl_display *display, struct session_globals *
         assert(wl_display_dispatch(display) >= 0);
     }
     assert(client->configured);
+}
+
+struct configure_wait {
+    uint32_t serial;
+    bool configured;
+};
+
+static void extra_xdg_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+    struct configure_wait *wait = data;
+    (void)xdg;
+    wait->serial = serial;
+    wait->configured = true;
+}
+
+static const struct xdg_surface_listener extra_xdg_listener = { .configure = extra_xdg_configure };
+
+static void wait_extra_configured(struct wl_display *display, struct configure_wait *wait) {
+    int spins = 0;
+    while (!wait->configured && spins++ < 256) {
+        assert(wl_display_dispatch(display) >= 0);
+    }
+    assert(wait->configured);
+}
+
+static int parse_nth_view_id(const char *text, int nth) {
+    const char *cursor = text;
+    for (int index = 0; index <= nth; ++index) {
+        cursor = strstr(cursor, "view id=");
+        assert(cursor != NULL);
+        if (index == nth) {
+            return atoi(cursor + 8);
+        }
+        cursor += 8;
+    }
+    return -1;
 }
 
 int main(int argc, char **argv) {
@@ -292,6 +335,11 @@ int main(int argc, char **argv) {
     char *focus = wait_ctl(argv[2], "focus", "view=");
     assert(strstr(focus, "view=-1") == NULL);
     free(focus);
+    char *clients = wait_ctl(argv[2], "clients", "phase=mapped");
+    free(clients);
+    char *surfaces = wait_ctl(argv[2], "surfaces", "role=toplevel");
+    assert(strstr(surfaces, "phase=mapped") != NULL);
+    free(surfaces);
 
     (void)poll(NULL, 0, 150);
     char *renderer1 = run_ctl(argv[2], "renderer");
@@ -303,6 +351,133 @@ int main(int argc, char **argv) {
     const unsigned long long submitted2 = field_u64(renderer2, "submitted=");
     assert(submitted2 == submitted1);
     free(renderer2);
+
+    struct configure_wait extra_wait = {0};
+    struct wl_surface *surface2 = wl_compositor_create_surface(client.compositor);
+    struct xdg_surface *xdg2 = xdg_wm_base_get_xdg_surface(client.wm_base, surface2);
+    struct xdg_toplevel *toplevel2 = xdg_surface_get_toplevel(xdg2);
+    assert(xdg_surface_add_listener(xdg2, &extra_xdg_listener, &extra_wait) == 0);
+    assert(xdg_toplevel_add_listener(toplevel2, &toplevel_listener, NULL) == 0);
+    xdg_toplevel_set_title(toplevel2, "session-client-2");
+    xdg_toplevel_set_app_id(toplevel2, "hikaru-session-test-2");
+    wl_surface_commit(surface2);
+    wait_extra_configured(display, &extra_wait);
+    xdg_surface_ack_configure(xdg2, extra_wait.serial);
+    struct wl_buffer *buffer2 = make_buffer(client.shm);
+    wl_surface_attach(surface2, buffer2, 0, 0);
+    wl_surface_damage_buffer(surface2, 0, 0, 64, 64);
+    wl_surface_commit(surface2);
+    assert(wl_display_roundtrip(display) >= 0);
+
+    views = wait_ctl(argv[2], "views", "title=session-client-2");
+    assert(strstr(views, "title=session-client") != NULL);
+    const int view0 = parse_nth_view_id(views, 0);
+    const int view1 = parse_nth_view_id(views, 1);
+    assert(view0 >= 0 && view1 >= 0 && view0 != view1);
+    free(views);
+
+    char action[64];
+    assert(snprintf(action, sizeof(action), "action focus-view %d", view0) > 0);
+    char *applied = wait_ctl(argv[2], action, "OK action=focus-view");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    focus = wait_ctl(argv[2], "focus", "view=");
+    assert(strstr(focus, "view=-1") == NULL);
+    free(focus);
+
+    applied = wait_ctl(argv[2], "action focus-next", "OK action=focus-next");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    applied = wait_ctl(argv[2], "action mark-set a", "OK action=mark-set");
+    free(applied);
+    char *marks = wait_ctl(argv[2], "marks", "name=a");
+    free(marks);
+    applied = wait_ctl(argv[2], "action sheet 2", "OK action=sheet");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    focus = wait_ctl(argv[2], "focus", "sheet=1");
+    free(focus);
+    applied = wait_ctl(argv[2], "action sheet-1", "OK action=sheet-1");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    applied = wait_ctl(argv[2], "action mark-jump a", "OK action=mark-jump");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    applied = wait_ctl(argv[2], "action layout-cycle", "OK action=layout-cycle");
+    free(applied);
+    char *sheets = run_ctl(argv[2], "sheets");
+    assert(strstr(sheets, "layout=") != NULL);
+    free(sheets);
+    applied = wait_ctl(argv[2], "action fullscreen", "OK action=fullscreen");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    views = wait_ctl(argv[2], "views", "arrange=3");
+    free(views);
+    applied = wait_ctl(argv[2], "action fullscreen", "OK action=fullscreen");
+    free(applied);
+    applied = wait_ctl(argv[2], "action group-assign g", "OK action=group-assign");
+    free(applied);
+    char *groups = wait_ctl(argv[2], "groups", "name=g");
+    free(groups);
+    applied = wait_ctl(argv[2], "action group-toggle", "OK action=group-toggle");
+    free(applied);
+    groups = wait_ctl(argv[2], "groups", "hidden=1");
+    free(groups);
+    applied = wait_ctl(argv[2], "action group-toggle g", "OK action=group-toggle");
+    free(applied);
+    groups = wait_ctl(argv[2], "groups", "hidden=0");
+    free(groups);
+    applied = wait_ctl(argv[2], "action move-sheet 2", "OK action=move-sheet");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    char *workspaces = run_ctl(argv[2], "workspaces");
+    int workspace_lines = 0;
+    for (const char *cursor = workspaces; (cursor = strstr(cursor, "workspace id=")) != NULL; cursor += 13) {
+        workspace_lines += 1;
+    }
+    free(workspaces);
+    if (workspace_lines >= 2) {
+        applied = wait_ctl(argv[2], "action workspace 2", "OK action=workspace");
+        free(applied);
+        assert(wl_display_roundtrip(display) >= 0);
+        focus = wait_ctl(argv[2], "focus", "workspace=1");
+        free(focus);
+        applied = wait_ctl(argv[2], "action workspace 1", "OK action=workspace");
+        free(applied);
+        assert(wl_display_roundtrip(display) >= 0);
+    }
+    applied = wait_ctl_status(argv[2], "action unknown-verb", "ERR unknown-action", 1);
+    free(applied);
+
+    char conf_dir[256];
+    char conf_path[256];
+    assert(snprintf(conf_dir, sizeof(conf_dir), "%s/hikaru", directory) > 0);
+    assert(mkdir(conf_dir, 0700) == 0);
+    assert(snprintf(conf_path, sizeof(conf_path), "%s/hikaru.conf", conf_dir) > 0);
+    FILE *conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("layout stack\nsheets 3\nworkspace coding\n", conf) >= 0);
+    assert(fclose(conf) == 0);
+    applied = wait_ctl(argv[2], "reload", "OK reload-applied");
+    free(applied);
+    char *workspaces_reload = wait_ctl(argv[2], "workspaces", "name=coding");
+    free(workspaces_reload);
+    char *sheets_reload = wait_ctl(argv[2], "sheets", "layout=stack");
+    free(sheets_reload);
+    conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("layout spiral\n", conf) >= 0);
+    assert(fclose(conf) == 0);
+    applied = wait_ctl_status(argv[2], "reload", "ERR reload-rejected", 1);
+    free(applied);
+    workspaces_reload = wait_ctl(argv[2], "workspaces", "name=coding");
+    free(workspaces_reload);
+
+    xdg_toplevel_destroy(toplevel2);
+    xdg_surface_destroy(xdg2);
+    wl_surface_destroy(surface2);
+    wl_buffer_destroy(buffer2);
+    assert(wl_display_roundtrip(display) >= 0);
 
     xdg_toplevel_set_minimized(toplevel);
     assert(wl_display_roundtrip(display) >= 0);
@@ -390,7 +565,7 @@ int main(int argc, char **argv) {
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     unlink(sandbox_path);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
-    puts("Session diagnostics, content-type, minimize, idle frames, and security-context filter exercised.");
+    puts("Session diagnostics, content-type, minimize, idle frames, security-context filter, hikaructl Core actions, and configuration reload exercised.");
     alarm(0);
     return 0;
 }

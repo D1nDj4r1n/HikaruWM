@@ -281,6 +281,17 @@ static void test_layout_sheets_groups_lock(void) {
     assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
     assert(!second.visible);
     assert(state.focus.view_index == 0 && state.views[0].focused && !state.views[1].focused);
+    action.type = HIKARU_ACTION_GROUP_TOGGLE;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(!state.groups[0].hidden);
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
+    assert(second.visible);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = state.views[1].id };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action.type = HIKARU_ACTION_GROUP_TOGGLE;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.groups[0].hidden);
+    assert(state.focus.view_index == 0 && state.views[0].focused && !state.views[1].focused);
     assert(hikaru_state_set_mark(&state, "a", state.views[0].id));
     action = (struct hikaru_action){ .type = HIKARU_ACTION_MARK_JUMP, .target_id = 'a' };
     assert(hikaru_state_apply_action(&state, &action, &changes));

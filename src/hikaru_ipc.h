@@ -7,28 +7,37 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
+struct hikaru_shell_adapter;
+
+#define HIKARU_IPC_FLAG_TERMINAL (1 << 27)
+#define HIKARU_IPC_FLAG_STOP (1 << 28)
 #define HIKARU_IPC_FLAG_LOCKER (1 << 29)
 #define HIKARU_IPC_FLAG_RELOAD (1 << 30)
-#define HIKARU_IPC_FLAG_MASK (HIKARU_IPC_FLAG_LOCKER | HIKARU_IPC_FLAG_RELOAD)
+#define HIKARU_IPC_FLAG_MASK (HIKARU_IPC_FLAG_TERMINAL | HIKARU_IPC_FLAG_STOP | \
+    HIKARU_IPC_FLAG_LOCKER | HIKARU_IPC_FLAG_RELOAD)
 
 typedef void (*hikaru_ipc_hook)(void *data);
+typedef bool (*hikaru_ipc_bool_hook)(void *data);
 
 struct hikaru_ipc {
     hikaru_state *core;
     struct hikaru_output_adapter *outputs;
+    struct hikaru_shell_adapter *shell;
     struct wl_display *display;
     struct wl_event_source *source;
     char path[256];
     int fd;
-    hikaru_ipc_hook reload;
+    hikaru_ipc_bool_hook reload;
     hikaru_ipc_hook lock;
+    hikaru_ipc_hook terminal;
     void *userdata;
 };
 
 bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
-    struct hikaru_output_adapter *outputs, struct wl_display *display, const char *socket_name);
+    struct hikaru_output_adapter *outputs, struct hikaru_shell_adapter *shell,
+    struct wl_display *display, const char *socket_name);
 void hikaru_ipc_finish(struct hikaru_ipc *ipc);
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
-    const char *command, char *reply, size_t reply_size);
+    struct hikaru_shell_adapter *shell, const char *command, char *reply, size_t reply_size);
 
 #endif

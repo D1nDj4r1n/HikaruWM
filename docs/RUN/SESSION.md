@@ -24,7 +24,8 @@ Default bindings include sheet switch (`Super+1..9`), move to sheet
 (`Super+Shift+1..9`), workspace switch (`Super+Alt+1..8`), move to workspace
 (`Super+Ctrl+1..8`), minimize (`Super+n`), lock (`Super+o`), and reload
 (`Super+r`). Modal mark/group/sheet/workspace entry is documented in the
-sample file.
+sample file. The same user-model actions are available from `hikaructl action`
+for scripts and Neovim without a plugin framework.
 
 ## Locking
 
