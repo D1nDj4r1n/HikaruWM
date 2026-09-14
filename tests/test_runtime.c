@@ -602,6 +602,61 @@ static struct wl_buffer *lock_buffer(struct wl_shm *shm, int width, int height) 
     return buffer;
 }
 
+struct input_lock_session {
+    struct wl_display *display;
+    struct wl_registry *registry;
+    struct input_locker locker;
+    struct input_lock_state state;
+    struct input_lock_surface surface;
+    struct ext_session_lock_v1 *lock;
+};
+
+static void input_lock_session_begin(struct input_lock_session *session, const char *socket) {
+    *session = (struct input_lock_session){0};
+    session->display = wl_display_connect(socket);
+    assert(session->display != NULL);
+    session->registry = wl_display_get_registry(session->display);
+    assert(wl_registry_add_listener(session->registry, &input_lock_registry_listener, &session->locker) == 0);
+    assert(wl_display_roundtrip(session->display) >= 0);
+    assert(session->locker.compositor != NULL && session->locker.shm != NULL);
+    assert(session->locker.output != NULL && session->locker.manager != NULL);
+    session->lock = ext_session_lock_manager_v1_lock(session->locker.manager);
+    assert(ext_session_lock_v1_add_listener(session->lock, &input_lock_listener, &session->state) == 0);
+    session->surface.surface = wl_compositor_create_surface(session->locker.compositor);
+    session->surface.lock_surface = ext_session_lock_v1_get_lock_surface(session->lock,
+        session->surface.surface, session->locker.output);
+    assert(ext_session_lock_surface_v1_add_listener(session->surface.lock_surface,
+        &input_lock_surface_listener, &session->surface) == 0);
+    while (!session->surface.configured) {
+        assert(wl_display_dispatch(session->display) >= 0);
+    }
+    ext_session_lock_surface_v1_ack_configure(session->surface.lock_surface, session->surface.serial);
+    session->surface.buffer = lock_buffer(session->locker.shm, (int)session->surface.width,
+        (int)session->surface.height);
+    wl_surface_attach(session->surface.surface, session->surface.buffer, 0, 0);
+    wl_surface_damage_buffer(session->surface.surface, 0, 0, (int)session->surface.width,
+        (int)session->surface.height);
+    wl_surface_commit(session->surface.surface);
+    while (!session->state.locked && !session->state.finished) {
+        assert(wl_display_dispatch(session->display) >= 0);
+    }
+    assert(session->state.locked && !session->state.finished);
+}
+
+static void input_lock_session_end(struct input_lock_session *session) {
+    ext_session_lock_v1_unlock_and_destroy(session->lock);
+    assert(wl_display_roundtrip(session->display) >= 0);
+    ext_session_lock_surface_v1_destroy(session->surface.lock_surface);
+    wl_surface_destroy(session->surface.surface);
+    wl_buffer_destroy(session->surface.buffer);
+    ext_session_lock_manager_v1_destroy(session->locker.manager);
+    wl_output_destroy(session->locker.output);
+    wl_shm_destroy(session->locker.shm);
+    wl_compositor_destroy(session->locker.compositor);
+    wl_registry_destroy(session->registry);
+    wl_display_disconnect(session->display);
+}
+
 static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
     struct test_client *client = data;
     (void)inhibitor;
@@ -1606,6 +1661,54 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.pointer_surface == first_window.surface);
 
+    second.drag_entered = false;
+    second.drag_dropped = false;
+    second.drag_offer = NULL;
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    const uint32_t locked_drag_serial = first.last_serial;
+    assert(locked_drag_serial != 0);
+    bool locked_drag_cancelled = false;
+    struct wl_data_source *locked_drag_source = wl_data_device_manager_create_data_source(first.data_manager);
+    assert(wl_data_source_add_listener(locked_drag_source, &drag_source_listener, &locked_drag_cancelled) == 0);
+    wl_data_source_offer(locked_drag_source, "text/plain;charset=utf-8");
+    wl_data_source_set_actions(locked_drag_source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+    wl_data_device_start_drag(first.data_device, locked_drag_source, first_window.surface, NULL, locked_drag_serial);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_get_error(first_display) == 0);
+    assert(!locked_drag_cancelled);
+    struct input_lock_session drag_lock = {0};
+    input_lock_session_begin(&drag_lock, socket);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    assert(locked_drag_cancelled);
+    assert(!second.drag_entered && !second.drag_dropped);
+    input_lock_session_end(&drag_lock);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_PRESSED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    const uint32_t refused_drag_serial = first.last_serial;
+    assert(refused_drag_serial != 0);
+    struct input_lock_session refuse_lock = {0};
+    input_lock_session_begin(&refuse_lock, socket);
+    bool refused_drag_cancelled = false;
+    struct wl_data_source *refused_drag_source = wl_data_device_manager_create_data_source(first.data_manager);
+    assert(wl_data_source_add_listener(refused_drag_source, &drag_source_listener, &refused_drag_cancelled) == 0);
+    wl_data_source_offer(refused_drag_source, "text/plain;charset=utf-8");
+    wl_data_source_set_actions(refused_drag_source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+    wl_data_device_start_drag(first.data_device, refused_drag_source, first_window.surface, NULL, refused_drag_serial);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_get_error(first_display) == 0);
+    assert(refused_drag_cancelled);
+    input_lock_session_end(&refuse_lock);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+        .state = WL_POINTER_BUTTON_STATE_RELEASED });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view);
+
     assert(first.constraints != NULL && first.relative_manager != NULL && first.pointer != NULL);
     struct zwp_relative_pointer_v1 *relative =
         zwp_relative_pointer_manager_v1_get_relative_pointer(first.relative_manager, first.pointer);
@@ -1783,7 +1886,7 @@ static int test_input_client(const char *socket, int control) {
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
     assert(wl_display_roundtrip(first_display) >= 0);
-    assert(first.pointer_buttons == 3 && first.pointer_releases == 2);
+    assert(first.pointer_buttons == 5 && first.pointer_releases == 4);
     assert(first.capabilities == 0);
     wl_data_source_destroy(first_source);
     disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);

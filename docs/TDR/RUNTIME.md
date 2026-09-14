@@ -68,11 +68,13 @@ reports `selection=` and `primary=`. Hikaru is not a clipboard manager.
 wlroots 0.17 XWM requires an XWayland surface focused to read or write X11
 selections; Wayland offers are delivered to the keyboard-focused client.
 Pointer drags require a valid pointer or touch grab serial; they are refused
-while locked (the source is destroyed). A live input protocol test transfers
-UTF-8 from `start_drag` through `enter`/`drop`/`receive`. A live XWayland
-clipboard test copies UTF-8 both ways through xclip while xeyes holds X11
-focus, then restores native focus for `receive()`. See
-[XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
+while locked (the source is destroyed). An in-progress drag is cancelled when
+Core enters a lock phase. A live input protocol test transfers UTF-8 from
+`start_drag` through `enter`/`drop`/`receive`, then proves an active drag is
+cancelled on `ext-session-lock-v1` lock and a later `start_drag` while locked
+is cancelled. A live XWayland clipboard test copies UTF-8 both ways through
+xclip while xeyes holds X11 focus, then restores native focus for `receive()`.
+See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 
 ## Input and text
 

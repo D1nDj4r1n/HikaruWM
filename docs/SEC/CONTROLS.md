@@ -21,7 +21,7 @@ exposure.
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
 | Session lock | `ext-session-lock-v1`; contents unexposed while not NORMAL | Hardware/suspend unvalidated; fail-closed death stays blank until a new locker |
 | Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
-| Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Not a substitute for seat isolation |
+| Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
