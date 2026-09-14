@@ -119,10 +119,14 @@ static void handle_associate(struct wl_listener *listener, void *data) {
     if (window->xsurface->override_redirect) {
         float_override_redirect(window);
     }
-    if (window->xsurface->surface != NULL && window->xsurface->surface->mapped) {
+    const bool already_mapped = window->xsurface->surface != NULL && window->xsurface->surface->mapped;
+    if (already_mapped) {
         hikaru_state_surface_map(shell->core, surface_id, true, &changes);
     }
     hikaru_shell_reconcile(shell, &changes);
+    if (already_mapped) {
+        fprintf(stderr, "Hikaru: view %d mapped\n", view_id);
+    }
     if (window->xsurface->override_redirect &&
         !wlr_xwayland_or_surface_wants_focus(window->xsurface) && previous_focus >= 0) {
         struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = previous_focus };
@@ -337,12 +341,40 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     wl_signal_add(&xsurface->events.set_override_redirect, &window->set_override_redirect);
 }
 
+static void isolate_display(void) {
+    unsetenv("DISPLAY");
+}
+
+static const char *xwayland_display_name(const struct hikaru_xwayland_adapter *adapter) {
+    if (adapter == NULL || adapter->server == NULL) {
+        return NULL;
+    }
+    if (adapter->server->display_name != NULL && adapter->server->display_name[0] != '\0') {
+        return adapter->server->display_name;
+    }
+    if (adapter->server->server != NULL && adapter->server->server->display_name[0] != '\0') {
+        return adapter->server->server->display_name;
+    }
+    return NULL;
+}
+
+static void publish_display(struct hikaru_xwayland_adapter *adapter) {
+    const char *name = xwayland_display_name(adapter);
+    if (name == NULL) {
+        isolate_display();
+        return;
+    }
+    setenv("DISPLAY", name, 1);
+}
+
 static void handle_ready(struct wl_listener *listener, void *data) {
     struct hikaru_xwayland_adapter *adapter = wl_container_of(listener, adapter, ready);
     (void)data;
-    if (adapter->server != NULL && adapter->server->display_name != NULL) {
-        setenv("DISPLAY", adapter->server->display_name, 1);
-        fprintf(stderr, "Hikaru: XWayland ready on DISPLAY=%s\n", adapter->server->display_name);
+    adapter->server_ready = true;
+    publish_display(adapter);
+    const char *name = xwayland_display_name(adapter);
+    if (name != NULL) {
+        fprintf(stderr, "Hikaru: XWayland ready on DISPLAY=%s\n", name);
     }
 }
 
@@ -353,13 +385,23 @@ static void handle_server_destroy(struct wl_listener *listener, void *data) {
     reset_listener(&adapter->new_surface);
     reset_listener(&adapter->destroy);
     adapter->server = NULL;
+    adapter->server_ready = false;
+    isolate_display();
 }
 
-bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter, struct hikaru_shell_adapter *shell) {
+static void attach_adapter(struct hikaru_xwayland_adapter *adapter, struct hikaru_shell_adapter *shell) {
     *adapter = (struct hikaru_xwayland_adapter){ .shell = shell };
     wl_list_init(&adapter->ready.link);
     wl_list_init(&adapter->new_surface.link);
     wl_list_init(&adapter->destroy.link);
+    if (shell != NULL) {
+        shell->xwayland = adapter;
+    }
+    isolate_display();
+}
+
+bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter, struct hikaru_shell_adapter *shell) {
+    attach_adapter(adapter, shell);
     if (shell == NULL || shell->display == NULL || shell->compositor == NULL) {
         return true;
     }
@@ -370,6 +412,13 @@ bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter, struct hikaru
     }
     if (shell->seat != NULL) {
         wlr_xwayland_set_seat(adapter->server, shell->seat);
+    }
+    publish_display(adapter);
+    {
+        const char *name = xwayland_display_name(adapter);
+        if (name != NULL) {
+            fprintf(stderr, "Hikaru: XWayland DISPLAY=%s\n", name);
+        }
     }
     adapter->ready.notify = handle_ready;
     adapter->new_surface.notify = handle_new_surface;
@@ -388,18 +437,44 @@ void hikaru_xwayland_finish(struct hikaru_xwayland_adapter *adapter) {
         wlr_xwayland_destroy(adapter->server);
         adapter->server = NULL;
     }
+    adapter->server_ready = false;
+    if (adapter->shell != NULL && adapter->shell->xwayland == adapter) {
+        adapter->shell->xwayland = NULL;
+    }
+    isolate_display();
+}
+
+const char *hikaru_xwayland_status(const struct hikaru_xwayland_adapter *adapter) {
+    if (adapter == NULL || adapter->server == NULL) {
+        return "unavailable";
+    }
+    return adapter->server_ready ? "ready" : "starting";
 }
 
 #else
 
 bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter, struct hikaru_shell_adapter *shell) {
     *adapter = (struct hikaru_xwayland_adapter){ .shell = shell };
+    if (shell != NULL) {
+        shell->xwayland = adapter;
+    }
+    unsetenv("DISPLAY");
     fprintf(stderr, "Hikaru: built without XWayland; native Wayland clients only\n");
     return true;
 }
 
 void hikaru_xwayland_finish(struct hikaru_xwayland_adapter *adapter) {
     adapter->server = NULL;
+    adapter->server_ready = false;
+    if (adapter->shell != NULL && adapter->shell->xwayland == adapter) {
+        adapter->shell->xwayland = NULL;
+    }
+    unsetenv("DISPLAY");
+}
+
+const char *hikaru_xwayland_status(const struct hikaru_xwayland_adapter *adapter) {
+    (void)adapter;
+    return "disabled";
 }
 
 #endif

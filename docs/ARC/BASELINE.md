@@ -36,7 +36,7 @@ This baseline records the current repository after runtime and output integratio
   allowlisted Core actions), configuration, and IME relay exist and have
   headless tests. Ghostty interactive use, Firefox, physical outputs,
   suspend/resume, and battery measurements are not recorded.
-- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
+- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present.
 
 ## What Is Broken or Absent
 
@@ -47,7 +47,7 @@ Missing or unvalidated product functionality:
 - session lock on a real locker plus suspend/resume
 - performance and battery measurements
 - GPU/backend recovery that continues the session
-- X11 application compatibility evidence
+- X11 application compatibility beyond headless xeyes/xterm map/teardown
 
 Known model debt: legacy per-view focus flags remain as a checked cache of the
 focus record. Fixed-capacity storage is bounded but not yet configurable. New
@@ -105,7 +105,7 @@ meson test -C build/sanitize --print-errorlogs
 meson compile -C build/analyzer
 ```
 
-Result: sixteen tests passed in Clang debug, GCC release werror, and GCC
+Result: twenty tests passed in Clang debug, GCC release werror, and GCC
 ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
 and Ghostty/Firefox/physical hardware are not claimed by this baseline.
 
@@ -123,7 +123,6 @@ operation. Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
-`Xwayland` is installed, and remaining video/scanout work. Headless IME
-pairing, keyboard grab, and popup rectangle coverage is not daily-driver
-certification.
+Next: Ghostty/Firefox interactive acceptance, physical outputs, remaining
+video/scanout work, and interactive X11/GTK beyond map/teardown. Headless IME
+and XWayland map/teardown coverage is not daily-driver certification.

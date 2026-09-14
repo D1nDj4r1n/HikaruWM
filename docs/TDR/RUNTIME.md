@@ -106,8 +106,18 @@ a reply begins with `ERR`.
 scanout candidate. `input` reports `shortcut_inhibit=` when the focused
 surface has an active keyboard-shortcuts inhibitor, `ime=` when an
 `input-method-v2` client is bound, and `ime_grab=` when that IM holds a
-keyboard grab. `renderer`/`damage`/`outputs`
+keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`.
+`renderer`/`damage`/`outputs`
 include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headless).
+
+## XWayland and DISPLAY
+
+Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
+`$DISPLAY` is set to the reserved server name immediately (lazy start still
+waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
+unset. Named terminal/locker commands double-fork; the compositor does not
+`waitpid(-1)` on SIGCHLD, which would reap wlroots' XWayland intermediate
+fork. See [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md).
 
 ## Content type
 

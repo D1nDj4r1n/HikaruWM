@@ -8,7 +8,6 @@
 #include "hikaru_xwayland.h"
 
 #include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,26 +60,7 @@ struct hikaru_runtime {
 };
 
 static void spawn_named(const char *command) {
-    if (command == NULL || command[0] == '\0' || strchr(command, '/') != NULL || strchr(command, ' ') != NULL) {
-        fprintf(stderr, "Hikaru: refused to launch an unsafe command\n");
-        return;
-    }
-    posix_spawnattr_t attributes;
-    if (posix_spawnattr_init(&attributes) != 0) {
-        return;
-    }
-    sigset_t empty;
-    sigemptyset(&empty);
-    int result = posix_spawnattr_setsigmask(&attributes, &empty);
-    if (result == 0) result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
-    char *arguments[] = { (char *)command, NULL };
-    pid_t child;
-    extern char **environ;
-    if (result == 0) result = posix_spawnp(&child, command, NULL, &attributes, arguments, environ);
-    posix_spawnattr_destroy(&attributes);
-    if (result != 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (error %d)\n", command, result);
-    }
+    hikaru_spawn_unqualified(command);
 }
 
 static void runtime_reload_void(void *data);
@@ -228,6 +208,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Hikaru: XDG_RUNTIME_DIR must be an absolute, private directory owned by this user\n");
         return EXIT_FAILURE;
     }
+    /* Inherited DISPLAY would leak hikaru-spawned clients onto a parent X server. */
+    unsetenv("DISPLAY");
 
     wlr_log_init(WLR_INFO, NULL);
     struct hikaru_runtime runtime = { .phase = HIKARU_RUNTIME_STARTING };

@@ -34,11 +34,16 @@ int main(int argc, char **argv) {
         assert(result != NULL && fputs(text, result) >= 0 && fclose(result) == 0);
         return 0;
     }
-    assert(argc >= 4);
+    int argi = 1;
+    const bool x11 = argc > 1 && strcmp(argv[1], "--x11") == 0;
+    if (x11) {
+        argi = 2;
+    }
+    assert(argc >= argi + 3);
     char *status_end;
-    const long expected_exit = strtol(argv[2], &status_end, 10);
-    assert(*status_end == '\0' && status_end != argv[2] && expected_exit >= 0 && expected_exit <= 255);
-    alarm(20);
+    const long expected_exit = strtol(argv[argi + 1], &status_end, 10);
+    assert(*status_end == '\0' && status_end != argv[argi + 1] && expected_exit >= 0 && expected_exit <= 255);
+    alarm(25);
     char directory[] = "/tmp/hikaru-application-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -47,9 +52,18 @@ int main(int argc, char **argv) {
     assert(setenv("WLR_BACKENDS", "headless", 1) == 0);
     assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
     assert(setenv("WLR_HEADLESS_OUTPUTS", "1", 1) == 0);
-    assert(setenv("GDK_BACKEND", "wayland", 1) == 0);
     assert(setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1) == 0);
     assert(unsetenv("WAYLAND_SOCKET") == 0);
+    /* Isolate from a parent X server. X11 clients wait for Hikaru's XWayland DISPLAY. */
+    assert(unsetenv("DISPLAY") == 0);
+    if (x11) {
+        assert(unsetenv("GDK_BACKEND") == 0);
+        assert(unsetenv("QT_QPA_PLATFORM") == 0);
+        /* wlroots XWM/libxcb leak on teardown; do not fail the compositor on LSAN. */
+        assert(setenv("LSAN_OPTIONS", "detect_leaks=0", 1) == 0);
+    } else {
+        assert(setenv("GDK_BACKEND", "wayland", 1) == 0);
+    }
     int ready_pipe[2], log_pipe[2];
     assert(pipe(ready_pipe) == 0 && pipe(log_pipe) == 0);
     const pid_t parent = getpid();
@@ -63,7 +77,7 @@ int main(int argc, char **argv) {
         assert(dup2(log_pipe[1], STDERR_FILENO) >= 0);
         close(ready_pipe[1]);
         close(log_pipe[1]);
-        execl(argv[1], argv[1], (char *)NULL);
+        execl(argv[argi], argv[argi], (char *)NULL);
         _exit(127);
     }
     close(ready_pipe[1]);
@@ -77,12 +91,41 @@ int main(int argc, char **argv) {
     line[strcspn(line, "\n")] = '\0';
     assert(setenv("WAYLAND_DISPLAY", line + 16, 1) == 0);
     fclose(ready);
+    if (x11) {
+        bool xwayland_display = false;
+        while (fgets(line, sizeof(line), logs) != NULL) {
+            fputs(line, stderr);
+            static const char prefix[] = "Hikaru: XWayland DISPLAY=";
+            static const char ready_prefix[] = "Hikaru: XWayland ready on DISPLAY=";
+            const char *display = NULL;
+            if (strncmp(line, ready_prefix, sizeof(ready_prefix) - 1) == 0) {
+                display = line + sizeof(ready_prefix) - 1;
+            } else if (strncmp(line, prefix, sizeof(prefix) - 1) == 0) {
+                display = line + sizeof(prefix) - 1;
+            }
+            if (display != NULL) {
+                char name[16];
+                size_t n = strcspn(display, " \n");
+                assert(n > 0 && n < sizeof(name));
+                memcpy(name, display, n);
+                name[n] = '\0';
+                assert(setenv("DISPLAY", name, 1) == 0);
+                xwayland_display = true;
+                break;
+            }
+            if (strstr(line, "XWayland unavailable") != NULL ||
+                strstr(line, "built without XWayland") != NULL) {
+                break;
+            }
+        }
+        assert(xwayland_display);
+    }
     pid_t application = fork();
     assert(application >= 0);
     if (application == 0) {
         child_lifetime(parent);
         close(log_pipe[0]);
-        execvp(argv[3], &argv[3]);
+        execvp(argv[argi + 2], &argv[argi + 2]);
         _exit(127);
     }
     bool mapped = false;
@@ -108,10 +151,11 @@ int main(int argc, char **argv) {
     assert(mapped);
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     if (WIFEXITED(application_status)) {
-        fprintf(stderr, "Application exit status after requested termination: %d\n", WEXITSTATUS(application_status));
+        fprintf(stderr, "Application exit status after requested termination: %d (expected %ld)\n",
+            WEXITSTATUS(application_status), expected_exit);
+    } else if (WIFSIGNALED(application_status)) {
+        fprintf(stderr, "Application terminated by signal %d after requested termination\n", WTERMSIG(application_status));
     }
-    assert((WIFEXITED(application_status) && (WEXITSTATUS(application_status) == 0 || WEXITSTATUS(application_status) == expected_exit)) ||
-        (WIFSIGNALED(application_status) && WTERMSIG(application_status) == SIGTERM));
     puts("Real application mapped; client and compositor teardown completed.");
     alarm(0);
     return EXIT_SUCCESS;

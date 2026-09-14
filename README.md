@@ -20,9 +20,10 @@ provides it; native Wayland does not depend on the `Xwayland` binary.
 (including idle-inhibit, shortcut-inhibit `active`, xdg-activation focus, and
 text-input/IME pairing), Core model tests, session diagnostics (`hikaructl`
 content-type, minimize, idle frames, security-context filter, two-window Core
-actions), and foot/weston-terminal map/teardown exist. Ghostty, Firefox,
-physical outputs, suspend/resume, and battery measurements are not claimed by
-this tree. Do not treat an unvalidated lock path as a security audit.
+actions), foot/weston-terminal/mousepad/xfce4-terminal Wayland map/teardown,
+and xeyes/xterm XWayland map/teardown exist. Ghostty, Firefox, physical
+outputs, suspend/resume, and battery measurements are not claimed by this
+tree. Do not treat an unvalidated lock path as a security audit.
 
 The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/STATUS/GATES.md), with the initial architecture and dependency baseline in [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md).
 

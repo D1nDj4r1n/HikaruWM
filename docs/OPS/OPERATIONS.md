@@ -57,7 +57,8 @@ name; `action stop` terminates the session. `output-disable ID` and
 wlr-output-management apply. `input` includes `shortcut_inhibit=` when the
 focused surface has an active keyboard-shortcuts inhibitor, `ime=` when
 an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
-keyboard grab. hikaructl exits 1
+keyboard grab. `security` reports `xwayland=` (`disabled`, `unavailable`,
+`starting`, or `ready`). hikaructl exits 1
 when the compositor replies `ERR`.
 
 ## Failure
@@ -66,7 +67,8 @@ when the compositor replies `ERR`.
 - Renderer or backend loss terminates the process; GPU recovery is not
   implemented.
 - Lock-client death while LOCKED keeps the session locked with contents hidden.
-- Missing `Xwayland` is non-fatal for native Wayland clients.
+- Missing `Xwayland` is non-fatal for native Wayland clients. Inherited
+  `DISPLAY` is cleared; XWayland publishes its reserved display when created.
 
 ## Logs
 

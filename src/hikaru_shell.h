@@ -25,11 +25,13 @@ struct wlr_input_method_keyboard_grab_v2;
 struct wl_global;
 struct wlr_security_context_manager_v1;
 struct wlr_tablet_manager_v2;
+struct hikaru_xwayland_adapter;
 
 struct hikaru_shell_adapter {
     hikaru_state *core;
     struct hikaru_output_adapter *outputs;
     struct hikaru_lock_adapter *lock;
+    struct hikaru_xwayland_adapter *xwayland;
     struct wl_display *display;
     struct wlr_compositor *compositor;
     struct wlr_seat *seat;

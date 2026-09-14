@@ -356,6 +356,9 @@ int main(int argc, char **argv) {
     char *security = run_ctl(argv[2], "security");
     assert(strstr(security, "sandbox_filter=1") != NULL);
     assert(strstr(security, "capture_advertised=0") != NULL);
+    assert(strstr(security, "xwayland=starting") != NULL ||
+        strstr(security, "xwayland=ready") != NULL ||
+        strstr(security, "xwayland=disabled") != NULL);
     free(security);
 
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);

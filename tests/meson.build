@@ -107,3 +107,26 @@ if weston_terminal.found()
   test('weston-terminal application lifecycle', test_application,
     args: [hikaru_runtime, '0', weston_terminal.full_path()], timeout: 30)
 endif
+mousepad = find_program('mousepad', required: false)
+if mousepad.found()
+  test('mousepad application lifecycle', test_application,
+    args: [hikaru_runtime, '0', mousepad.full_path()], timeout: 40)
+endif
+xfce4_terminal = find_program('xfce4-terminal', required: false)
+if xfce4_terminal.found()
+  test('xfce4-terminal application lifecycle', test_application,
+    args: [hikaru_runtime, '0', xfce4_terminal.full_path(), '--disable-server'], timeout: 40)
+endif
+xwayland = find_program('Xwayland', required: false)
+xeyes = find_program('xeyes', required: false)
+# Distribution wlroots/libxcb leak on Xwayland teardown; keep ASan/UB except leak abort.
+x11_env = ['LSAN_OPTIONS=detect_leaks=0']
+if xwayland.found() and xeyes.found()
+  test('xeyes xwayland lifecycle', test_application,
+    args: ['--x11', hikaru_runtime, '0', xeyes.full_path()], timeout: 40, env: x11_env)
+endif
+xterm = find_program('xterm', required: false)
+if xwayland.found() and xterm.found()
+  test('xterm xwayland lifecycle', test_application,
+    args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
+endif

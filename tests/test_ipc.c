@@ -30,6 +30,7 @@ static void test_ipc_commands(void) {
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "security", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "capture_advertised=0") != NULL);
     assert(strstr(reply, "sandbox_filter=1") != NULL);
+    assert(strstr(reply, "xwayland=") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "views", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "scanout_candidate=0") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "input", reply, sizeof(reply)) > 0);

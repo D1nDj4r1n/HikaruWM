@@ -4,12 +4,12 @@
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -30,8 +30,6 @@
 #include <wlr/util/box.h>
 #include <wlr/util/region.h>
 #include <xkbcommon/xkbcommon.h>
-
-extern char **environ;
 
 struct hikaru_input_binding {
     struct hikaru_input_adapter *adapter;
@@ -55,32 +53,43 @@ static uint32_t event_time(void) {
     return (uint32_t)((uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000);
 }
 
-static void spawn_command(const char *command) {
+void hikaru_spawn_unqualified(const char *command) {
     if (command == NULL || command[0] == '\0' || strchr(command, '/') != NULL || strchr(command, ' ') != NULL) {
         fprintf(stderr, "Hikaru: refused to launch an unsafe command\n");
         return;
     }
-    posix_spawnattr_t attributes;
-    if (posix_spawnattr_init(&attributes) != 0) {
+    pid_t child = fork();
+    if (child < 0) {
+        fprintf(stderr, "Hikaru: cannot launch %s (fork failed)\n", command);
         return;
     }
-    sigset_t empty, defaults;
-    sigemptyset(&empty);
-    sigemptyset(&defaults);
-    sigaddset(&defaults, SIGINT);
-    sigaddset(&defaults, SIGTERM);
-    sigaddset(&defaults, SIGHUP);
-    sigaddset(&defaults, SIGPIPE);
-    sigaddset(&defaults, SIGCHLD);
-    int result = posix_spawnattr_setsigmask(&attributes, &empty);
-    if (result == 0) result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    char *arguments[] = { (char *)command, NULL };
-    pid_t child;
-    if (result == 0) result = posix_spawnp(&child, command, NULL, &attributes, arguments, environ);
-    posix_spawnattr_destroy(&attributes);
-    if (result != 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (error %d)\n", command, result);
+    if (child == 0) {
+        pid_t grandchild = fork();
+        if (grandchild < 0) {
+            _exit(127);
+        }
+        if (grandchild == 0) {
+            sigset_t empty;
+            sigemptyset(&empty);
+            sigprocmask(SIG_SETMASK, &empty, NULL);
+            signal(SIGINT, SIG_DFL);
+            signal(SIGTERM, SIG_DFL);
+            signal(SIGHUP, SIG_DFL);
+            signal(SIGPIPE, SIG_DFL);
+            signal(SIGCHLD, SIG_DFL);
+            char *arguments[] = { (char *)command, NULL };
+            execvp(command, arguments);
+            _exit(127);
+        }
+        _exit(0);
     }
+    if (waitpid(child, NULL, 0) < 0) {
+        fprintf(stderr, "Hikaru: cannot launch %s (wait failed)\n", command);
+    }
+}
+
+static void spawn_command(const char *command) {
+    hikaru_spawn_unqualified(command);
 }
 
 static void notify_idle(struct hikaru_input_adapter *adapter) {
@@ -154,13 +163,6 @@ static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surf
     adapter->constraint_destroy.notify = handle_constraint_destroy;
     wl_signal_add(&next->events.destroy, &adapter->constraint_destroy);
     wlr_pointer_constraint_v1_send_activated(next);
-}
-
-static int reap_children(int signal_number, void *data) {
-    (void)signal_number;
-    (void)data;
-    while (waitpid(-1, NULL, WNOHANG) > 0) {}
-    return 0;
 }
 
 static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
@@ -936,11 +938,6 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     if (shell->constraints != NULL) {
         wl_signal_add(&shell->constraints->events.new_constraint, &adapter->new_constraint);
     }
-    adapter->children = wl_event_loop_add_signal(wl_display_get_event_loop(shell->display), SIGCHLD, reap_children, adapter);
-    if (adapter->children == NULL) {
-        hikaru_input_finish(adapter);
-        return false;
-    }
     update_capabilities(adapter);
     return true;
 }
@@ -977,7 +974,6 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->touch_cancel);
     reset_listener(&adapter->touch_frame);
     reset_listener(&adapter->request_cursor);
-    if (adapter->children != NULL) wl_event_source_remove(adapter->children);
     if (adapter->cursor != NULL) wlr_cursor_destroy(adapter->cursor);
     if (adapter->cursor_manager != NULL) wlr_xcursor_manager_destroy(adapter->cursor_manager);
     if (adapter->keyboards != NULL) wlr_keyboard_group_destroy(adapter->keyboards);

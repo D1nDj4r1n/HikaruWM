@@ -51,7 +51,6 @@ struct hikaru_input_adapter {
     struct wl_listener shell_changed;
     struct wl_listener new_constraint;
     struct wl_listener constraint_destroy;
-    struct wl_event_source *children;
     double last_sx;
     double last_sy;
     int touch_pointer_id;
@@ -65,5 +64,6 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_config *config);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
 bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
+void hikaru_spawn_unqualified(const char *command);
 
 #endif
