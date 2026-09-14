@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
+#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -61,6 +62,8 @@ struct test_client {
     int offer_count;
     struct wl_data_offer *selection;
     bool selection_received;
+    struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
+    bool shortcuts_active;
 };
 
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
@@ -360,6 +363,22 @@ static const struct wl_data_source_listener source_listener = {
     .target = source_target, .send = source_send, .cancelled = source_cancel
 };
 
+static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct test_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = true;
+}
+
+static void shortcuts_inactive(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct test_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = false;
+}
+
+static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener shortcuts_listener = {
+    .active = shortcuts_active, .inactive = shortcuts_inactive
+};
+
 static void registry_global(void *data, struct wl_registry *registry,
         uint32_t name, const char *interface, uint32_t version) {
     struct test_client *client = data;
@@ -391,6 +410,10 @@ static void registry_global(void *data, struct wl_registry *registry,
         client->has_output_manager = true;
     } else if (strcmp(interface, "zxdg_output_manager_v1") == 0) {
         client->has_xdg_output = true;
+    } else if (client->input_mode &&
+        strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) == 0) {
+        client->shortcuts = wl_registry_bind(registry, name,
+            &zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
     }
 }
 
@@ -819,6 +842,9 @@ static void disconnect_input_client(struct wl_display *display, struct wl_regist
     for (int index = 0; index < client->offer_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->offers[index]);
     wl_proxy_destroy((struct wl_proxy *)client->data_device);
     wl_proxy_destroy((struct wl_proxy *)client->data_manager);
+    if (client->shortcuts != NULL) {
+        zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(client->shortcuts);
+    }
     wl_proxy_destroy((struct wl_proxy *)client->keyboard);
     wl_proxy_destroy((struct wl_proxy *)client->pointer);
     wl_proxy_destroy((struct wl_proxy *)client->seat);
@@ -899,6 +925,39 @@ static int test_input_client(const char *socket, int control) {
     assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+
+    assert(first.shortcuts != NULL && first.keyboard_surface == first_window.surface);
+    struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
+        zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(
+            first.shortcuts, first_window.surface, first.seat);
+    assert(zwp_keyboard_shortcuts_inhibitor_v1_add_listener(shortcut_inhibitor, &shortcuts_listener, &first) == 0);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.shortcuts_active);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view && reply.shortcut_inhibit == 1);
+    assert(first.presses[KEY_TAB] == 1 && first.releases[KEY_TAB] == 1);
+    assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+    zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == second_view && reply.shortcut_inhibit == 0);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view);
 
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 32, .y = 32 });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,

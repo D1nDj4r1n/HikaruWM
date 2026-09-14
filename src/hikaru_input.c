@@ -18,7 +18,6 @@
 #include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
-#include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
@@ -88,23 +87,6 @@ static void notify_idle(struct hikaru_input_adapter *adapter) {
     if (adapter->shell->idle != NULL) {
         wlr_idle_notifier_v1_notify_activity(adapter->shell->idle, adapter->shell->seat);
     }
-}
-
-static bool shortcuts_inhibited(struct hikaru_input_adapter *adapter) {
-    if (adapter->shell->shortcuts == NULL) {
-        return false;
-    }
-    struct wlr_surface *focused = adapter->shell->seat->keyboard_state.focused_surface;
-    if (focused == NULL) {
-        return false;
-    }
-    struct wlr_keyboard_shortcuts_inhibitor_v1 *inhibitor;
-    wl_list_for_each(inhibitor, &adapter->shell->shortcuts->inhibitors, link) {
-        if (inhibitor->active && inhibitor->surface == focused) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static char symbol_character(xkb_keysym_t symbol) {
@@ -269,7 +251,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
     const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
     if (pressed && !wlr_seat_keyboard_has_grab(adapter->shell->seat) && !locked &&
         hikaru_shell_im_keyboard_grab(adapter->shell) == NULL &&
-        !shortcuts_inhibited(adapter) &&
+        !hikaru_shell_shortcuts_inhibited(adapter->shell) &&
         (resolve_mode(adapter, modifiers, symbol, &action) ||
             resolve_binding(adapter, modifiers, symbol, &action))) {
         adapter->consumed_keys[event->keycode] = true;

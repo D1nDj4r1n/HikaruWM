@@ -33,6 +33,7 @@ struct test_input_reply {
     int keyboards;
     int pointers;
     int pressed_keys;
+    int shortcut_inhibit;
 };
 
 #endif

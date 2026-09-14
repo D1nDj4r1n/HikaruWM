@@ -328,11 +328,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         }
         APPEND("OK\n");
     } else if (strcmp(command, "input") == 0) {
-        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d\nOK\n",
+        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d shortcut_inhibit=%d\nOK\n",
             core->input.keyboard_count, core->input.pointer_count, core->input.touch_count,
             (int)core->input.pointer_x,
             (int)core->input.pointer_y, core->input.pointer_surface_id, core->input.pressed_key_count,
-            mode_name(core->mode), core->input.grab_view_id);
+            mode_name(core->mode), core->input.grab_view_id,
+            hikaru_shell_shortcuts_inhibited(shell));
     } else if (strcmp(command, "renderer") == 0 || strcmp(command, "damage") == 0) {
         uint64_t submitted = 0, presented = 0, scanout = 0;
         if (outputs != NULL) {

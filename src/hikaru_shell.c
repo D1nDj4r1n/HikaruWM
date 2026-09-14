@@ -1490,6 +1490,23 @@ static void handle_new_input_method(struct wl_listener *listener, void *data) {
     hikaru_shell_sync_input_method(adapter);
 }
 
+bool hikaru_shell_shortcuts_inhibited(const struct hikaru_shell_adapter *adapter) {
+    if (adapter == NULL || adapter->shortcuts == NULL || adapter->seat == NULL) {
+        return false;
+    }
+    struct wlr_surface *focused = adapter->seat->keyboard_state.focused_surface;
+    if (focused == NULL) {
+        return false;
+    }
+    struct wlr_keyboard_shortcuts_inhibitor_v1 *inhibitor;
+    wl_list_for_each(inhibitor, &adapter->shortcuts->inhibitors, link) {
+        if (inhibitor->active && inhibitor->surface == focused) {
+            return true;
+        }
+    }
+    return false;
+}
+
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
         struct hikaru_shell_adapter *adapter) {
     if (adapter == NULL || adapter->input_method == NULL) {

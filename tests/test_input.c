@@ -158,7 +158,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .pointer_surface_id = runtime->core.input.pointer_surface_id,
         .selection_client_id = runtime->core.selection_client_id,
         .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
-        .pressed_keys = (int)runtime->core.input.pressed_key_count
+        .pressed_keys = (int)runtime->core.input.pressed_key_count,
+        .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell)
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
