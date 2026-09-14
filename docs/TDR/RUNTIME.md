@@ -89,6 +89,9 @@ Client codegen uses `protocols/input-method-unstable-v2.xml` vendored from
 wlroots 0.17.1 because wayland-protocols only ships input-method-v1.
 IM popup surfaces sit in a scene subsurface tree and receive
 `text_input_rectangle` from the enabled text-input cursor rectangle.
+While lock is not NORMAL, the IM is deactivated, IM `commit_string` is not
+relayed, IM keyboard-grab keys/modifiers are not forwarded, and IM popup
+scene nodes are disabled.
 
 ## Locking
 

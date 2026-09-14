@@ -22,6 +22,7 @@
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include "input-method-unstable-v2-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 
 struct proto_client {
     struct wl_compositor *compositor;
@@ -411,6 +412,83 @@ static const struct zwp_input_popup_surface_v2_listener im_popup_listener = {
     .text_input_rectangle = im_popup_rectangle
 };
 
+struct locker_globals {
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_output *output;
+    struct ext_session_lock_manager_v1 *manager;
+};
+
+struct locker_surface {
+    struct wl_surface *surface;
+    struct ext_session_lock_surface_v1 *lock_surface;
+    struct wl_buffer *buffer;
+    uint32_t width;
+    uint32_t height;
+    uint32_t serial;
+    bool configured;
+};
+
+struct locker_state {
+    bool locked;
+    bool finished;
+};
+
+static void locker_surface_configure(void *data, struct ext_session_lock_surface_v1 *surface,
+        uint32_t serial, uint32_t width, uint32_t height) {
+    struct locker_surface *output = data;
+    (void)surface;
+    assert(width > 0 && height > 0);
+    output->serial = serial;
+    output->width = width;
+    output->height = height;
+    output->configured = true;
+}
+
+static const struct ext_session_lock_surface_v1_listener locker_surface_listener = {
+    .configure = locker_surface_configure
+};
+
+static void locker_locked(void *data, struct ext_session_lock_v1 *lock) {
+    struct locker_state *state = data;
+    (void)lock;
+    state->locked = true;
+}
+
+static void locker_finished(void *data, struct ext_session_lock_v1 *lock) {
+    struct locker_state *state = data;
+    (void)lock;
+    state->finished = true;
+}
+
+static const struct ext_session_lock_v1_listener locker_listener = {
+    .locked = locker_locked, .finished = locker_finished
+};
+
+static void locker_registry_global(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct locker_globals *locker = data;
+    if (strcmp(interface, wl_compositor_interface.name) == 0) {
+        locker->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0) {
+        locker->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, wl_output_interface.name) == 0 && locker->output == NULL) {
+        locker->output = wl_registry_bind(registry, name, &wl_output_interface, version >= 4 ? 4 : version);
+    } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
+        locker->manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+    }
+}
+
+static void locker_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener locker_registry_listener = {
+    .global = locker_registry_global, .global_remove = locker_registry_remove
+};
+
 static void im_registry_global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     struct im_globals *im = data;
@@ -493,20 +571,25 @@ static const struct wl_registry_listener registry_listener = {
     .global = registry_global, .global_remove = registry_remove
 };
 
-static struct wl_buffer *make_buffer(struct wl_shm *shm) {
+static struct wl_buffer *make_buffer_size(struct wl_shm *shm, int width, int height) {
     char filename[] = "/tmp/hikaru-protocol-XXXXXX";
     const int descriptor = mkstemp(filename);
-    const int bytes = 64 * 64 * 4;
+    const int stride = width * 4;
+    const int bytes = stride * height;
     assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, bytes) == 0);
     void *pixels = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
     assert(pixels != MAP_FAILED);
     memset(pixels, 0x22, (size_t)bytes);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, descriptor, bytes);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 256, WL_SHM_FORMAT_ARGB8888);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(descriptor);
     assert(munmap(pixels, (size_t)bytes) == 0);
     return buffer;
+}
+
+static struct wl_buffer *make_buffer(struct wl_shm *shm) {
+    return make_buffer_size(shm, 64, 64);
 }
 
 static void wait_flag(struct wl_display *display, const bool *flag) {
@@ -517,30 +600,35 @@ static void wait_flag(struct wl_display *display, const bool *flag) {
     assert(*flag);
 }
 
-static void wait_flag_pair(struct wl_display *first, struct wl_display *second, const bool *flag) {
+static void wait_flag_many(struct wl_display **displays, int count, const bool *flag) {
     int spins = 0;
+    assert(count > 0 && count <= 8);
     while (!*flag && spins++ < 256) {
-        assert(wl_display_flush(first) >= 0);
-        assert(wl_display_flush(second) >= 0);
-        assert(wl_display_dispatch_pending(first) >= 0);
-        assert(wl_display_dispatch_pending(second) >= 0);
+        struct pollfd pfds[8];
+        for (int index = 0; index < count; ++index) {
+            assert(wl_display_flush(displays[index]) >= 0);
+            assert(wl_display_dispatch_pending(displays[index]) >= 0);
+        }
         if (*flag) {
             break;
         }
-        struct pollfd pfds[2] = {
-            { .fd = wl_display_get_fd(first), .events = POLLIN },
-            { .fd = wl_display_get_fd(second), .events = POLLIN }
-        };
-        const int ready = poll(pfds, 2, 50);
-        assert(ready >= 0);
-        if (pfds[0].revents & POLLIN) {
-            assert(wl_display_dispatch(first) >= 0);
+        for (int index = 0; index < count; ++index) {
+            pfds[index] = (struct pollfd){ .fd = wl_display_get_fd(displays[index]), .events = POLLIN };
         }
-        if (pfds[1].revents & POLLIN) {
-            assert(wl_display_dispatch(second) >= 0);
+        const int ready = poll(pfds, (nfds_t)count, 50);
+        assert(ready >= 0);
+        for (int index = 0; index < count; ++index) {
+            if (pfds[index].revents & POLLIN) {
+                assert(wl_display_dispatch(displays[index]) >= 0);
+            }
         }
     }
     assert(*flag);
+}
+
+static void wait_flag_pair(struct wl_display *first, struct wl_display *second, const bool *flag) {
+    struct wl_display *displays[2] = { first, second };
+    wait_flag_many(displays, 2, flag);
 }
 
 static void pump_ms(struct wl_display *display, int timeout_ms) {
@@ -587,7 +675,7 @@ static pid_t start_runtime(const char *executable, const char *directory, int *r
 
 int main(int argc, char **argv) {
     assert(argc == 2);
-    alarm(20);
+    alarm(25);
     char directory[] = "/tmp/hikaru-protocols-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     int readiness_fd;
@@ -770,6 +858,65 @@ int main(int argc, char **argv) {
     zwp_input_popup_surface_v2_destroy(popup);
     wl_surface_destroy(im_surface);
     wl_buffer_destroy(im_buffer);
+
+    im.deactivated = false;
+    im.activated = false;
+    client.text_commit_received = false;
+    client.text_committed[0] = '\0';
+
+    struct wl_display *lock_display = wl_display_connect(socket_path);
+    assert(lock_display != NULL);
+    struct locker_globals locker = {0};
+    struct wl_registry *lock_registry = wl_display_get_registry(lock_display);
+    assert(wl_registry_add_listener(lock_registry, &locker_registry_listener, &locker) == 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(locker.compositor != NULL && locker.shm != NULL && locker.output != NULL);
+    assert(locker.manager != NULL);
+
+    struct locker_state lock_state = {0};
+    struct ext_session_lock_v1 *session_lock = ext_session_lock_manager_v1_lock(locker.manager);
+    assert(ext_session_lock_v1_add_listener(session_lock, &locker_listener, &lock_state) == 0);
+    struct locker_surface lock_output = {0};
+    lock_output.surface = wl_compositor_create_surface(locker.compositor);
+    lock_output.lock_surface = ext_session_lock_v1_get_lock_surface(session_lock,
+        lock_output.surface, locker.output);
+    assert(ext_session_lock_surface_v1_add_listener(lock_output.lock_surface,
+        &locker_surface_listener, &lock_output) == 0);
+    struct wl_display *lock_trio[3] = { display, im_display, lock_display };
+    wait_flag_many(lock_trio, 3, &lock_output.configured);
+    ext_session_lock_surface_v1_ack_configure(lock_output.lock_surface, lock_output.serial);
+    lock_output.buffer = make_buffer_size(locker.shm, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_attach(lock_output.surface, lock_output.buffer, 0, 0);
+    wl_surface_damage_buffer(lock_output.surface, 0, 0, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_commit(lock_output.surface);
+    wait_flag_many(lock_trio, 3, &lock_state.locked);
+    wait_flag_many(lock_trio, 3, &im.deactivated);
+    assert(!lock_state.finished);
+
+    zwp_input_method_v2_commit_string(method, "locked");
+    zwp_input_method_v2_commit(method, im.done_count);
+    assert(wl_display_flush(im_display) >= 0);
+    pump_ms(display, 100);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(!client.text_commit_received);
+    assert(client.text_committed[0] == '\0');
+
+    im.activated = false;
+    ext_session_lock_v1_unlock_and_destroy(session_lock);
+    wait_flag_many(lock_trio, 3, &im.activated);
+
+    ext_session_lock_surface_v1_destroy(lock_output.lock_surface);
+    wl_surface_destroy(lock_output.surface);
+    wl_buffer_destroy(lock_output.buffer);
+    ext_session_lock_manager_v1_destroy(locker.manager);
+    wl_output_destroy(locker.output);
+    wl_shm_destroy(locker.shm);
+    wl_compositor_destroy(locker.compositor);
+    wl_registry_destroy(lock_registry);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    wl_display_disconnect(lock_display);
+
     zwp_input_method_v2_destroy(extra_method);
     zwp_input_method_v2_destroy(method);
     zwp_input_method_manager_v2_destroy(im_globals.manager);
@@ -819,7 +966,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, and idle notify exercised.");
+    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, IME lock deactivate, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }

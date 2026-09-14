@@ -1262,10 +1262,11 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
     if (adapter->input_method == NULL) {
         return;
     }
+    const bool show = adapter->core->lock == HIKARU_LOCK_NORMAL;
     int origin_x = 0;
     int origin_y = 0;
     struct wlr_box cursor = {0};
-    if (text_input != NULL && text_input->focused_surface != NULL) {
+    if (show && text_input != NULL && text_input->focused_surface != NULL) {
         struct hikaru_surface_binding *binding = find_surface(adapter, text_input->focused_surface);
         if (binding != NULL && binding->tree != NULL) {
             wlr_scene_node_coords(&binding->tree->node, &origin_x, &origin_y);
@@ -1278,6 +1279,11 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
     wl_list_for_each(popup, &adapter->input_method->popup_surfaces, link) {
         struct hikaru_im_popup *watch = popup->data;
         if (watch == NULL || watch->tree == NULL) {
+            continue;
+        }
+        const bool mapped = popup->surface != NULL && popup->surface->mapped;
+        wlr_scene_node_set_enabled(&watch->tree->node, show && mapped);
+        if (!show) {
             continue;
         }
         wlr_scene_node_set_position(&watch->tree->node, origin_x + cursor.x, origin_y + cursor.y + cursor.height);
@@ -1373,7 +1379,7 @@ static void handle_im_commit(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_commit);
     (void)data;
     struct wlr_text_input_v3 *text_input = hikaru_enabled_text_input(adapter);
-    if (text_input == NULL || adapter->input_method == NULL) {
+    if (text_input == NULL || adapter->input_method == NULL || adapter->core->lock != HIKARU_LOCK_NORMAL) {
         return;
     }
     const struct wlr_input_method_v2_state *current = &adapter->input_method->current;
@@ -1419,9 +1425,6 @@ static void handle_im_popup_destroy(struct wl_listener *listener, void *data) {
 static void handle_im_popup_map(struct wl_listener *listener, void *data) {
     struct hikaru_im_popup *watch = wl_container_of(listener, watch, map);
     (void)data;
-    if (watch->tree != NULL && watch->popup != NULL && watch->popup->surface != NULL) {
-        wlr_scene_node_set_enabled(&watch->tree->node, watch->popup->surface->mapped);
-    }
     hikaru_position_im_popups(watch->adapter);
 }
 

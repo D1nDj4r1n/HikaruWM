@@ -262,7 +262,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
     }
     hikaru_state_input_key(adapter->shell->core, event->keycode, pressed);
     struct wlr_input_method_keyboard_grab_v2 *grab = hikaru_shell_im_keyboard_grab(adapter->shell);
-    if (grab != NULL) {
+    if (grab != NULL && !locked) {
         adapter->forwarded_keys[event->keycode] = pressed;
         wlr_input_method_keyboard_grab_v2_send_key(grab, event->time_msec, event->keycode, event->state);
         return;
@@ -275,7 +275,7 @@ static void handle_modifiers(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, modifiers);
     (void)data;
     struct wlr_input_method_keyboard_grab_v2 *grab = hikaru_shell_im_keyboard_grab(adapter->shell);
-    if (grab != NULL) {
+    if (grab != NULL && adapter->shell->core->lock == HIKARU_LOCK_NORMAL) {
         wlr_input_method_keyboard_grab_v2_send_modifiers(grab, &adapter->keyboards->keyboard.modifiers);
         return;
     }

@@ -18,7 +18,7 @@ provides it; native Wayland does not depend on the `Xwayland` binary.
 
 **This is not yet a certified daily-driver session.** Headless protocol tests
 (including idle-inhibit, shortcut-inhibit `active`, xdg-activation focus,
-text-input/IME pairing, clipboard, and primary-selection transfer), Core model
+text-input/IME pairing, IME lock deactivate, clipboard, and primary-selection transfer), Core model
 tests, session diagnostics (`hikaructl` content-type, minimize, idle frames,
 security-context filter, two-window Core actions), foot/weston-terminal/
 mousepad/xfce4-terminal Wayland map/teardown, and xeyes/xterm XWayland

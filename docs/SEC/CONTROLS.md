@@ -25,7 +25,7 @@ exposure.
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; set-selection requires focused seat client, valid serial, and NORMAL lock | Payloads are not logged; not a clipboard manager; hardware paste unvalidated |
-| Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings or the focused client | Sensitive text is relayed, not logged; no in-process IME |
+| Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; live grab-key-under-lock untested |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked | Headless xeyes/xterm map/teardown only; XWM clipboard untested |
 | Memory | ASan/UBSan and GCC `-fanalyzer` used in development | Distribution wlroots/Wayland are not instrumented |
