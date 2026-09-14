@@ -191,14 +191,16 @@ static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
     wl_list_for_each(head, &config->heads, link) {
         struct hikaru_output_config output_config;
         struct hikaru_change_set changes;
+        struct hikaru_output_binding *binding;
         if (!output_config_from_head(adapter, head, &output_config)) {
             return false;
         }
         if (!commit) {
             continue;
         }
-        if (!hikaru_state_prepare_output(adapter->core, hikaru_output_binding_from_wlr(adapter,
-                head->state.output)->output_id, &output_config, &changes)) {
+        binding = hikaru_output_binding_from_wlr(adapter, head->state.output);
+        if (binding == NULL ||
+            !hikaru_state_prepare_output(adapter->core, binding->output_id, &output_config, &changes)) {
             return false;
         }
         if (!hikaru_output_reconcile(adapter, &changes)) {

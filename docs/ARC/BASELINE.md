@@ -1,6 +1,6 @@
 # Hikaru Repository Baseline
 
-**Date:** 2026-09-13
+**Date:** 2026-09-14
 **Status:** TESTED for the documented baseline
 
 ## Scope
@@ -32,7 +32,7 @@ This baseline records the current repository after runtime and output integratio
 ## What Is Partial
 
 - Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
-- xdg-shell toplevels, popups, transients, clipboard, lock, IPC, and configuration exist and have headless tests. Ghostty interactive use, Firefox, physical outputs, suspend/resume, and battery measurements are not recorded.
+- xdg-shell toplevels, popups, transients, clipboard, lock, IPC, configuration, and IME relay exist and have headless tests. Ghostty interactive use, Firefox, physical outputs, suspend/resume, and battery measurements are not recorded.
 - Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
 
 ## What Is Broken or Absent
@@ -70,7 +70,7 @@ Meson
   -> hikaru_output / hikaru_shell / hikaru_lock / hikaru_input / hikaru_xwayland adapters
        -> input event -> action -> Core mutation -> ChangeSet -> reconcile -> wlroots
   -> hikaru runtime
-  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_application
+  -> test_core / test_config / test_ipc / test_runtime / test_output / test_input / test_lock / test_protocols / test_application
 ```
 
 Core remains independent of wlroots. Protocol surfaces are associated with Core
@@ -92,23 +92,23 @@ development packages. Core itself still links only the C standard library.
 
 ## Build and Test Evidence
 
-Validation on 2026-09-13:
+Validation on 2026-09-14:
 
 ```bash
 meson compile -C build
 meson test -C build --print-errorlogs
 meson test -C build/release --print-errorlogs
 meson test -C build/sanitize --print-errorlogs
-meson compile -C build/analyze
+meson compile -C build/analyzer
 ```
 
-Result: thirteen tests passed in Clang debug, GCC release werror, and GCC
+Result: fifteen tests passed in Clang debug, GCC release werror, and GCC
 ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
 and Ghostty/Firefox/physical hardware are not claimed by this baseline.
 
 This validates only the model and headless runtime. It does not validate real
-application windows, physical devices, GPU rendering, or daily-driver operation.
-Distribution dependencies were not rebuilt with sanitizers.
+interactive application windows, physical devices, GPU rendering, or daily-driver
+operation. Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Be Preserved
 
@@ -121,5 +121,5 @@ Distribution dependencies were not rebuilt with sanitizers.
 ## Must Change Next
 
 Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
-`Xwayland` is installed, and remaining IME/video/scanout work. Headless protocol
-coverage is not daily-driver certification.
+`Xwayland` is installed, in-process IME client pairing, and remaining
+video/scanout work. Headless protocol coverage is not daily-driver certification.
