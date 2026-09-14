@@ -82,6 +82,10 @@ content_type_header = custom_target('content-type server header',
   input: protocols_dir / 'staging/content-type/content-type-v1.xml',
   output: 'content-type-v1-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+tablet_header = custom_target('tablet server header',
+  input: protocols_dir / 'unstable/tablet/tablet-unstable-v2.xml',
+  output: 'tablet-unstable-v2-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 session_lock_xml = protocols_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml'
 session_lock_client_header = custom_target('session-lock client header',
   input: session_lock_xml, output: 'ext-session-lock-v1-client-protocol.h',
@@ -90,13 +94,62 @@ session_lock_protocol_code = custom_target('session-lock protocol code',
   input: session_lock_xml, output: 'ext-session-lock-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
+decoration_client_header = custom_target('xdg-decoration client header',
+  input: protocols_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
+  output: 'xdg-decoration-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+decoration_protocol_code = custom_target('xdg-decoration protocol code',
+  input: protocols_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
+  output: 'xdg-decoration-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+fractional_client_header = custom_target('fractional-scale client header',
+  input: protocols_dir / 'staging/fractional-scale/fractional-scale-v1.xml',
+  output: 'fractional-scale-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+fractional_protocol_code = custom_target('fractional-scale protocol code',
+  input: protocols_dir / 'staging/fractional-scale/fractional-scale-v1.xml',
+  output: 'fractional-scale-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+presentation_client_header = custom_target('presentation-time client header',
+  input: protocols_dir / 'stable/presentation-time/presentation-time.xml',
+  output: 'presentation-time-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+presentation_protocol_code = custom_target('presentation-time protocol code',
+  input: protocols_dir / 'stable/presentation-time/presentation-time.xml',
+  output: 'presentation-time-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+text_input_client_header = custom_target('text-input client header',
+  input: protocols_dir / 'unstable/text-input/text-input-unstable-v3.xml',
+  output: 'text-input-unstable-v3-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+text_input_protocol_code = custom_target('text-input protocol code',
+  input: protocols_dir / 'unstable/text-input/text-input-unstable-v3.xml',
+  output: 'text-input-unstable-v3-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+idle_notify_client_header = custom_target('idle-notify client header',
+  input: protocols_dir / 'staging/ext-idle-notify/ext-idle-notify-v1.xml',
+  output: 'ext-idle-notify-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+idle_notify_protocol_code = custom_target('idle-notify protocol code',
+  input: protocols_dir / 'staging/ext-idle-notify/ext-idle-notify-v1.xml',
+  output: 'ext-idle-notify-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+viewporter_client_header = custom_target('viewporter client header',
+  input: protocols_dir / 'stable/viewporter/viewporter.xml',
+  output: 'viewporter-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+viewporter_protocol_code = custom_target('viewporter protocol code',
+  input: protocols_dir / 'stable/viewporter/viewporter.xml',
+  output: 'viewporter-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
 
 hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c'],
-  xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
+  xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header, tablet_header,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
@@ -113,7 +166,7 @@ hikaru_ipc_dep = declare_dependency(
 )
 
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
-  cursor_shape_header, pointer_constraints_header,
+  cursor_shape_header, pointer_constraints_header, tablet_header,
   dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
   dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])

@@ -15,6 +15,7 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
@@ -24,6 +25,7 @@
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/types/wlr_touch.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/util/box.h>
@@ -251,6 +253,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
     struct hikaru_action action = {0};
     const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
     if (pressed && !wlr_seat_keyboard_has_grab(adapter->shell->seat) && !locked &&
+        hikaru_shell_im_keyboard_grab(adapter->shell) == NULL &&
         !shortcuts_inhibited(adapter) &&
         (resolve_mode(adapter, modifiers, symbol, &action) ||
             resolve_binding(adapter, modifiers, symbol, &action))) {
@@ -259,6 +262,12 @@ static void handle_key(struct wl_listener *listener, void *data) {
         return;
     }
     hikaru_state_input_key(adapter->shell->core, event->keycode, pressed);
+    struct wlr_input_method_keyboard_grab_v2 *grab = hikaru_shell_im_keyboard_grab(adapter->shell);
+    if (grab != NULL) {
+        adapter->forwarded_keys[event->keycode] = pressed;
+        wlr_input_method_keyboard_grab_v2_send_key(grab, event->time_msec, event->keycode, event->state);
+        return;
+    }
     adapter->forwarded_keys[event->keycode] = pressed && adapter->shell->seat->keyboard_state.focused_surface != NULL;
     wlr_seat_keyboard_notify_key(adapter->shell->seat, event->time_msec, event->keycode, event->state);
 }
@@ -266,6 +275,11 @@ static void handle_key(struct wl_listener *listener, void *data) {
 static void handle_modifiers(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, modifiers);
     (void)data;
+    struct wlr_input_method_keyboard_grab_v2 *grab = hikaru_shell_im_keyboard_grab(adapter->shell);
+    if (grab != NULL) {
+        wlr_input_method_keyboard_grab_v2_send_modifiers(grab, &adapter->keyboards->keyboard.modifiers);
+        return;
+    }
     wlr_seat_keyboard_notify_modifiers(adapter->shell->seat, &adapter->keyboards->keyboard.modifiers);
 }
 
@@ -413,6 +427,7 @@ static void handle_absolute(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, absolute);
     const struct wlr_pointer_motion_absolute_event *event = data;
     if (!isfinite(event->x) || !isfinite(event->y)) return;
+    notify_idle(adapter);
     struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE };
     wlr_cursor_absolute_to_layout_coords(adapter->cursor, &event->pointer->base,
         event->x, event->y, &action.x, &action.y);
@@ -693,12 +708,13 @@ static void update_capabilities(struct hikaru_input_adapter *adapter) {
     struct hikaru_input_binding *binding;
     wl_list_for_each(binding, &adapter->devices, link) {
         if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) ++keyboards;
-        else if (binding->device->type == WLR_INPUT_DEVICE_POINTER) ++pointers;
+        else if (binding->device->type == WLR_INPUT_DEVICE_POINTER ||
+            binding->device->type == WLR_INPUT_DEVICE_TABLET_TOOL) ++pointers;
         else if (binding->device->type == WLR_INPUT_DEVICE_TOUCH) ++touches;
     }
     hikaru_state_input_devices(adapter->shell->core, keyboards, pointers);
     hikaru_state_input_touches(adapter->shell->core, touches);
-    wlr_seat_set_keyboard(adapter->shell->seat, keyboards > 0 ? &adapter->keyboards->keyboard : NULL);
+    wlr_seat_set_keyboard(adapter->shell->seat, &adapter->keyboards->keyboard);
     wlr_seat_set_capabilities(adapter->shell->seat,
         (keyboards > 0 ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
         (pointers > 0 ? WL_SEAT_CAPABILITY_POINTER : 0) |
@@ -743,9 +759,22 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
     const bool keyboard = device->type == WLR_INPUT_DEVICE_KEYBOARD;
     const bool pointer = device->type == WLR_INPUT_DEVICE_POINTER;
     const bool touch = device->type == WLR_INPUT_DEVICE_TOUCH;
-    if (!keyboard && !pointer && !touch) return;
+    const bool tablet = device->type == WLR_INPUT_DEVICE_TABLET_TOOL;
+    const bool pad = device->type == WLR_INPUT_DEVICE_TABLET_PAD;
+    if (!keyboard && !pointer && !touch && !tablet && !pad) return;
+    if ((tablet || pad) && adapter->shell->tablet_manager != NULL) {
+        if (tablet) {
+            wlr_tablet_create(adapter->shell->tablet_manager, adapter->shell->seat, device);
+        } else {
+            wlr_tablet_pad_create(adapter->shell->tablet_manager, adapter->shell->seat, device);
+        }
+    }
+    if (pad) {
+        return;
+    }
     const struct hikaru_input_state *input = &adapter->shell->core->input;
-    if ((keyboard && input->keyboard_count >= 64) || (pointer && input->pointer_count >= 64) ||
+    if ((keyboard && input->keyboard_count >= 64) ||
+        ((pointer || tablet) && input->pointer_count >= 64) ||
         (touch && input->touch_count >= 64)) {
         fprintf(stderr, "Hikaru: input device capacity reached\n");
         return;
@@ -912,6 +941,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         hikaru_input_finish(adapter);
         return false;
     }
+    update_capabilities(adapter);
     return true;
 }
 

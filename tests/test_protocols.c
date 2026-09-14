@@ -1,0 +1,420 @@
+#include <assert.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <wayland-client.h>
+#include "xdg-shell-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "presentation-time-client-protocol.h"
+#include "text-input-unstable-v3-client-protocol.h"
+#include "ext-idle-notify-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
+
+struct proto_client {
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_seat *seat;
+    struct xdg_wm_base *wm_base;
+    struct zxdg_decoration_manager_v1 *decorations;
+    struct wp_fractional_scale_manager_v1 *fractional;
+    struct wp_presentation *presentation;
+    struct zwp_text_input_manager_v3 *text_input;
+    struct ext_idle_notifier_v1 *idle;
+    struct wp_viewporter *viewporter;
+    bool has_input_method;
+    bool has_tablet;
+    bool has_primary;
+    bool has_cursor_shape;
+    bool has_content_type;
+    bool has_security_context;
+    bool has_single_pixel;
+    bool has_idle_inhibit;
+    uint32_t configure_serial;
+    bool configured;
+    uint32_t decoration_mode;
+    bool decoration_configured;
+    uint32_t preferred_scale;
+    bool scale_received;
+    bool presentation_done;
+    bool text_entered;
+    bool idle_notified;
+    struct wl_surface *surface;
+};
+
+static void child_lifetime(pid_t parent) {
+    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    if (getppid() != parent) {
+        _exit(127);
+    }
+}
+
+static void xdg_ping(void *data, struct xdg_wm_base *wm_base, uint32_t serial) {
+    (void)data;
+    xdg_wm_base_pong(wm_base, serial);
+}
+
+static const struct xdg_wm_base_listener wm_listener = { .ping = xdg_ping };
+
+static void xdg_surface_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+    struct proto_client *client = data;
+    (void)xdg;
+    client->configure_serial = serial;
+    client->configured = true;
+}
+
+static const struct xdg_surface_listener xdg_surface_listener = { .configure = xdg_surface_configure };
+
+static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
+        struct wl_array *states) {
+    (void)data;
+    (void)toplevel;
+    (void)width;
+    (void)height;
+    (void)states;
+}
+
+static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
+    (void)data;
+    (void)toplevel;
+}
+
+static void toplevel_configure_bounds(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height) {
+    (void)data;
+    (void)toplevel;
+    (void)width;
+    (void)height;
+}
+
+static void toplevel_wm_capabilities(void *data, struct xdg_toplevel *toplevel, struct wl_array *capabilities) {
+    (void)data;
+    (void)toplevel;
+    (void)capabilities;
+}
+
+static const struct xdg_toplevel_listener toplevel_listener = {
+    .configure = toplevel_configure, .close = toplevel_close,
+    .configure_bounds = toplevel_configure_bounds, .wm_capabilities = toplevel_wm_capabilities
+};
+
+static void decoration_configure(void *data, struct zxdg_toplevel_decoration_v1 *decoration, uint32_t mode) {
+    struct proto_client *client = data;
+    (void)decoration;
+    client->decoration_mode = mode;
+    client->decoration_configured = true;
+}
+
+static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
+    .configure = decoration_configure
+};
+
+static void fractional_scale(void *data, struct wp_fractional_scale_v1 *scale, uint32_t preferred) {
+    struct proto_client *client = data;
+    (void)scale;
+    client->preferred_scale = preferred;
+    client->scale_received = true;
+}
+
+static const struct wp_fractional_scale_v1_listener fractional_listener = { .preferred_scale = fractional_scale };
+
+static void presentation_clock(void *data, struct wp_presentation *presentation, uint32_t clock_id) {
+    (void)data;
+    (void)presentation;
+    (void)clock_id;
+}
+
+static const struct wp_presentation_listener presentation_listener = { .clock_id = presentation_clock };
+
+static void feedback_sync_output(void *data, struct wp_presentation_feedback *feedback, struct wl_output *output) {
+    (void)data;
+    (void)feedback;
+    (void)output;
+}
+
+static void feedback_presented(void *data, struct wp_presentation_feedback *feedback, uint32_t tv_sec_hi,
+        uint32_t tv_sec_lo, uint32_t tv_nsec, uint32_t refresh, uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
+    struct proto_client *client = data;
+    (void)feedback;
+    (void)tv_sec_hi;
+    (void)tv_sec_lo;
+    (void)tv_nsec;
+    (void)refresh;
+    (void)seq_hi;
+    (void)seq_lo;
+    (void)flags;
+    client->presentation_done = true;
+}
+
+static void feedback_discarded(void *data, struct wp_presentation_feedback *feedback) {
+    struct proto_client *client = data;
+    (void)feedback;
+    client->presentation_done = true;
+}
+
+static const struct wp_presentation_feedback_listener feedback_listener = {
+    .sync_output = feedback_sync_output, .presented = feedback_presented, .discarded = feedback_discarded
+};
+
+static void text_enter(void *data, struct zwp_text_input_v3 *text_input, struct wl_surface *surface) {
+    struct proto_client *client = data;
+    (void)text_input;
+    (void)surface;
+    client->text_entered = true;
+}
+
+static void text_leave(void *data, struct zwp_text_input_v3 *text_input, struct wl_surface *surface) {
+    (void)data;
+    (void)text_input;
+    (void)surface;
+}
+
+static void text_preedit(void *data, struct zwp_text_input_v3 *text_input, const char *text,
+        int32_t begin, int32_t end) {
+    (void)data;
+    (void)text_input;
+    (void)text;
+    (void)begin;
+    (void)end;
+}
+
+static void text_commit(void *data, struct zwp_text_input_v3 *text_input, const char *text) {
+    (void)data;
+    (void)text_input;
+    (void)text;
+}
+
+static void text_delete(void *data, struct zwp_text_input_v3 *text_input, uint32_t before, uint32_t after) {
+    (void)data;
+    (void)text_input;
+    (void)before;
+    (void)after;
+}
+
+static void text_done(void *data, struct zwp_text_input_v3 *text_input, uint32_t serial) {
+    (void)data;
+    (void)text_input;
+    (void)serial;
+}
+
+static const struct zwp_text_input_v3_listener text_listener = {
+    .enter = text_enter, .leave = text_leave, .preedit_string = text_preedit,
+    .commit_string = text_commit, .delete_surrounding_text = text_delete, .done = text_done
+};
+
+static void idle_idled(void *data, struct ext_idle_notification_v1 *notification) {
+    struct proto_client *client = data;
+    (void)notification;
+    client->idle_notified = true;
+}
+
+static void idle_resumed(void *data, struct ext_idle_notification_v1 *notification) {
+    (void)data;
+    (void)notification;
+}
+
+static const struct ext_idle_notification_v1_listener idle_listener = {
+    .idled = idle_idled, .resumed = idle_resumed
+};
+
+static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct proto_client *client = data;
+    if (strcmp(interface, "wl_compositor") == 0) {
+        client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, "wl_shm") == 0) {
+        client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, "wl_seat") == 0) {
+        client->seat = wl_registry_bind(registry, name, &wl_seat_interface, version >= 5 ? 5 : version);
+    } else if (strcmp(interface, "xdg_wm_base") == 0) {
+        client->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+        assert(xdg_wm_base_add_listener(client->wm_base, &wm_listener, client) == 0);
+    } else if (strcmp(interface, zxdg_decoration_manager_v1_interface.name) == 0) {
+        client->decorations = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1);
+    } else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
+        client->fractional = wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(interface, wp_presentation_interface.name) == 0) {
+        client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, 1);
+        assert(wp_presentation_add_listener(client->presentation, &presentation_listener, client) == 0);
+    } else if (strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
+        client->text_input = wl_registry_bind(registry, name, &zwp_text_input_manager_v3_interface, 1);
+    } else if (strcmp(interface, ext_idle_notifier_v1_interface.name) == 0) {
+        client->idle = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, 1);
+    } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+        client->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+    } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
+        client->has_input_method = true;
+    } else if (strcmp(interface, "zwp_tablet_manager_v2") == 0) {
+        client->has_tablet = true;
+    } else if (strcmp(interface, "zwp_primary_selection_device_manager_v1") == 0) {
+        client->has_primary = true;
+    } else if (strcmp(interface, "wp_cursor_shape_manager_v1") == 0) {
+        client->has_cursor_shape = true;
+    } else if (strcmp(interface, "wp_content_type_manager_v1") == 0) {
+        client->has_content_type = true;
+    } else if (strcmp(interface, "wp_security_context_manager_v1") == 0) {
+        client->has_security_context = true;
+    } else if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0) {
+        client->has_single_pixel = true;
+    } else if (strcmp(interface, "zwp_idle_inhibit_manager_v1") == 0) {
+        client->has_idle_inhibit = true;
+    }
+}
+
+static void registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener registry_listener = {
+    .global = registry_global, .global_remove = registry_remove
+};
+
+static struct wl_buffer *make_buffer(struct wl_shm *shm) {
+    char filename[] = "/tmp/hikaru-protocol-XXXXXX";
+    const int descriptor = mkstemp(filename);
+    const int bytes = 64 * 64 * 4;
+    assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, bytes) == 0);
+    void *pixels = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
+    assert(pixels != MAP_FAILED);
+    memset(pixels, 0x22, (size_t)bytes);
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, descriptor, bytes);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 256, WL_SHM_FORMAT_ARGB8888);
+    wl_shm_pool_destroy(pool);
+    close(descriptor);
+    assert(munmap(pixels, (size_t)bytes) == 0);
+    return buffer;
+}
+
+static void wait_flag(struct wl_display *display, const bool *flag) {
+    int spins = 0;
+    while (!*flag && spins++ < 256) {
+        assert(wl_display_dispatch(display) >= 0);
+    }
+    assert(*flag);
+}
+
+static pid_t start_runtime(const char *executable, const char *directory, int *readiness_fd) {
+    int ready_pipe[2];
+    assert(pipe(ready_pipe) == 0);
+    const pid_t parent = getpid();
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        child_lifetime(parent);
+        close(ready_pipe[0]);
+        assert(dup2(ready_pipe[1], STDOUT_FILENO) >= 0);
+        close(ready_pipe[1]);
+        assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
+        assert(setenv("WLR_BACKENDS", "headless", 1) == 0);
+        assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
+        assert(setenv("WLR_HEADLESS_OUTPUTS", "1", 1) == 0);
+        assert(unsetenv("WAYLAND_SOCKET") == 0);
+        execl(executable, executable, (char *)NULL);
+        _exit(127);
+    }
+    close(ready_pipe[1]);
+    *readiness_fd = ready_pipe[0];
+    return child;
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    alarm(20);
+    char directory[] = "/tmp/hikaru-protocols-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    int readiness_fd;
+    pid_t child = start_runtime(argv[1], directory, &readiness_fd);
+    FILE *ready = fdopen(readiness_fd, "r");
+    assert(ready != NULL);
+    char line[128];
+    assert(fgets(line, sizeof(line), ready) != NULL);
+    assert(strncmp(line, "WAYLAND_DISPLAY=", 16) == 0);
+    line[strcspn(line, "\n")] = '\0';
+    fclose(ready);
+    char socket_path[256];
+    assert(snprintf(socket_path, sizeof(socket_path), "%s/%s", directory, line + 16) > 0);
+    struct wl_display *display = wl_display_connect(socket_path);
+    assert(display != NULL);
+    struct proto_client client = {0};
+    struct wl_registry *registry = wl_display_get_registry(display);
+    assert(wl_registry_add_listener(registry, &registry_listener, &client) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(client.compositor && client.shm && client.seat && client.wm_base);
+    assert(client.decorations && client.fractional && client.presentation);
+    assert(client.text_input && client.idle && client.viewporter);
+    assert(client.has_input_method && client.has_tablet && client.has_primary);
+    assert(client.has_cursor_shape && client.has_content_type && client.has_security_context);
+    assert(client.has_single_pixel && client.has_idle_inhibit);
+
+    client.surface = wl_compositor_create_surface(client.compositor);
+    struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);
+    struct xdg_toplevel *toplevel = xdg_surface_get_toplevel(xdg);
+    assert(xdg_surface_add_listener(xdg, &xdg_surface_listener, &client) == 0);
+    assert(xdg_toplevel_add_listener(toplevel, &toplevel_listener, &client) == 0);
+    xdg_toplevel_set_title(toplevel, "protocol-client");
+    struct zxdg_toplevel_decoration_v1 *decoration =
+        zxdg_decoration_manager_v1_get_toplevel_decoration(client.decorations, toplevel);
+    assert(zxdg_toplevel_decoration_v1_add_listener(decoration, &decoration_listener, &client) == 0);
+    struct wp_fractional_scale_v1 *scale =
+        wp_fractional_scale_manager_v1_get_fractional_scale(client.fractional, client.surface);
+    assert(wp_fractional_scale_v1_add_listener(scale, &fractional_listener, &client) == 0);
+    struct wp_viewport *viewport = wp_viewporter_get_viewport(client.viewporter, client.surface);
+    wp_viewport_set_destination(viewport, 64, 64);
+    wl_surface_commit(client.surface);
+    wait_flag(display, &client.configured);
+    wait_flag(display, &client.decoration_configured);
+    assert(client.decoration_mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    xdg_surface_ack_configure(xdg, client.configure_serial);
+    struct wl_buffer *buffer = make_buffer(client.shm);
+    struct wp_presentation_feedback *feedback = wp_presentation_feedback(client.presentation, client.surface);
+    assert(wp_presentation_feedback_add_listener(feedback, &feedback_listener, &client) == 0);
+    wl_surface_attach(client.surface, buffer, 0, 0);
+    wl_surface_damage_buffer(client.surface, 0, 0, 64, 64);
+    wl_surface_commit(client.surface);
+    wait_flag(display, &client.scale_received);
+    assert(client.preferred_scale >= 120);
+    wait_flag(display, &client.presentation_done);
+
+    struct zwp_text_input_v3 *text = zwp_text_input_manager_v3_get_text_input(client.text_input, client.seat);
+    assert(zwp_text_input_v3_add_listener(text, &text_listener, &client) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
+    wait_flag(display, &client.text_entered);
+    zwp_text_input_v3_enable(text);
+    zwp_text_input_v3_commit(text);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(wl_display_get_error(display) == 0);
+
+    struct ext_idle_notification_v1 *idle =
+        ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
+    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
+    wait_flag(display, &client.idle_notified);
+
+    zxdg_toplevel_decoration_v1_destroy(decoration);
+    wp_fractional_scale_v1_destroy(scale);
+    wp_viewport_destroy(viewport);
+    zwp_text_input_v3_destroy(text);
+    ext_idle_notification_v1_destroy(idle);
+    xdg_toplevel_destroy(toplevel);
+    xdg_surface_destroy(xdg);
+    wl_surface_destroy(client.surface);
+    wl_buffer_destroy(buffer);
+    assert(wl_display_roundtrip(display) >= 0);
+    assert(wl_display_get_error(display) == 0);
+    wl_display_disconnect(display);
+    assert(kill(child, SIGTERM) == 0);
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    assert(rmdir(directory) == 0);
+    puts("Application protocol globals, CSD, fractional-scale, presentation, text-input, and idle notify exercised.");
+    alarm(0);
+    return EXIT_SUCCESS;
+}

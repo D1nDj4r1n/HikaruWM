@@ -132,9 +132,16 @@ static void handle_associate(struct wl_listener *listener, void *data) {
     }
 }
 
+static bool session_unlocked(struct hikaru_shell_adapter *shell) {
+    return shell != NULL && shell->core != NULL && shell->core->lock == HIKARU_LOCK_NORMAL;
+}
+
 static void handle_dissociate(struct wl_listener *listener, void *data) {
-    (void)listener;
+    struct hikaru_xwayland_window *window = wl_container_of(listener, window, dissociate);
     (void)data;
+    if (window->xsurface->surface != NULL) {
+        hikaru_shell_release_managed(window->adapter->shell, window->xsurface->surface);
+    }
 }
 
 static void handle_request_configure(struct wl_listener *listener, void *data) {
@@ -173,10 +180,11 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
         .target_id = view_id_for_surface(window->adapter->shell, window->xsurface->surface)
     };
     (void)data;
-    if (action.target_id >= 0 &&
-        hikaru_state_apply_action(window->adapter->shell->core, &action, &changes)) {
-        hikaru_shell_reconcile(window->adapter->shell, &changes);
+    if (!session_unlocked(window->adapter->shell) || action.target_id < 0 ||
+        !hikaru_state_apply_action(window->adapter->shell->core, &action, &changes)) {
+        return;
     }
+    hikaru_shell_reconcile(window->adapter->shell, &changes);
 }
 
 static void handle_request_maximize(struct wl_listener *listener, void *data) {
@@ -184,7 +192,10 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes;
     const int view_id = view_id_for_surface(window->adapter->shell, window->xsurface->surface);
     (void)data;
-    if (view_id >= 0 && hikaru_state_view_arrangement(window->adapter->shell->core, view_id,
+    if (!session_unlocked(window->adapter->shell) || view_id < 0) {
+        return;
+    }
+    if (hikaru_state_view_arrangement(window->adapter->shell->core, view_id,
             window->xsurface->maximized_horz || window->xsurface->maximized_vert ?
                 HIKARU_ARRANGE_MAXIMIZED : HIKARU_ARRANGE_TILED, &changes)) {
         hikaru_shell_reconcile(window->adapter->shell, &changes);
@@ -196,7 +207,10 @@ static void handle_request_fullscreen(struct wl_listener *listener, void *data) 
     struct hikaru_change_set changes;
     const int view_id = view_id_for_surface(window->adapter->shell, window->xsurface->surface);
     (void)data;
-    if (view_id >= 0 && hikaru_state_view_arrangement(window->adapter->shell->core, view_id,
+    if (!session_unlocked(window->adapter->shell) || view_id < 0) {
+        return;
+    }
+    if (hikaru_state_view_arrangement(window->adapter->shell->core, view_id,
             window->xsurface->fullscreen ? HIKARU_ARRANGE_FULLSCREEN : HIKARU_ARRANGE_TILED, &changes)) {
         hikaru_shell_reconcile(window->adapter->shell, &changes);
     }
@@ -210,6 +224,9 @@ static void handle_request_move(struct wl_listener *listener, void *data) {
         .target_id = view_id_for_surface(window->adapter->shell, window->xsurface->surface)
     };
     (void)data;
+    if (!session_unlocked(window->adapter->shell)) {
+        return;
+    }
     hikaru_state_apply_action(window->adapter->shell->core, &action, &changes);
     action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
     hikaru_state_apply_action(window->adapter->shell->core, &action, &changes);
@@ -224,6 +241,9 @@ static void handle_request_resize(struct wl_listener *listener, void *data) {
         .type = HIKARU_ACTION_FOCUS_VIEW,
         .target_id = view_id_for_surface(window->adapter->shell, window->xsurface->surface)
     };
+    if (!session_unlocked(window->adapter->shell)) {
+        return;
+    }
     hikaru_state_apply_action(window->adapter->shell->core, &action, &changes);
     action = (struct hikaru_action){
         .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_RESIZE,

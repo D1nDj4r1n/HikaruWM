@@ -19,6 +19,10 @@ struct wlr_idle_inhibit_manager_v1;
 struct wlr_pointer_gestures_v1;
 struct wlr_cursor_shape_manager_v1;
 struct wlr_text_input_manager_v3;
+struct wlr_input_method_manager_v2;
+struct wlr_input_method_v2;
+struct wlr_input_method_keyboard_grab_v2;
+struct wlr_tablet_manager_v2;
 
 struct hikaru_shell_adapter {
     hikaru_state *core;
@@ -38,6 +42,9 @@ struct hikaru_shell_adapter {
     struct wlr_pointer_gestures_v1 *gestures;
     struct wlr_cursor_shape_manager_v1 *cursor_shape;
     struct wlr_text_input_manager_v3 *text_input;
+    struct wlr_input_method_manager_v2 *input_method_manager;
+    struct wlr_input_method_v2 *input_method;
+    struct wlr_tablet_manager_v2 *tablet_manager;
     struct wl_list clients;
     struct wl_list surfaces;
     struct wl_listener new_client;
@@ -56,7 +63,11 @@ struct hikaru_shell_adapter {
     struct wl_listener new_inhibitor;
     struct wl_listener new_idle_inhibitor;
     struct wl_listener new_text_input;
-    struct wl_listener cursor_shape_request;
+    struct wl_listener new_input_method;
+    struct wl_listener input_method_commit;
+    struct wl_listener input_method_grab;
+    struct wl_listener input_method_popup;
+    struct wl_listener input_method_destroy;
     struct wl_signal changed;
 };
 
@@ -69,7 +80,10 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
 bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
     struct wlr_surface *surface, int view_id, struct wlr_scene_tree *tree,
     struct wlr_scene_tree *content);
+void hikaru_shell_release_managed(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
+struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
+    struct hikaru_shell_adapter *adapter);
 
 #endif
