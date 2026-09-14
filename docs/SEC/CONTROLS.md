@@ -24,10 +24,10 @@ exposure.
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Not a substitute for seat isolation |
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
-| Clipboard / primary selection | Core stores owner client IDs only; set-selection requires focused seat client, valid serial, and NORMAL lock | Payloads are not logged; not a clipboard manager; hardware paste unvalidated |
+| Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
-| XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked | Headless xeyes/xterm map/teardown only; XWM clipboard untested |
+| XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
 | Memory | ASan/UBSan and GCC `-fanalyzer` used in development | Distribution wlroots/Wayland are not instrumented |
 
 ## Explicit non-goals

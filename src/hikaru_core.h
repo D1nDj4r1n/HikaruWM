@@ -386,6 +386,12 @@ bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, b
     struct hikaru_change_set *changes);
 bool hikaru_state_request_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
     struct hikaru_change_set *changes);
+/* XWayland may own selection without native keyboard focus. Unknown clients and
+ * non-NORMAL lock still refuse. Payloads are never stored. */
+bool hikaru_state_bridge_selection(struct hikaru_state *state, int client_id, bool has_source,
+    struct hikaru_change_set *changes);
+bool hikaru_state_bridge_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
+    struct hikaru_change_set *changes);
 void hikaru_state_clear_selection(struct hikaru_state *state);
 void hikaru_state_clear_primary_selection(struct hikaru_state *state);
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,

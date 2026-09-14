@@ -128,7 +128,8 @@ The standard data-device global is required for normal terminals. Selection
 requests use wlroots' requester-serial validation plus a focused-seat-client
 serial check and Core client ownership decision before reconciliation. The
 Core stores only selection owner identity, never clipboard contents. No clipboard
-manager is introduced. Transfers and drag/drop remain pending input validation.
+manager is introduced. XWayland may own selection without native focus; see
+[XWayland selection](0003-XWAYLAND-SELECTION-BRIDGE.md).
 
 Tests initially cover ungrabbed popups and raw subsurfaces. Fullscreen/maximize
 requests receive configure responses but are currently declined. Ghostty/foot

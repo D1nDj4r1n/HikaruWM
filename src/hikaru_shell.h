@@ -74,6 +74,8 @@ struct hikaru_shell_adapter {
     struct wl_listener input_method_popup;
     struct wl_listener input_method_destroy;
     struct wl_signal changed;
+    bool applying_selection;
+    bool applying_primary;
 };
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,

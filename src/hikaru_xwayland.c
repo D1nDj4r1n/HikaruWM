@@ -451,6 +451,13 @@ const char *hikaru_xwayland_status(const struct hikaru_xwayland_adapter *adapter
     return adapter->server_ready ? "ready" : "starting";
 }
 
+struct wl_client *hikaru_xwayland_wl_client(const struct hikaru_xwayland_adapter *adapter) {
+    if (adapter == NULL || adapter->server == NULL || adapter->server->server == NULL) {
+        return NULL;
+    }
+    return adapter->server->server->client;
+}
+
 #else
 
 bool hikaru_xwayland_init(struct hikaru_xwayland_adapter *adapter, struct hikaru_shell_adapter *shell) {
@@ -475,6 +482,11 @@ void hikaru_xwayland_finish(struct hikaru_xwayland_adapter *adapter) {
 const char *hikaru_xwayland_status(const struct hikaru_xwayland_adapter *adapter) {
     (void)adapter;
     return "disabled";
+}
+
+struct wl_client *hikaru_xwayland_wl_client(const struct hikaru_xwayland_adapter *adapter) {
+    (void)adapter;
+    return NULL;
 }
 
 #endif

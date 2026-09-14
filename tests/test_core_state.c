@@ -206,6 +206,46 @@ static void test_client_ownership(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_selection_bridge(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "headless", 800, 600));
+    const int first_client = hikaru_state_connect_client(&state);
+    const int second_client = hikaru_state_connect_client(&state);
+    const int root = hikaru_state_create_surface(&state, first_client);
+    assert(hikaru_state_surface_role(&state, root, HIKARU_SURFACE_TOPLEVEL, -1));
+    struct hikaru_change_set changes;
+    assert(hikaru_state_manage_view(&state, root, &changes) >= 0);
+    assert(hikaru_state_surface_map(&state, root, true, &changes));
+    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
+    assert(hikaru_state_bridge_selection(&state, second_client, true, &changes));
+    assert(state.selection_client_id == second_client);
+    assert(hikaru_state_bridge_primary_selection(&state, second_client, true, &changes));
+    assert(state.primary_selection_client_id == second_client);
+    assert(!hikaru_state_bridge_selection(&state, 9999, true, &changes));
+    struct hikaru_action action = { .type = HIKARU_ACTION_LOCK };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.lock == HIKARU_LOCK_LOCKING);
+    assert(!hikaru_state_bridge_selection(&state, second_client, true, &changes));
+    assert(!hikaru_state_bridge_primary_selection(&state, first_client, false, &changes));
+    assert(!hikaru_state_request_selection(&state, first_client, true, &changes));
+    action.type = HIKARU_ACTION_LOCK_READY;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.lock == HIKARU_LOCK_LOCKED);
+    assert(!hikaru_state_bridge_selection(&state, second_client, false, &changes));
+    action.type = HIKARU_ACTION_UNLOCK;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.lock == HIKARU_LOCK_NORMAL);
+    assert(hikaru_state_bridge_selection(&state, second_client, false, &changes));
+    assert(state.selection_client_id == -1);
+    assert(hikaru_state_bridge_primary_selection(&state, second_client, false, &changes));
+    assert(state.primary_selection_client_id == -1);
+    assert(hikaru_state_is_valid(&state));
+}
+
 static void test_input_actions(void) {
     hikaru_state state;
     hikaru_state_init(&state);
@@ -596,6 +636,7 @@ static void test_minimize_marks_layout_and_content(void) {
 int main(void) {
     test_input_actions();
     test_client_ownership();
+    test_selection_bridge();
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();

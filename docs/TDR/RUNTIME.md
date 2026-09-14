@@ -60,11 +60,19 @@ has no group, it restores the most recently listed hidden group.
 Clipboard and primary selection ownership live in Core as client IDs, never as
 payloads. `wl_data_device` and `zwp_primary_selection_device_v1` set-selection
 requests must come from the focused seat client with a valid serial while the
-session is NORMAL. Clearing the source, or disconnecting the owner, resets the
-Core owner. `hikaructl state` reports `selection=` and `primary=`. Hikaru is
-not a clipboard manager. Pointer drags require a valid pointer or touch grab
-serial; they are refused while locked (the source is destroyed). A live input
-protocol test transfers UTF-8 from `start_drag` through `enter`/`drop`/`receive`.
+session is NORMAL. XWayland is the exception: wlroots XWM may take ownership
+for a connected XWayland client without native view focus, still refused while
+lock is not NORMAL. Unfocused native clients cannot take ownership. Clearing
+the source, or disconnecting the owner, resets the Core owner. `hikaructl state`
+reports `selection=` and `primary=`. Hikaru is not a clipboard manager.
+wlroots 0.17 XWM requires an XWayland surface focused to read or write X11
+selections; Wayland offers are delivered to the keyboard-focused client.
+Pointer drags require a valid pointer or touch grab serial; they are refused
+while locked (the source is destroyed). A live input protocol test transfers
+UTF-8 from `start_drag` through `enter`/`drop`/`receive`. A live XWayland
+clipboard test copies UTF-8 both ways through xclip while xeyes holds X11
+focus, then restores native focus for `receive()`. See
+[XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 
 ## Input and text
 
@@ -133,7 +141,8 @@ Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
 waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
 unset. Named terminal/locker commands double-fork; the compositor does not
 `waitpid(-1)` on SIGCHLD, which would reap wlroots' XWayland intermediate
-fork. See [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md).
+fork. See [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md)
+and [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 
 ## Content type
 

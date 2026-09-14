@@ -135,3 +135,12 @@ if xwayland.found() and xterm.found()
   test('xterm xwayland lifecycle', test_application,
     args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
 endif
+xclip = find_program('xclip', required: false)
+if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
+  test_x11_clipboard = executable('test_x11_clipboard', 'test_x11_clipboard.c',
+    xdg_client_header, xdg_protocol_code,
+    primary_selection_client_header, primary_selection_protocol_code,
+    dependencies: [hikaru_input_dep, dependency('wayland-client', version: '>=1.22')],
+    c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+  test('xwayland clipboard bridge', test_x11_clipboard, timeout: 40, env: x11_env)
+endif

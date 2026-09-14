@@ -1,5 +1,6 @@
 #include "hikaru_shell.h"
 #include "hikaru_lock.h"
+#include "hikaru_xwayland.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1010,78 +1011,151 @@ static void handle_outputs_changed(struct wl_listener *listener, void *data) {
     reconcile_all(adapter);
 }
 
-static void reconcile_selection(struct hikaru_shell_adapter *adapter,
-        const struct hikaru_change_set *changes, const struct wlr_seat_request_set_selection_event *event) {
-    if (changes->flags & HIKARU_CHANGE_SELECTION) {
-        wlr_seat_set_selection(adapter->seat, event->source, event->serial);
-    }
-}
-
-static void handle_request_selection(struct wl_listener *listener, void *data) {
-    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_selection);
-    const struct wlr_seat_request_set_selection_event *event = data;
-    struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
-    if (adapter->core->lock != HIKARU_LOCK_NORMAL || focused == NULL ||
-        !wlr_seat_client_validate_event_serial(focused, event->serial)) {
-        return;
-    }
-    struct hikaru_client_binding *client;
-    wl_list_for_each(client, &adapter->clients, link) {
-        if (client->client != focused->client) {
-            continue;
-        }
-        struct hikaru_change_set changes;
-        if (hikaru_state_request_selection(adapter->core, client->client_id, event->source != NULL, &changes)) {
-            reconcile_selection(adapter, &changes, event);
-        }
-        return;
-    }
-}
-
-static void handle_selection_changed(struct wl_listener *listener, void *data) {
-    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, selection_changed);
-    (void)data;
-    if (adapter->seat->selection_source == NULL) {
-        hikaru_state_clear_selection(adapter->core);
-    }
-}
-
-static int client_id_for_seat_client(struct hikaru_shell_adapter *adapter, struct wlr_seat_client *seat_client) {
-    if (seat_client == NULL) {
+static int client_id_for_wl_client(struct hikaru_shell_adapter *adapter, struct wl_client *wl_client) {
+    if (wl_client == NULL) {
         return -1;
     }
     struct hikaru_client_binding *client;
     wl_list_for_each(client, &adapter->clients, link) {
-        if (client->client == seat_client->client) {
+        if (client->client == wl_client) {
             return client->client_id;
         }
     }
     return -1;
 }
 
+static int client_id_for_seat_client(struct hikaru_shell_adapter *adapter, struct wlr_seat_client *seat_client) {
+    return seat_client != NULL ? client_id_for_wl_client(adapter, seat_client->client) : -1;
+}
+
+static bool seat_serial_issued(struct wlr_seat *seat, uint32_t serial) {
+    struct wlr_seat_client *seat_client;
+    wl_list_for_each(seat_client, &seat->clients, link) {
+        if (wlr_seat_client_validate_event_serial(seat_client, serial)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool seat_serial_issued_to_client(struct wlr_seat *seat, struct wl_client *client, uint32_t serial) {
+    if (client == NULL) {
+        return false;
+    }
+    struct wlr_seat_client *seat_client;
+    wl_list_for_each(seat_client, &seat->clients, link) {
+        if (seat_client->client == client && wlr_seat_client_validate_event_serial(seat_client, serial)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool authorize_selection(struct hikaru_shell_adapter *adapter, uint32_t serial,
+        int *client_id, bool *native) {
+    if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        return false;
+    }
+    struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
+    if (focused != NULL && wlr_seat_client_validate_event_serial(focused, serial)) {
+        *client_id = client_id_for_seat_client(adapter, focused);
+        *native = true;
+        return *client_id >= 0;
+    }
+    /* wlroots 0.17 XWM calls wlr_seat_request_set_selection with a NULL seat
+     * client and wl_display_next_serial(), or with a serial issued to the
+     * XWayland wl_client while a native window is focused. Unfocused native
+     * clients still fail: their serial was issued, but not to XWayland. */
+    struct wl_client *xclient = hikaru_xwayland_wl_client(adapter->xwayland);
+    const bool xwayland_serial = seat_serial_issued_to_client(adapter->seat, xclient, serial);
+    const bool issued = seat_serial_issued(adapter->seat, serial);
+    if (xclient != NULL && (xwayland_serial || !issued)) {
+        *client_id = client_id_for_wl_client(adapter, xclient);
+        *native = false;
+        return *client_id >= 0;
+    }
+    return false;
+}
+
+static void record_xwayland_primary_owner(struct hikaru_shell_adapter *adapter) {
+    struct wl_client *xclient = hikaru_xwayland_wl_client(adapter->xwayland);
+    const int client_id = client_id_for_wl_client(adapter, xclient);
+    if (client_id < 0) {
+        return;
+    }
+    struct hikaru_change_set changes;
+    hikaru_state_bridge_primary_selection(adapter->core, client_id, true, &changes);
+}
+
+static void handle_request_selection(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_selection);
+    const struct wlr_seat_request_set_selection_event *event = data;
+    if (adapter->applying_selection ||
+        (event->source != NULL && event->source == adapter->seat->selection_source)) {
+        return;
+    }
+    int client_id;
+    bool native;
+    if (!authorize_selection(adapter, event->serial, &client_id, &native)) {
+        return;
+    }
+    struct hikaru_change_set changes;
+    const bool ok = native ?
+        hikaru_state_request_selection(adapter->core, client_id, event->source != NULL, &changes) :
+        hikaru_state_bridge_selection(adapter->core, client_id, event->source != NULL, &changes);
+    if (!ok || !(changes.flags & HIKARU_CHANGE_SELECTION)) {
+        return;
+    }
+    adapter->applying_selection = true;
+    wlr_seat_set_selection(adapter->seat, event->source, event->serial);
+    adapter->applying_selection = false;
+}
+
+static void handle_selection_changed(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, selection_changed);
+    (void)data;
+    if (!adapter->applying_selection && adapter->seat->selection_source == NULL) {
+        hikaru_state_clear_selection(adapter->core);
+    }
+}
+
 static void handle_request_primary(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, request_primary);
     const struct wlr_seat_request_set_primary_selection_event *event = data;
-    struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
-    if (adapter->core->lock != HIKARU_LOCK_NORMAL || focused == NULL ||
-        !wlr_seat_client_validate_event_serial(focused, event->serial)) {
+    if (adapter->applying_primary ||
+        (event->source != NULL && event->source == adapter->seat->primary_selection_source)) {
         return;
     }
-    const int client_id = client_id_for_seat_client(adapter, focused);
-    struct hikaru_change_set changes;
-    if (client_id >= 0 &&
-        hikaru_state_request_primary_selection(adapter->core, client_id, event->source != NULL, &changes) &&
-        (changes.flags & HIKARU_CHANGE_PRIMARY)) {
-        wlr_seat_set_primary_selection(adapter->seat, event->source, event->serial);
+    int client_id;
+    bool native;
+    if (!authorize_selection(adapter, event->serial, &client_id, &native)) {
+        return;
     }
+    struct hikaru_change_set changes;
+    const bool ok = native ?
+        hikaru_state_request_primary_selection(adapter->core, client_id, event->source != NULL, &changes) :
+        hikaru_state_bridge_primary_selection(adapter->core, client_id, event->source != NULL, &changes);
+    if (!ok || !(changes.flags & HIKARU_CHANGE_PRIMARY)) {
+        return;
+    }
+    adapter->applying_primary = true;
+    wlr_seat_set_primary_selection(adapter->seat, event->source, event->serial);
+    adapter->applying_primary = false;
 }
 
 static void handle_primary_changed(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, primary_changed);
     (void)data;
+    if (adapter->applying_primary) {
+        return;
+    }
     if (adapter->seat->primary_selection_source == NULL) {
         hikaru_state_clear_primary_selection(adapter->core);
+        return;
     }
+    /* wlroots 0.17 XWM calls wlr_seat_set_primary_selection directly for
+     * X11→Wayland primary, bypassing request_set_primary_selection. */
+    record_xwayland_primary_owner(adapter);
 }
 
 static void handle_request_drag(struct wl_listener *listener, void *data) {
