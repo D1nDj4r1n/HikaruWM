@@ -63,9 +63,9 @@ inhibits shortcuts. Pointer constraints are activated only by the input adapter
 when the constrained surface has pointer focus. Locked constraints do not
 update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
 pointer events are still sent. Confined constraints clip layout motion to the
-constraint region, or to the surface box when the region is empty. Swipe
-gestures on the cursor are forwarded to `zwp_pointer_gestures_v1` while the
-session is NORMAL.
+constraint region, or to the surface box when the region is empty. Swipe,
+pinch, and hold gestures on the cursor are forwarded to `zwp_pointer_gestures_v1`
+while the session is NORMAL.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still
@@ -78,6 +78,8 @@ wlroots commit are allowed. Activation is refused while lock is not NORMAL.
 A second connection may bind the manager; extras receive `unavailable`.
 Client codegen uses `protocols/input-method-unstable-v2.xml` vendored from
 wlroots 0.17.1 because wayland-protocols only ships input-method-v1.
+IM popup surfaces sit in a scene subsurface tree and receive
+`text_input_rectangle` from the enabled text-input cursor rectangle.
 
 ## Locking
 

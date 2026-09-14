@@ -123,7 +123,7 @@ operation. Distribution dependencies were not rebuilt with sanitizers.
 
 ## Must Change Next
 
-Next: IM popup surface placement if the protocol client can drive it, then
-Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
-`Xwayland` is installed, and remaining video/scanout work. Headless
-protocol coverage is not daily-driver certification.
+Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
+`Xwayland` is installed, and remaining video/scanout work. Headless IME
+pairing, keyboard grab, and popup rectangle coverage is not daily-driver
+certification.

@@ -325,6 +325,8 @@ struct im_object {
 struct im_globals {
     struct zwp_input_method_manager_v2 *manager;
     struct wl_seat *seat;
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
 };
 
 static void im_activate(void *data, struct zwp_input_method_v2 *method) {
@@ -386,6 +388,29 @@ static const struct zwp_input_method_v2_listener im_listener = {
     .unavailable = im_unavailable
 };
 
+struct im_popup_state {
+    bool rectangle;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+};
+
+static void im_popup_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
+        int32_t x, int32_t y, int32_t width, int32_t height) {
+    struct im_popup_state *state = data;
+    (void)popup;
+    state->x = x;
+    state->y = y;
+    state->width = width;
+    state->height = height;
+    state->rectangle = true;
+}
+
+static const struct zwp_input_popup_surface_v2_listener im_popup_listener = {
+    .text_input_rectangle = im_popup_rectangle
+};
+
 static void im_registry_global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     struct im_globals *im = data;
@@ -393,6 +418,10 @@ static void im_registry_global(void *data, struct wl_registry *registry, uint32_
         im->manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0) {
         im->seat = wl_registry_bind(registry, name, &wl_seat_interface, version >= 5 ? 5 : version);
+    } else if (strcmp(interface, wl_compositor_interface.name) == 0) {
+        im->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0) {
+        im->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     }
 }
 
@@ -696,6 +725,7 @@ int main(int argc, char **argv) {
     assert(wl_registry_add_listener(im_registry, &im_registry_listener, &im_globals) == 0);
     assert(wl_display_roundtrip(im_display) >= 0);
     assert(im_globals.manager != NULL && im_globals.seat != NULL);
+    assert(im_globals.compositor != NULL && im_globals.shm != NULL);
 
     struct im_object im = {0};
     struct zwp_input_method_v2 *method =
@@ -720,10 +750,32 @@ int main(int argc, char **argv) {
     assert(wl_display_get_error(display) == 0);
     assert(wl_display_get_error(im_display) == 0);
 
+    zwp_text_input_v3_set_cursor_rectangle(text, 4, 8, 16, 20);
+    zwp_text_input_v3_commit(text);
+    assert(wl_display_roundtrip(display) >= 0);
+
+    struct wl_surface *im_surface = wl_compositor_create_surface(im_globals.compositor);
+    struct wl_buffer *im_buffer = make_buffer(im_globals.shm);
+    struct im_popup_state popup_state = {0};
+    struct zwp_input_popup_surface_v2 *popup =
+        zwp_input_method_v2_get_input_popup_surface(method, im_surface);
+    assert(zwp_input_popup_surface_v2_add_listener(popup, &im_popup_listener, &popup_state) == 0);
+    wl_surface_attach(im_surface, im_buffer, 0, 0);
+    wl_surface_damage_buffer(im_surface, 0, 0, 64, 64);
+    wl_surface_commit(im_surface);
+    wait_flag_pair(display, im_display, &popup_state.rectangle);
+    assert(popup_state.x == 4 && popup_state.y == 8);
+    assert(popup_state.width == 16 && popup_state.height == 20);
+
+    zwp_input_popup_surface_v2_destroy(popup);
+    wl_surface_destroy(im_surface);
+    wl_buffer_destroy(im_buffer);
     zwp_input_method_v2_destroy(extra_method);
     zwp_input_method_v2_destroy(method);
     zwp_input_method_manager_v2_destroy(im_globals.manager);
     wl_seat_destroy(im_globals.seat);
+    wl_shm_destroy(im_globals.shm);
+    wl_compositor_destroy(im_globals.compositor);
     wl_registry_destroy(im_registry);
     assert(wl_display_roundtrip(im_display) >= 0);
     wl_display_disconnect(im_display);
@@ -767,7 +819,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, and idle notify exercised.");
+    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }
