@@ -436,9 +436,55 @@ static void test_output_layout_and_move(void) {
     struct hikaru_action action = { .type = HIKARU_ACTION_MOVE_OUTPUT, .target_id = -1 };
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.views[0].workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[1].id);
     action.target_id = -2;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.views[0].workspace_index == 0);
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_output_reenable_workspace_and_same_workspace_move(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 1024, 768));
+    assert(state.outputs[0].workspace_index == 0 && state.outputs[1].workspace_index == 0);
+    assert(hikaru_state_add_view(&state, "terminal", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(state.focus.output_id == state.outputs[0].id);
+    struct hikaru_change_set changes;
+    struct hikaru_action action = { .type = HIKARU_ACTION_MOVE_OUTPUT, .target_id = -1 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.output_id == state.outputs[1].id);
+    struct hikaru_view_presentation presentation;
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
+    assert(presentation.output_id == state.outputs[1].id);
+    action.target_id = -2;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.output_id == state.outputs[0].id);
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "development"));
+    assert(hikaru_state_add_sheet(&state, 1, "code"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 1024, 768));
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(hikaru_state_add_view(&state, "terminal", 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, 0));
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(hikaru_state_disable_output(&state, 1));
+    assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);
+    assert(state.outputs[0].workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.focus.view_index == 0);
+    assert(hikaru_state_configure_output(&state, 1, 1024, 768));
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE);
+    assert(state.outputs[0].workspace_index == 1);
+    assert(state.outputs[1].workspace_index == 0);
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.views[0].workspace_index == 1);
     assert(hikaru_state_is_valid(&state));
 }
 
@@ -554,6 +600,7 @@ int main(void) {
     test_move_grab_stays_output_relative();
     test_arrangement_restore_and_titles();
     test_output_layout_and_move();
+    test_output_reenable_workspace_and_same_workspace_move();
     test_minimize_marks_layout_and_content();
     test_client_phases_and_group_focus();
     hikaru_state state;

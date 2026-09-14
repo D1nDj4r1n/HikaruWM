@@ -192,6 +192,36 @@ static const char *surface_phase_name(enum hikaru_surface_phase phase) {
     return "unknown";
 }
 
+static bool ipc_set_output_enabled(hikaru_state *core, struct hikaru_output_adapter *outputs,
+        int output_id, bool enabled) {
+    const int index = hikaru_state_output_index_from_id(core, output_id);
+    if (index < 0) {
+        return false;
+    }
+    struct hikaru_output_config config = {
+        .width = core->outputs[index].width,
+        .height = core->outputs[index].height,
+        .refresh_mhz = core->outputs[index].refresh_mhz,
+        .scale = core->outputs[index].scale,
+        .transform = core->outputs[index].transform,
+        .enabled = enabled,
+        .x = core->outputs[index].layout_x,
+        .y = core->outputs[index].layout_y,
+        .custom_position = core->outputs[index].layout_explicit
+    };
+    struct hikaru_change_set changes;
+    if (!hikaru_state_prepare_output(core, output_id, &config, &changes)) {
+        return false;
+    }
+    if (changes.flags == 0) {
+        return true;
+    }
+    if (outputs != NULL) {
+        return hikaru_output_reconcile(outputs, &changes);
+    }
+    return hikaru_state_finish_output(core, &changes, true);
+}
+
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
         struct hikaru_shell_adapter *shell, const char *command, char *reply, size_t reply_size) {
     if (core == NULL || command == NULL || reply == NULL || reply_size < 8) {
@@ -227,9 +257,10 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     scanout = binding->scanout_frames;
                 }
             }
-            APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
+            APPEND("output id=%d name=%s state=%d enabled=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
                 "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
-                output->id, output->name, output->state, output->width, output->height, (double)output->scale,
+                output->id, output->name, output->state,
+                output->state == HIKARU_OUTPUT_ACTIVE, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
@@ -360,6 +391,25 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     return (int)used | flags;
                 }
             }
+        }
+    } else if (strncmp(command, "output-disable", 14) == 0 || strncmp(command, "output-enable", 13) == 0) {
+        const bool enable = strncmp(command, "output-enable", 13) == 0;
+        const char *rest = command + (enable ? 13 : 14);
+        while (*rest == ' ') {
+            rest += 1;
+        }
+        char identity[64];
+        char extra[8];
+        int output_id = -1;
+        const int matched = sscanf(rest, "%63s %7s", identity, extra);
+        if (matched != 1 || !ipc_parse_count(identity, 0, INT_MAX - 1, &output_id)) {
+            APPEND("ERR unknown-output\n");
+        } else if (core->lock != HIKARU_LOCK_NORMAL) {
+            APPEND("ERR action-rejected\n");
+        } else if (!ipc_set_output_enabled(core, outputs, output_id, enable)) {
+            APPEND("ERR output-rejected\n");
+        } else {
+            APPEND("OK output-%s id=%d\n", enable ? "enable" : "disable", output_id);
         }
     } else {
         APPEND("ERR unknown-command\n");

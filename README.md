@@ -60,9 +60,10 @@ rmdir "$runtime_dir"
 
 The process prints `WAYLAND_DISPLAY=...` when ready. Stop it with Ctrl+C.
 `hikaructl` talks to `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600).
-Inspect with `hikaructl views` / `focus` / `clients`. Mutate with
-`hikaructl action sheet 2` and related allowlisted actions. Use
-`WLR_HEADLESS_OUTPUTS=0` to check operation with no outputs.
+Inspect with `hikaructl views` / `focus` / `clients` / `outputs`. Mutate with
+`hikaructl action sheet 2`, `hikaructl action move-output-next`, and
+`hikaructl output-disable ID`. Use `WLR_HEADLESS_OUTPUTS=0` to check operation
+with no outputs.
 
 Default terminal launch (Super+Return) looks up `ghostty` on PATH. That command
 is configuration data, not a compositor API.

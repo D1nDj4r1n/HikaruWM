@@ -42,7 +42,12 @@ focus, lock, or layout truth.
 Logical geometry is derived from committed output configuration. Packed outputs
 are placed left-to-right and shifted past explicit `zwlr_output_manager_v1`
 boxes when they would overlap. New outputs take the lowest workspace that does
-not already have an output, otherwise workspace 0.
+not already have an output, otherwise workspace 0. Disabling an output keeps
+its identity; remaining enabled outputs may be reassigned so the focused
+workspace stays visible. Re-enabling an output that would share a workspace
+with another enabled output takes the lowest unused workspace when one exists.
+`MOVE_OUTPUT` assigns the view to the target output's workspace and focuses
+that output even if two heads currently share a workspace.
 
 View presentation is derived from the active sheet, group hide, minimize,
 arrangement, and lock phase. FULL layout shows one view. Minimize hides a view
@@ -76,7 +81,9 @@ report lifecycle phases. `lock` requests external locker spawn. `reload`
 applies the search-path file before the reply and reports `reload-applied` or
 `reload-rejected`. A present invalid file is not skipped for a later path.
 `action` applies an allowlisted Core action (the same pipeline as keyboard
-binds) and reconciles the shell. IPC never executes a shell command string.
+binds) and reconciles the shell. `output-disable ID` and `output-enable ID`
+apply Core output transactions and reconcile the backend; they are refused
+while the session is not NORMAL. IPC never executes a shell command string.
 Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
 a reply begins with `ERR`.
 `views` reports minimize, committed content-type, and a fullscreen video/game

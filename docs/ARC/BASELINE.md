@@ -31,7 +31,7 @@ This baseline records the current repository after runtime and output integratio
 
 ## What Is Partial
 
-- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
+- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, `zwlr_output_manager_v1`, and mapped-client disable/re-enable plus move-output. Physical DRM modesets, physical hotplug, nested operation, and Ghostty-on-hardware migration are unvalidated.
 - xdg-shell toplevels, popups, transients, clipboard, lock, IPC (inspect and
   allowlisted Core actions), configuration, and IME relay exist and have
   headless tests. Ghostty interactive use, Firefox, physical outputs,

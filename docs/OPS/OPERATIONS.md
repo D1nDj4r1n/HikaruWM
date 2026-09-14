@@ -42,6 +42,7 @@ XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
 ```text
 hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
          clients|surfaces|input|renderer|damage|security|lock|reload
+         output-disable ID|output-enable ID
          action ACTION [ARG]
 ```
 
@@ -51,8 +52,10 @@ file is rejected (`ERR reload-rejected`) and keeps the running session.
 `action` mutates Core through the same action types as key bindings (sheets,
 workspaces, marks, groups, layout, focus, fullscreen, minimize, and so on).
 It does not run a shell. `action terminal` launches the configured terminal
-name; `action stop` terminates the session. hikaructl exits 1 when the
-compositor replies `ERR`.
+name; `action stop` terminates the session. `output-disable ID` and
+`output-enable ID` toggle a Core output through the same transaction path as
+wlr-output-management apply. hikaructl exits 1 when the compositor replies
+`ERR`.
 
 ## Failure
 

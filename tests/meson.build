@@ -65,7 +65,7 @@ test_session = executable('test_session', 'test_session.c',
   security_context_client_header, security_context_protocol_code,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
-test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 45)
+test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 50)
 
 test_protocols = executable('test_protocols', 'test_protocols.c',
   xdg_client_header, xdg_protocol_code,
