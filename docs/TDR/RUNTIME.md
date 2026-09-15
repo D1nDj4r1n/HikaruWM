@@ -88,6 +88,11 @@ applies the search-path file before the reply and reports `reload-applied` or
 binds) and reconciles the shell. IPC never executes a shell command string.
 Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
 a reply begins with `ERR`.
+The prefix is accumulated across reads. Empty and non-newline-terminated
+replies fail; sends handle partial writes and EINTR, and reads handle EINTR.
+`tests/test_ctl_transport.c` injects deterministic transport faults without
+network syscalls; `tests/test_ctl.py` checks real Unix streams where permitted.
+There is not yet a complete response-frame validator or transaction deadline.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `renderer`/`damage`/`outputs` include `scanout=` from
 wlroots `prev_scanout` after commit (0 on Pixman headless).
@@ -98,3 +103,29 @@ wlroots `prev_scanout` after commit (0 on Pixman headless).
 until the surface commits, then Core `view.content_type` is updated. Destroying
 the content-type object pending-resets to none on the next commit. This is a
 hint, not a compositor policy change and not a scanout guarantee.
+
+## Reload transaction gap
+
+Review on 2026-09-15: `runtime_reload` calls `hikaru_config_apply_state` on the
+live Core. That function renames/adds workspaces and sheets and changes layouts
+incrementally; a later capacity failure has no rollback. The runtime then
+replaces config before compiling/applying the keymap, logs a keymap failure,
+and still returns success. Both paths are unchanged in PR #6.
+
+Next slice must stage Core/config and compiled keymaps, validate all capacity
+and naming changes, then publish together with defined rollback for device
+application failures. Test failure after earlier workspace/sheet mutations and
+invalid XKB layout alongside changed bindings. Failed reload must leave Core,
+bindings and actual device keymaps coherent. Add explicit semantics for renamed
+or removed live workspaces rather than silently relabeling or dropping them.
+
+## Multi-output transaction gap
+
+`apply_output_configuration(..., false)` validates numeric configuration values
+but does not test modes against the backend. Apply processes heads sequentially;
+failure on a later head does not roll back earlier heads. Single-output Core
+prepare/finish is useful but is not whole-configuration atomicity. This is
+unchanged in PR #6. Validate the whole request first, test backend states using
+the actual pinned API, and specify rollback/recovery after partial commit.
+Regression: two active heads, first accepted and second rejected; verify all
+reported Core/layout/backend state and the protocol reply agree afterwards.

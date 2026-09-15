@@ -6,6 +6,12 @@ terminal compatibility target, not a dependency or a special protocol client.
 
 ## Current status
 
+**Daily-driver readiness is blocked by known IPC and lock-acknowledgement
+defects.** See [the review and acceptance plan](docs/DES/DAILY-DRIVER.md).
+For isolated evaluation inside an existing Wayland session, follow
+[the session runbook](docs/RUN/SESSION.md#isolated-evaluation-inside-sway).
+`python3 scripts/hikaru-preflight.py --profile build` checks prerequisites only.
+
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
 renderer, seat, xdg-shell, data devices, and additional application protocols,

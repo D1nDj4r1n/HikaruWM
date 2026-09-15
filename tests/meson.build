@@ -40,6 +40,12 @@ test('runtime help', hikaru_runtime, args: ['--help'])
 test('hikaructl version', hikaructl, args: ['--version'])
 test('hikaructl help', hikaructl, args: ['--help'])
 
+test_ctl_transport = executable('test_ctl_transport', 'test_ctl_transport.c',
+  c_args: ['-UNDEBUG', '-DHIKARU_VERSION="' + meson.project_version() + '"'])
+test('hikaructl transport faults', test_ctl_transport)
+test('hikaructl Unix stream replies', find_program('python3'),
+  args: [files('test_ctl.py'), hikaructl], timeout: 30)
+
 test_output = executable(
   'test_output',
   'test_output_lifecycle.c',

@@ -89,31 +89,52 @@ int main(int argc, char **argv) {
         close(fd);
         return 1;
     }
-    if (send(fd, command, strlen(command), 0) < 0) {
-        perror("hikaructl: send");
+    size_t sent = 0;
+    while (sent < used) {
+        const ssize_t bytes = send(fd, command + sent, used - sent, MSG_NOSIGNAL);
+        if (bytes < 0 && errno == EINTR) {
+            continue;
+        }
+        if (bytes <= 0) {
+            perror("hikaructl: send");
+            close(fd);
+            return 1;
+        }
+        sent += (size_t)bytes;
+    }
+    if (shutdown(fd, SHUT_WR) != 0) {
+        perror("hikaructl: shutdown");
         close(fd);
         return 1;
     }
-    shutdown(fd, SHUT_WR);
     char buffer[8192];
-    ssize_t bytes;
-    int status = 0;
-    int first = 1;
-    while ((bytes = recv(fd, buffer, sizeof(buffer), 0)) > 0) {
-        if (first) {
-            if (bytes >= 3 && memcmp(buffer, "ERR", 3) == 0) {
-                status = 1;
-            }
-            first = 0;
+    char prefix[3];
+    size_t prefix_length = 0;
+    char last = '\0';
+    for (;;) {
+        const ssize_t bytes = recv(fd, buffer, sizeof(buffer), 0);
+        if (bytes < 0 && errno == EINTR) {
+            continue;
         }
+        if (bytes < 0) {
+            perror("hikaructl: recv");
+            close(fd);
+            return 1;
+        }
+        if (bytes == 0) break;
+        for (size_t index = 0; index < (size_t)bytes && prefix_length < sizeof(prefix); ++index) {
+            prefix[prefix_length++] = buffer[index];
+        }
+        last = buffer[bytes - 1];
         if (fwrite(buffer, 1, (size_t)bytes, stdout) != (size_t)bytes) {
             close(fd);
             return 1;
         }
     }
     close(fd);
-    if (bytes < 0) {
+    if (prefix_length == 0 || last != '\n') {
+        fprintf(stderr, "hikaructl: empty or truncated reply\n");
         return 1;
     }
-    return status;
+    return prefix_length == sizeof(prefix) && memcmp(prefix, "ERR", sizeof(prefix)) == 0 ? 1 : 0;
 }

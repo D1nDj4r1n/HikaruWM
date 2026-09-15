@@ -121,8 +121,37 @@ operation. Distribution dependencies were not rebuilt with sanitizers.
 - stable naming and project identity
 - focused Meson regression execution
 
+## Daily-driver review (2026-09-15)
+
+The modules cover Core, configuration, IPC/CLI, runtime, outputs, input, shell,
+session lock and XWayland. Core is independently compilable; the Meson graph
+still resolves all runtime dependencies even for a Core-only test run. A small
+explicit Core-only build option would improve contributor testing without
+weakening the default compositor build. Do not relax the wlroots 0.17 range to
+make a rolling distro build; update the adapter deliberately or provide an
+isolated supported dependency set.
+
+The architecture is broadly aligned with the owner's workflow, but these
+boundaries need work: live configuration mutation vs staging, lock state vs
+protected presentation, asynchronous IPC vs parser/actions, and per-head
+transactions vs whole output configurations. Core and shell are large modules;
+split by tested domain only when fixing one of these boundaries, not as a rewrite.
+Fixed capacities are legitimate bounds but must be tested at exhaustion; the
+reply buffer currently cannot report the entire allowed state. Layout also
+needs client min/max-size constraints and keyboard resize acceptance.
+
+Main still inherits parent DISPLAY and input uses waitpid(-1). PR #6 at
+`dfa562a5` addresses environment/child ownership and adds IME, drag/lock,
+selection bridging and application tests. Its source changes must be integrated
+with the new output/CLI regressions and tested as one tree. Its reported 24-test
+matrix is historical branch evidence, not a local run in this environment.
+
+No changes here merge PR #6 or certify it. Current prioritized findings and
+behavior comparisons are maintained in [daily-driver acceptance](../DES/DAILY-DRIVER.md),
+with security mechanisms in SEC and reconfiguration mechanics in TDR.
+
 ## Must Change Next
 
-Next: Ghostty/Firefox interactive acceptance, physical outputs, X11 apps when
-`Xwayland` is installed, in-process IME client pairing, and remaining
-video/scanout work. Headless protocol coverage is not daily-driver certification.
+Next: asynchronous IPC and protected-frame lock acknowledgement, atomic reload
+and output configuration, then integration/application/hardware acceptance.
+Headless protocol coverage is not daily-driver certification.
