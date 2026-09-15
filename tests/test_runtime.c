@@ -10,6 +10,7 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -699,6 +700,14 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     assert(snprintf(socket_path, sizeof(socket_path), "%s/%s", directory, line + 16) > 0);
     struct stat socket_stat;
     assert(stat(socket_path, &socket_stat) == 0 && S_ISSOCK(socket_stat.st_mode));
+    /* A silent IPC peer must not stop Wayland roundtrips, mapping or frames. */
+    struct sockaddr_un ipc_address = { .sun_family = AF_UNIX };
+    const int ipc_length = snprintf(ipc_address.sun_path, sizeof(ipc_address.sun_path),
+        "%s/hikaru-%s.sock", directory, line + 16);
+    assert(ipc_length > 0 && (size_t)ipc_length < sizeof(ipc_address.sun_path));
+    const int silent_ipc = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(silent_ipc >= 0);
+    assert(connect(silent_ipc, (struct sockaddr *)&ipc_address, sizeof(ipc_address)) == 0);
     assert(unsetenv("WAYLAND_SOCKET") == 0);
     struct wl_display *display = wl_display_connect(socket_path);
     assert(display != NULL);
@@ -719,6 +728,7 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     }
     exercise_surfaces(display, &client, directory);
     exercise_xdg(display, &client, directory, output_count > 0);
+    close(silent_ipc);
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
     assert(surface != NULL);
     wl_surface_commit(surface);

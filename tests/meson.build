@@ -23,6 +23,10 @@ test_ipc = executable(
 )
 test('ipc diagnostics', test_ipc)
 
+test_ipc_transport = executable('test_ipc_transport', 'test_ipc_transport.c',
+  dependencies: hikaru_shell_dep, c_args: ['-UNDEBUG'])
+test('ipc event loop and transport faults', test_ipc_transport, timeout: 15)
+
 test_runtime = executable(
   'test_runtime',
   'test_runtime.c',
