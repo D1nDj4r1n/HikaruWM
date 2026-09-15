@@ -1,6 +1,6 @@
 # Hikaru Staged Completion Gates
 
-**Assessment date:** 2026-09-14
+**Assessment date:** 2026-09-15
 **Repository version:** `0.1.0`
 **Overall status:** IN PROGRESS
 
@@ -11,6 +11,44 @@ here. All outstanding acceptance work remains explicit, including Ghostty on
 physical hardware.
 
 ## Evidence
+
+- **Packed-output overlap regression (2026-09-15, baseline `b6acb590`):**
+  With an explicit 800-pixel output at `(0,0)` followed by two packed 800-pixel
+  outputs, both packed outputs resolved to `x=800`. The new model regression
+  failed before the fix and passes with packed positions `800` and `1600`.
+  Geometry now continues from the preceding packed output's resolved right
+  edge. Tests cover all three discovery positions for the explicit output,
+  disable/re-enable/removal, scaled/rotated obstacles, vertical edge contact,
+  query purity, and rejection of an unrepresentable right edge. The complete
+  Core test executable passed with GCC 13.3 strict warnings in default and
+  `-O2` builds, and ASan/UBSan with `ASAN_OPTIONS=detect_leaks=0`; GCC
+  `-fanalyzer -Werror` compiled Core without diagnostics. LeakSanitizer failed
+  because the execution environment uses ptrace, so leak checking is not
+  claimed. The production patch also applied to PR #6's Core at `dfa562a5`;
+  its Core suite passed after inserting the same new test cases (the test-file
+  hunk needs integration because that branch added tests at the same location).
+  No gate advances: Meson, Ninja, Wayland/wlroots development dependencies,
+  and a graphics session are unavailable here; APT dependency setup failed on
+  setgroups/setuid permissions. Full Meson, protocol, adapter, application,
+  and hardware validation must run in a supported environment.
+
+  Reproduce the renderer-independent checks from the repository root:
+
+  ```sh
+  mkdir -p build/core-check
+  cc -std=c11 -Wall -Wextra -Wpedantic -Werror -Isrc \
+    src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core
+  build/core-check/test_core
+  cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc \
+    src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core_release
+  build/core-check/test_core_release
+  cc -std=c11 -g -O1 -Wall -Wextra -Wpedantic -Werror \
+    -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
+    -Isrc src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core_sanitize
+  ASAN_OPTIONS=detect_leaks=0 build/core-check/test_core_sanitize
+  cc -std=c11 -Wall -Wextra -Wpedantic -Werror -fanalyzer -Isrc \
+    -c src/hikaru_core.c -o build/core-check/core_analysis.o
+  ```
 
 - **E15 - Configuration reload result and search-path honesty (2026-09-14):** `hikaructl reload` applies configuration before the socket reply and reports `OK reload-applied` or `ERR reload-rejected`. hikaructl exits 1 when a reply begins with `ERR`. A present but invalid file in the search path is no longer skipped in favor of `/etc` or compiled defaults. The session client wrote `$XDG_CONFIG_HOME/hikaru/hikaru.conf`, reloaded to `workspace coding` / `layout stack`, then proved `layout spiral` was rejected without losing that session. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
 - **E14 - Allowlisted hikaructl Core actions and group restore (2026-09-14):** `hikaructl action` applies the same Core actions as keyboard binds over the existing uid/0600/`SO_PEERCRED` socket. Typed tokens only; no shell. Mutations are refused while the session is locked. Bind names (`sheet-2`) and explicit forms (`sheet 2`, `mark-set a`, `focus-view ID`) are accepted. `lock`/`reload` remain dedicated commands; `action terminal`/`action stop` request the configured terminal or session stop. Shell reconciliation follows each successful mutation. `GROUP_TOGGLE` restores a hidden group when focus is not in that group, and `action group-toggle g` can name a group. `hikaructl clients`/`surfaces` dump Core lifecycle phases. [IPC unit tests](../../tests/test_ipc.c) cover apply, rejection, and lock refusal. The [session client](../../tests/test_session.c) mapped two SHM toplevels and drove focus, sheets, marks, layout, fullscreen, groups, and optional workspace switch through hikaructl. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled after a NULL guard on numeric IPC action arguments. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.

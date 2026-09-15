@@ -41,7 +41,16 @@ focus, lock, or layout truth.
 
 Logical geometry is derived from committed output configuration. Packed outputs
 are placed left-to-right and shifted past explicit `zwlr_output_manager_v1`
-boxes when they would overlap. New outputs take the lowest workspace that does
+boxes when they would overlap. Each packed output starts at the previous active
+packed output's resolved right edge, including displacement around explicit
+boxes. The calculation is derived, independent of query order, and bounded by
+the eight-output limit. Disabled outputs reserve no space; explicit positions
+remain unchanged, including intentional overlaps between explicit outputs.
+Collision checks use widened arithmetic; an unrepresentable packed right edge
+returns failure without writing the result. Model regressions cover discovery
+order, disable/re-enable/removal, scaled and rotated obstacles, vertical edge
+contact, and the signed coordinate limit. Physical monitor acceptance remains
+outstanding. New outputs take the lowest workspace that does
 not already have an output, otherwise workspace 0.
 
 View presentation is derived from the active sheet, group hide, minimize,
