@@ -1,9 +1,12 @@
 #include "hikaru_config.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define HIKARU_MOD_SHIFT (1u << 0)
@@ -87,6 +90,17 @@ void hikaru_config_defaults(struct hikaru_config *config) {
 static bool fail_parse(struct hikaru_config *config, const char *message) {
     hikaru_copy(config->error, sizeof(config->error), message);
     return false;
+}
+
+static bool parse_number(const char *text, int minimum, int maximum, int *value) {
+    char *end = NULL;
+    errno = 0;
+    const long parsed = strtol(text, &end, 10);
+    if (text == end || *end != '\0' || errno == ERANGE || parsed < minimum || parsed > maximum) {
+        return false;
+    }
+    *value = (int)parsed;
+    return true;
 }
 
 static uint32_t parse_modifier(const char *token) {
@@ -214,18 +228,15 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
         } else if (strcmp(start, "xkb-options") == 0) {
             hikaru_copy(config->xkb_options, sizeof(config->xkb_options), argument);
         } else if (strcmp(start, "repeat-rate") == 0) {
-            config->repeat_rate = atoi(argument);
-            if (config->repeat_rate < 0 || config->repeat_rate > 200) {
+            if (!parse_number(argument, 0, 200, &config->repeat_rate)) {
                 return fail_parse(config, "repeat-rate out of range");
             }
         } else if (strcmp(start, "repeat-delay") == 0) {
-            config->repeat_delay = atoi(argument);
-            if (config->repeat_delay < 0 || config->repeat_delay > 2000) {
+            if (!parse_number(argument, 0, 2000, &config->repeat_delay)) {
                 return fail_parse(config, "repeat-delay out of range");
             }
         } else if (strcmp(start, "sheets") == 0) {
-            config->sheets_per_workspace = atoi(argument);
-            if (config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9) {
+            if (!parse_number(argument, 1, 9, &config->sheets_per_workspace)) {
                 return fail_parse(config, "sheets must be 1-9");
             }
         } else if (strcmp(start, "layout") == 0) {
@@ -277,31 +288,34 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
 }
 
 bool hikaru_config_load_path(struct hikaru_config *config, const char *path) {
-    FILE *file = fopen(path, "r");
-    if (file == NULL) {
+    /* A FIFO/device must not block the compositor during a reload. Check the
+     * opened descriptor, not the path before opening (which can change). */
+    const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) {
         return fail_parse(config, "unable to open configuration");
     }
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
+    struct stat metadata;
+    if (fstat(fd, &metadata) != 0 || !S_ISREG(metadata.st_mode) ||
+        metadata.st_size < 0 || metadata.st_size > 65536) {
+        close(fd);
+        return fail_parse(config, "configuration must be a regular file of at most 65536 bytes");
+    }
+    FILE *file = fdopen(fd, "r");
+    if (file == NULL) {
+        close(fd);
         return fail_parse(config, "unable to read configuration");
     }
-    const long size = ftell(file);
-    if (size < 0 || size > 65536) {
-        fclose(file);
-        return fail_parse(config, "configuration too large");
-    }
-    if (fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return fail_parse(config, "unable to read configuration");
-    }
-    char *text = calloc((size_t)size + 1, 1);
-    if (text == NULL || fread(text, 1, (size_t)size, file) != (size_t)size) {
+    const size_t size = (size_t)metadata.st_size;
+    char *text = calloc(size + 1, 1);
+    if (text == NULL || fread(text, 1, size, file) != size ||
+        fgetc(file) != EOF || ferror(file)) {
         free(text);
         fclose(file);
-        return fail_parse(config, "unable to read configuration");
+        return fail_parse(config, "unable to read configuration or file changed size");
     }
     fclose(file);
-    const bool ok = hikaru_config_parse(config, text);
+    const bool ok = memchr(text, '\0', size) != NULL ?
+        fail_parse(config, "configuration contains NUL bytes") : hikaru_config_parse(config, text);
     free(text);
     return ok;
 }
@@ -331,26 +345,43 @@ bool hikaru_config_load(struct hikaru_config *config) {
 }
 
 bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru_state *state) {
-    if (config == NULL || state == NULL) {
+    if (config == NULL || state == NULL || !hikaru_state_is_valid(state) ||
+        config->workspace_count < 1 || config->workspace_count > HIKARU_MAX_WORKSPACES ||
+        config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9 ||
+        config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_FULL) {
         return false;
     }
+    hikaru_state next = *state;
     for (int index = 0; index < config->workspace_count; ++index) {
         if (index == 0) {
-            hikaru_copy(state->workspaces[0].name, sizeof(state->workspaces[0].name), config->workspaces[0]);
-        } else if (index >= state->workspace_count &&
-            !hikaru_state_add_workspace(state, config->workspaces[index])) {
+            hikaru_copy(next.workspaces[0].name, sizeof(next.workspaces[0].name), config->workspaces[0]);
+        } else if (index >= next.workspace_count &&
+            !hikaru_state_add_workspace(&next, config->workspaces[index])) {
             return false;
         }
-        if (!hikaru_state_ensure_sheets(state, index, config->sheets_per_workspace)) {
+        if (!hikaru_state_ensure_sheets(&next, index, config->sheets_per_workspace)) {
             return false;
         }
-        for (int sheet = 0; sheet < state->sheet_count; ++sheet) {
-            if (state->sheets[sheet].workspace_index == index) {
-                state->sheets[sheet].layout = config->layout;
+        for (int sheet = 0; sheet < next.sheet_count; ++sheet) {
+            if (next.sheets[sheet].workspace_index == index) {
+                next.sheets[sheet].layout = config->layout;
             }
         }
     }
-    return hikaru_state_is_valid(state);
+    if (!hikaru_state_is_valid(&next)) {
+        return false;
+    }
+    *state = next;
+    return true;
+}
+
+bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next) {
+    /* wlroots 0.17 keymap propagation is fallible per keyboard, with no atomic
+     * group prepare/commit API. Keep the live map until a session restart. */
+    return current != NULL && next != NULL &&
+        strcmp(current->xkb_layout, next->xkb_layout) == 0 &&
+        strcmp(current->xkb_variant, next->xkb_variant) == 0 &&
+        strcmp(current->xkb_options, next->xkb_options) == 0;
 }
 
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,

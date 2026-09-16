@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "hikaru_config.h"
@@ -65,6 +66,16 @@ static void test_defaults_and_parse(void) {
     assert(strstr(config.error, "unqualified") != NULL);
     assert(!hikaru_config_parse(&config, "unknown-key value\n"));
     assert(!hikaru_config_parse(&config, "layout spiral\n"));
+    const char *bad_numbers[] = {
+        "repeat-rate text\n", "repeat-rate\n", "repeat-rate 201\n",
+        "repeat-delay 10ms\n", "repeat-delay -1\n", "sheets 3junk\n",
+        "sheets 999999999999999999999999999999999999\n"
+    };
+    for (size_t index = 0; index < sizeof(bad_numbers) / sizeof(bad_numbers[0]); ++index) {
+        assert(!hikaru_config_parse(&config, bad_numbers[index]));
+    }
+    assert(hikaru_config_parse(&config, "repeat-rate 0\nrepeat-delay 2000\nsheets 1\n"));
+    assert(config.repeat_rate == 0 && config.repeat_delay == 2000 && config.sheets_per_workspace == 1);
 }
 
 static void test_apply_and_reload_bounds(void) {
@@ -82,6 +93,74 @@ static void test_apply_and_reload_bounds(void) {
         }
     }
     assert(sheets == 9);
+
+    assert(hikaru_state_add_output(&state, "HEADLESS-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "editor", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_set_mark(&state, "a", state.views[0].id));
+    const hikaru_state snapshot = state;
+    assert(hikaru_config_parse(&config,
+        "workspace renamed\nworkspace b\nworkspace c\nworkspace d\n"
+        "workspace e\nworkspace f\nworkspace g\nworkspace h\n"
+        "layout full\nsheets 9\n"));
+    /* Eight workspaces need 72 sheets. Failure occurs after earlier staged
+     * names/layouts/additions; no partial state may reach the running session. */
+    assert(!hikaru_config_apply_state(&config, &state));
+    assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    config.workspace_count = HIKARU_MAX_WORKSPACES + 1;
+    assert(!hikaru_config_apply_state(&config, &state));
+    assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    config.workspace_count = 4;
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(strcmp(state.workspaces[0].name, "renamed") == 0);
+    assert(state.sheets[0].layout == HIKARU_LAYOUT_FULL);
+    assert(state.focus.view_index == snapshot.focus.view_index);
+    assert(hikaru_state_mark_view(&state, "a") == snapshot.views[0].id);
+    assert(state.workspace_count == snapshot.workspace_count && state.sheet_count == snapshot.sheet_count);
+}
+
+static void test_reload_scope(void) {
+    struct hikaru_config current, next;
+    hikaru_config_defaults(&current);
+    next = current;
+    next.repeat_rate = 40;
+    next.layout = HIKARU_LAYOUT_STACK;
+    assert(hikaru_config_can_reload(&current, &next));
+    strcpy(next.xkb_layout, "pl");
+    assert(!hikaru_config_can_reload(&current, &next));
+    next = current;
+    strcpy(next.xkb_variant, "dvorak");
+    assert(!hikaru_config_can_reload(&current, &next));
+    next = current;
+    strcpy(next.xkb_options, "caps:escape");
+    assert(!hikaru_config_can_reload(&current, &next));
+}
+
+static void test_load_file_boundaries(void) {
+    char directory[] = "/tmp/hikaru-config-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    char path[256];
+    assert(snprintf(path, sizeof(path), "%s/config", directory) > 0);
+    struct hikaru_config config;
+    assert(mkfifo(path, 0600) == 0);
+    alarm(2);
+    assert(!hikaru_config_load_path(&config, path));
+    alarm(0);
+    assert(unlink(path) == 0);
+    assert(!hikaru_config_load_path(&config, directory));
+    FILE *file = fopen(path, "w");
+    assert(file != NULL);
+    const char binary[] = "layout stack\n\0layout spiral\n";
+    assert(fwrite(binary, 1, sizeof(binary) - 1, file) == sizeof(binary) - 1);
+    assert(fclose(file) == 0);
+    assert(!hikaru_config_load_path(&config, path));
+    file = fopen(path, "w");
+    assert(file != NULL && ftruncate(fileno(file), 65537) == 0 && fclose(file) == 0);
+    assert(!hikaru_config_load_path(&config, path));
+    file = fopen(path, "w");
+    assert(file != NULL && fputs("layout stack\n", file) >= 0 && fclose(file) == 0);
+    assert(hikaru_config_load_path(&config, path) && config.layout == HIKARU_LAYOUT_STACK);
+    assert(unlink(path) == 0 && rmdir(directory) == 0);
 }
 
 static void test_load_rejects_present_invalid_file(void) {
@@ -102,6 +181,8 @@ static void test_load_rejects_present_invalid_file(void) {
 int main(void) {
     test_defaults_and_parse();
     test_apply_and_reload_bounds();
+    test_reload_scope();
+    test_load_file_boundaries();
     test_load_rejects_present_invalid_file();
     return 0;
 }

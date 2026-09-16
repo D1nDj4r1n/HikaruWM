@@ -64,6 +64,6 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_shell_adapter *shell, struct wlr_backend *backend,
     struct hikaru_config *config);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
-bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
+void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 
 #endif

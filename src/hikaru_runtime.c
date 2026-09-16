@@ -91,15 +91,17 @@ static bool runtime_reload(void *data) {
         fprintf(stderr, "Hikaru: configuration reload rejected: %s\n", next.error);
         return false;
     }
-    if (!hikaru_config_apply_state(&next, &runtime->core) || !hikaru_state_is_valid(&runtime->core)) {
+    if (!hikaru_config_can_reload(&runtime->config, &next)) {
+        fprintf(stderr, "Hikaru: reload rejected: XKB layout/variant/options changes require a session restart\n");
+        return false;
+    }
+    if (!hikaru_config_apply_state(&next, &runtime->core)) {
         fprintf(stderr, "Hikaru: configuration reload would corrupt session state; keeping previous configuration\n");
         return false;
     }
     runtime->config = next;
     runtime->input.config = &runtime->config;
-    if (!hikaru_input_apply_keymap(&runtime->input)) {
-        fprintf(stderr, "Hikaru: keymap reload failed; previous keymap retained if present\n");
-    }
+    hikaru_input_apply_repeat(&runtime->input);
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
     fprintf(stderr, "Hikaru: configuration reloaded\n");

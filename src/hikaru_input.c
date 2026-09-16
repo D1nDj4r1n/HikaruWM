@@ -825,7 +825,24 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     reset_listener(&adapter->backend_destroy);
 }
 
-bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter) {
+void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter) {
+    if (adapter == NULL || adapter->config == NULL) {
+        return;
+    }
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
+            wlr_keyboard_set_repeat_info(wlr_keyboard_from_input_device(binding->device),
+                adapter->config->repeat_rate, adapter->config->repeat_delay);
+        }
+    }
+    if (adapter->keyboards != NULL) {
+        wlr_keyboard_set_repeat_info(&adapter->keyboards->keyboard,
+            adapter->config->repeat_rate, adapter->config->repeat_delay);
+    }
+}
+
+static bool initialize_keymap(struct hikaru_input_adapter *adapter) {
     if (adapter == NULL || adapter->config == NULL) {
         return false;
     }
@@ -847,22 +864,8 @@ bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter) {
         xkb_keymap_unref(keymap);
         return false;
     }
-    struct hikaru_input_binding *binding;
-    wl_list_for_each(binding, &adapter->devices, link) {
-        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
-            wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(binding->device), keymap);
-            wlr_keyboard_set_repeat_info(wlr_keyboard_from_input_device(binding->device),
-                adapter->config->repeat_rate, adapter->config->repeat_delay);
-        }
-    }
-    if (adapter->keyboards != NULL) {
-        wlr_keyboard_set_repeat_info(&adapter->keyboards->keyboard,
-            adapter->config->repeat_rate, adapter->config->repeat_delay);
-    }
-    if (adapter->keymap != NULL) {
-        xkb_keymap_unref(adapter->keymap);
-    }
     adapter->keymap = keymap;
+    hikaru_input_apply_repeat(adapter);
     return true;
 }
 
@@ -889,7 +892,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->cursor = wlr_cursor_create();
     adapter->cursor_manager = wlr_xcursor_manager_create(NULL, 24);
     if (adapter->keyboards == NULL || adapter->cursor == NULL || adapter->cursor_manager == NULL ||
-        !hikaru_input_apply_keymap(adapter) ||
+        !initialize_keymap(adapter) ||
         !wlr_xcursor_manager_load(adapter->cursor_manager, 1)) {
         hikaru_input_finish(adapter);
         return false;
