@@ -6,11 +6,13 @@ terminal compatibility target, not a dependency or a special protocol client.
 
 ## Current status
 
-**Daily-driver readiness is blocked by known IPC and lock-acknowledgement
-defects.** See [the review and acceptance plan](docs/DES/DAILY-DRIVER.md).
+**Daily-driver readiness is blocked by protected-lock presentation and
+reconfiguration defects, plus missing hardware acceptance.** See [the review and acceptance plan](docs/DES/DAILY-DRIVER.md).
 For isolated evaluation inside an existing Wayland session, follow
 [the session runbook](docs/RUN/SESSION.md#isolated-evaluation-inside-sway).
 `python3 scripts/hikaru-preflight.py --profile build` checks prerequisites only.
+The output-layout, CLI and asynchronous IPC fixes pass 16 CI test suites in
+debug and ASan/UBSan builds; see the gate ledger for the exact commit and scope.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
@@ -77,8 +79,9 @@ is configuration data, not a compositor API.
 
 Data-only file. Search order: `HIKARU_CONFIG`, `$XDG_CONFIG_HOME/hikaru/hikaru.conf`,
 `~/.config/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.conf`, then compiled defaults.
-Invalid reload keeps the running session. A present invalid file is not
-skipped for `/etc` or compiled defaults. Commands must be unqualified names.
+Parse-invalid reload is rejected. Core/config/keymap application is not yet
+atomic; see [the reload gap](docs/TDR/RUNTIME.md#reload-transaction-gap).
+A present invalid file is not skipped for `/etc` or compiled defaults. Commands must be unqualified names.
 
 A sample file is installed as `/etc/hikaru/hikaru.conf`. A Wayland session file
 is installed as `hikaru.desktop`.

@@ -12,6 +12,25 @@ physical hardware.
 
 ## Evidence
 
+- **E16 — Asynchronous IPC (2026-09-15, `0095a48d`):**
+  [GitHub Actions run 35003444550](https://github.com/D1nDj4r1n/HikaruWM/actions/runs/35003444550)
+  built the complete branch on Ubuntu 24.04. Debug job `104497211394` and GCC
+  ASan/UBSan/werror job `104497211130` each passed 16/16 suites, with zero failures,
+  skips or timeouts. This includes the earlier output/CLI fixes and actual Unix
+  stream CLI tests. The new IPC test covers split and invalid frames, request
+  bounds, EINTR/short writes/EAGAIN, real kernel send backpressure, 16-client
+  capacity, absolute expiry, disconnected receivers and pending-client teardown.
+  The runtime lifecycle test maps windows and receives frame callbacks with a
+  silent IPC peer connected. No socket stand-in is used for that runtime test.
+  The transport-specific test uses real sockets/event sources plus narrow send
+  fault injection for reproducible partial-write paths.
+  This closes the source-confirmed server transport defect. Whole gates remain
+  IN PROGRESS: lock presentation, reload/output transactions, diagnostic capacity,
+  application/GPU, physical hotplug, suspend and battery acceptance are open.
+  The earlier local limitations below still apply locally; CI supplied the
+  missing runtime dependencies and Unix-socket permissions, not physical hardware.
+
+
 - **Daily-driver review and CLI transport (2026-09-15):** Static review found
   blocking IPC/unsafe trimming, premature lock acknowledgement, non-atomic
   config/keymap reload and incomplete multi-output testing/rollback. See
@@ -21,7 +40,7 @@ physical hardware.
   empty/truncated replies, ERR and success responses. GCC strict compilation
   and `-fanalyzer` passed for the CLI. Real Unix stream tests were added as
   `tests/test_ctl.py` but socket creation returns EPERM here, so no live result
-  is claimed. The read-only preflight runs and correctly reports missing
+  is claimed locally; E16 subsequently supplies the CI result. The read-only preflight runs and correctly reports missing
   build prerequisites. No daily-driver gate passes or advances.
 
 - **Packed-output overlap regression (2026-09-15, baseline `b6acb590`):**
@@ -41,8 +60,8 @@ physical hardware.
   hunk needs integration because that branch added tests at the same location).
   No gate advances: Meson, Ninja, Wayland/wlroots development dependencies,
   and a graphics session are unavailable here; APT dependency setup failed on
-  setgroups/setuid permissions. Full Meson, protocol, adapter, application,
-  and hardware validation must run in a supported environment.
+  setgroups/setuid permissions. E16 subsequently supplies full Meson/headless validation in CI. Application
+  and hardware acceptance still require the deployment environment.
 
   Reproduce the renderer-independent checks from the repository root:
 
@@ -316,7 +335,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required real-world validation:** Review deployment privileges, dependencies, isolation, and locking on supported systems.
 - **Evidence:** E2/E4/E5/E12/E13/E14; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 16/16 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions, refused while locked, and never execute a command string.
 - **Known limitations:** System libraries uninstrumented; no complete security review or real lock.
-- **Blocking issues:** P0 IPC event-loop blocking/unsafe trimming and lock presentation acknowledgement; see SEC. Security-critical product paths must not be self-certified.
+- **Blocking issues:** P0 lock presentation acknowledgement/scene isolation; diagnostic trust and complete security acceptance remain open. E16 closes the IPC transport defect; see SEC.
 - **Date:** 2026-09-14
 
 ## Gate 16: IPC and Diagnostics
@@ -326,9 +345,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** hikaructl over an authorized Unix socket for state, outputs, views, focus, contexts, clients, surfaces, input, renderer, security, lock, reload, and allowlisted Core actions; reject arbitrary shell execution.
 - **Required tests:** Framing, malformed input, authorization, lifetime, and command behavior.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
-- **Evidence:** E8/E10/E13/E14/E15: command unit tests plus live `hikaructl` against a headless runtime during session-lock, session-diagnostics, two-window user-model actions, and configuration reload. Socket mode 0600. Mutations go through `hikaru_state_apply_action` and shell reconciliation. Reload applies before the reply (`reload-applied` / `reload-rejected`). hikaructl exits 1 when a reply begins with `ERR`.
+- **Evidence:** E16 adds bounded asynchronous framing/lifetime/backpressure and silent-peer window/frame regressions in CI. E8/E10/E13/E14/E15: command unit tests plus live `hikaructl` against a headless runtime during session-lock, session-diagnostics, two-window user-model actions, and configuration reload. Socket mode 0600. Mutations go through `hikaru_state_apply_action` and shell reconciliation. Reload applies before the reply (`reload-applied` / `reload-rejected`). hikaructl exits 1 when a reply begins with `ERR`.
 - **Known limitations:** Authorization is Unix socket mode 0600 plus SO_PEERCRED uid match; not a remote admin API. Hardware daily-session diagnostic use unvalidated.
-- **Blocking issues:** Daily-session diagnostic use unvalidated.
+- **Blocking issues:** Complete bounded diagnostics, terminal-safe encoding, CLI frame validation/deadline and daily-session diagnostic acceptance remain open.
 - **Date:** 2026-09-14
 
 ## Gate 17: Configuration

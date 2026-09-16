@@ -7,8 +7,8 @@ not a new compositor specification. The review covers the current source
 modules, build/configuration, tests and seven documentation layers at main
 `b6acb590` plus this branch. PR #6 at `dfa562a5` was inspected separately for
 overlap; its fixes and claimed test runs are not merged-main evidence.
-This is a static engineering review with local Core/CLI checks, not an
-exhaustive security audit or a hardware certification.
+This is an engineering review with local Core/CLI checks and subsequent full
+headless CI at `0095a48d`, not an exhaustive security audit or hardware certification.
 
 ## The owner's working session
 
@@ -45,7 +45,6 @@ establish daily reliability. The following source findings block promotion:
 
 | Priority | Finding and consequence | Canonical implementation/security record |
 | --- | --- | --- |
-| P0 | A same-UID IPC peer can connect without sending and block the compositor event loop; blank/NUL requests can underflow the trimming index | [SEC: IPC transport](../SEC/CONTROLS.md#ipc-transport-release-blocker) |
 | P0 | Lock `locked` is based on mapped surfaces rather than presentation of protected frames on every output; suspend can race display protection | [SEC: lock acknowledgement](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) |
 | P1 | Configuration application mutates live Core before all steps succeed, and keymap failure can still report reload success | [TDR: reload](../TDR/RUNTIME.md#reload-transaction-gap) |
 | P1 | Multi-output test validates values without backend mode testing; apply is sequential with no rollback of earlier heads | [TDR: output transactions](../TDR/RUNTIME.md#multi-output-transaction-gap) |
@@ -53,11 +52,14 @@ establish daily reliability. The following source findings block promotion:
 | P1 | IPC dump capacity is 8192 bytes for up to 128 views/1024 surfaces; raw titles also need terminal-safe encoding and privacy handling | [SEC: diagnostics](../SEC/CONTROLS.md#diagnostic-output-and-client-trust) |
 | P1 | No validated Ghostty/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
 
-Packed output overlap is fixed on this branch with Core regression coverage.
-The CLI also handles fragmented ERR responses, short/interrupted writes,
-interrupted reads, and empty or non-newline-terminated replies. Its deterministic
-transport tests pass locally; real Unix-stream tests are added but blocked here
-by socket creation permissions. The server-side P0 remains open.
+Packed output overlap, CLI stream handling and the server IPC transport defect
+are fixed on this branch. IPC has bounded nonblocking connections, complete
+request framing, partial replies, timeouts and cleanup. Blank/NUL/oversized
+frames cannot reach mutation. Debug and ASan/UBSan CI at `0095a48d` each passed
+16/16 suites, including real Unix streams, stalled readers and continued Wayland
+windows/frames with a silent IPC peer. This is a concrete transport improvement,
+not closure of the security or daily-driver gate. See [SEC](../SEC/CONTROLS.md#ipc-transport-release-blocker)
+and [the wire contract](../TDR/RUNTIME.md#ipc-transport).
 
 ## Useful ideas from other WM and DE projects
 
@@ -112,10 +114,11 @@ Optional XWayland must be validated independently and remain removable.
 
 ## Ordered completion slices
 
-1. **Event-loop safety:** bounded asynchronous IPC connections, request framing,
-   safe parsing, partial writes, per-client deadline and teardown. Test a silent
-   peer while another client maps windows and obtains frames; test split requests,
-   EOF, blank/NUL/oversized input, disconnect during write, and connection limits.
+1. **Event-loop transport safety — implemented and tested:** bounded asynchronous
+   IPC, complete request framing, safe parsing, partial writes, deadline and
+   teardown. The silent-peer Wayland regression, split/blank/NUL/oversized frames,
+   disconnect, capacity and backpressure tests pass in CI. Synchronous command
+   work and complete diagnostic response validation remain separate follow-ups.
 2. **Protected locking:** track the lock generation and protected presentation per
    output; blank fallback and bounded wait for lock surfaces; handle new outputs,
    failed commits, cursor/IME/drag paths, locker loss and stale presentation events.
@@ -135,10 +138,13 @@ Optional XWayland must be validated independently and remain removable.
 7. **Promote by evidence:** only after the blockers and acceptance below pass;
    optional convenience features follow actual friction observed during use.
 
-The next code slice is asynchronous IPC, not another protocol global. This
-environment cannot build wlroots or create AF_UNIX sockets, so adapter changes
-and their live regressions are blocked here. Use the existing CI or a supported
-development session to complete those slices; do not substitute mocks for them.
+The next security slice is protected locking, including auxiliary surfaces and
+per-output presentation evidence. CI can build and run headless regressions;
+it cannot supply physical display planes, DRM hotplug, suspend/resume, the
+owner's application session or battery measurements. Those require the actual
+deployment machine. Do not promote the candidate or mark those gates passed
+from the successful IPC/headless tests. Atomic reconfiguration and PR #6
+integration also remain source work, not merely missing hardware evidence.
 
 ## Acceptance on the owner's laptop
 

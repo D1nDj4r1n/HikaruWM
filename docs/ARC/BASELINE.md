@@ -133,7 +133,7 @@ isolated supported dependency set.
 
 The architecture is broadly aligned with the owner's workflow, but these
 boundaries need work: live configuration mutation vs staging, lock state vs
-protected presentation, asynchronous IPC vs parser/actions, and per-head
+protected presentation, synchronous reconfiguration vs event-loop progress, and per-head
 transactions vs whole output configurations. Core and shell are large modules;
 split by tested domain only when fixing one of these boundaries, not as a rewrite.
 Fixed capacities are legitimate bounds but must be tested at exhaustion; the
@@ -146,12 +146,18 @@ selection bridging and application tests. Its source changes must be integrated
 with the new output/CLI regressions and tested as one tree. Its reported 24-test
 matrix is historical branch evidence, not a local run in this environment.
 
+The IPC adapter now owns bounded asynchronous connections separately from the
+command parser and Core actions. Its full wire/timeout contract is in TDR.
+GitHub Actions ran 16/16 suites in debug and ASan/UBSan at `0095a48d`, including
+actual Unix sockets and a silent-peer Wayland rendering regression. Local
+dependency/socket restrictions did not apply to that CI environment.
+
 No changes here merge PR #6 or certify it. Current prioritized findings and
 behavior comparisons are maintained in [daily-driver acceptance](../DES/DAILY-DRIVER.md),
 with security mechanisms in SEC and reconfiguration mechanics in TDR.
 
 ## Must Change Next
 
-Next: asynchronous IPC and protected-frame lock acknowledgement, atomic reload
+Next: protected-frame lock acknowledgement and auxiliary-surface isolation, atomic reload
 and output configuration, then integration/application/hardware acceptance.
 Headless protocol coverage is not daily-driver certification.

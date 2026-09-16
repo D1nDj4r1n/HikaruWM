@@ -14,7 +14,7 @@ failure, optional XWayland, and accidental capture exposure.
 | Control | Mechanism | Limit |
 | --- | --- | --- |
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
-| Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus `SO_PEERCRED` uid match; inspect and allowlisted Core actions only | Same-user local process only; no shell; mutations refused while locked |
+| Control socket | Mode 0600, `SO_PEERCRED` uid match, bounded nonblocking connections; inspect and allowlisted Core actions only | Same-user local process only; no shell; mutations refused while locked; diagnostics/handler limits remain below |
 | Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Parse failure is preserved; application/keymap rollback is incomplete (see TDR) |
 | Session lock | `ext-session-lock-v1`; Core requests normal content hidden while not NORMAL | Protected presentation before acknowledgement is not enforced; release blocker below |
 | Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
@@ -36,25 +36,26 @@ Do not log clipboard contents, key material, or surface pixels.
 
 ## IPC transport release blocker
 
-Static review of `hikaru_ipc_dispatch` on main `b6acb590` and PR #6 `dfa562a5`
-found blocking `accept`/`recv`/`send` handling in the compositor event callback.
-The listening socket is nonblocking; Linux does not inherit that flag onto
-the accepted socket. A permitted peer can therefore freeze input/rendering by
-connecting and withholding its request. A single recv is also not a complete
-SOCK_STREAM request. The newline trimming loop uses constant `bytes > 0` with
-`strlen(command)-1`; empty/NUL or newline-only data can index before the buffer.
-The 0600/uid checks do not address malformed same-UID clients.
+Status: the reviewed transport defect is fixed on this branch at `0095a48d`.
+Main `b6acb590` and PR #6 `dfa562a5` still contain the old callback until the
+change is integrated. The old listening socket was nonblocking, but accepted
+sockets were blocking; a same-UID silent peer could freeze input/rendering.
+Single-recv framing and `strlen(command)-1` trimming also mishandled fragmented,
+blank or NUL data. Socket permissions did not prevent these failures.
 
-Required fix: owned bounded connection records; nonblocking accepted sockets;
-read/write event sources; length-aware framing with a request bound; partial
-writes; one deadline per live connection; deterministic cleanup on disconnect,
-error and shutdown. Keep parser and authorization before mutation. Test silent,
-slow and fragmented peers while ordinary Wayland clients continue progressing.
-Do not "fix" this by blocking the whole loop for a shorter socket timeout.
+The adapter now owns bounded nonblocking client records and event sources,
+assembles an EOF-framed request before executing it, validates length/content,
+handles partial writes, and expires each connection after 2000 ms. The exact
+wire contract and lifecycle are maintained in [TDR](../TDR/RUNTIME.md#ipc-transport).
+A client that stops sending or reading cannot block the transport callback.
 
-CLI reply handling is hardened separately on this branch. This does not repair
-the server callback. Live socket regressions could not run in this environment
-(`socket(AF_UNIX, SOCK_STREAM)` returns EPERM).
+CI on `0095a48d` passed 16/16 suites in debug and ASan/UBSan, including real Unix
+socket framing/capacity/backpressure/expiry and continued Wayland window/frame
+progress with a silent IPC peer. Local socket creation remains prohibited;
+these are CI results. The CLI transport regressions also pass in that run.
+This closes this transport finding, not the whole IPC/security gate: synchronous
+command work, diagnostic bounds/encoding and the CLI response contract still
+need their own acceptance.
 
 ## Lock acknowledgement release blocker
 
@@ -69,6 +70,11 @@ not evidence of what is physically on screen.
 
 Track per-output protected presentation for the current lock generation,
 including hotplug, failed commits, cursor planes and stale presentation events.
+Normal views, IME popups, drag icons and client cursor surfaces must all be
+excluded from the protected scene; a presentation counter alone cannot prove
+that. The existing output counters do not associate a commit with its lock
+generation or its rendered content. Review synchronous headless and delayed
+DRM presentation event ordering with the pinned wlroots before wiring the ack.
 Provide opaque fallback and a bounded wait for the locker to supply content.
 Do not declare protection from buffer mapping alone. Existing headless lock
 tests establish some state transitions, not this presentation requirement.

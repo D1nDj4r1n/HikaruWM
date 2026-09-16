@@ -92,10 +92,46 @@ The prefix is accumulated across reads. Empty and non-newline-terminated
 replies fail; sends handle partial writes and EINTR, and reads handle EINTR.
 `tests/test_ctl_transport.c` injects deterministic transport faults without
 network syscalls; `tests/test_ctl.py` checks real Unix streams where permitted.
-There is not yet a complete response-frame validator or transaction deadline.
+The CLI does not yet validate a full response frame or impose its own deadline.
+The server transport contract below bounds its connection lifetime.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `renderer`/`damage`/`outputs` include `scanout=` from
 wlroots `prev_scanout` after commit (0 on Pixman headless).
+
+## IPC transport
+
+The IPC adapter owns up to 16 live client records, each with a nonblocking,
+close-on-exec Unix socket, read/write event source, one absolute 2000 ms timer,
+a 255-byte request limit, and an 8192-byte reply buffer. Listener work is also
+bounded to 16 accept attempts per dispatch. No recurring timer remains after
+all clients disconnect. Permission/peer checks run before a record is admitted.
+
+Each connection carries one request completed by write EOF: clients send all
+bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. hikaructl already
+uses this sequence. An optional final LF/CRLF (or CR) is accepted; a newline by
+itself does not complete a request. Other clients must half-close their writes.
+Empty/whitespace-only, NUL, embedded control/newline, and oversized requests are
+rejected before parsing/actions. Fragment boundaries do not affect execution.
+
+Replies resume on writability after short writes/EAGAIN; EINTR is retried and
+MSG_NOSIGNAL prevents peer disconnect from terminating the compositor. Timeout,
+transport failure and teardown remove both event sources, close the descriptor
+and free its record. Excess clients are closed. The deadline covers request and
+reply together and is not extended by slow traffic. Transport expiry may return
+no reply or an incomplete reply; it does not roll back an accepted Core action.
+
+Reload executes before its result is formatted. Deferred terminal/locker/stop
+hooks run once when the accepted request is finalized, even if reply delivery
+fails; compositor teardown discards pending hooks. Do not automatically retry
+mutating commands merely because the reply was lost. Command handlers and reload
+are still synchronous; a connection timer does not bound arbitrary handler work.
+
+`tests/test_ipc_transport.c` uses real Unix sockets and Wayland event sources,
+with narrow send fault injection for deterministic EINTR/EAGAIN/short writes.
+It also checks real kernel backpressure, fragmented requests, invalid frames,
+capacity/expiry, disconnected receivers and teardown. `test_runtime.c` keeps a
+silent IPC connection while exercising Wayland roundtrips, surfaces, xdg windows
+and frame callbacks. CI results are recorded in [the gate ledger](../STATUS/GATES.md).
 
 ## Content type
 
