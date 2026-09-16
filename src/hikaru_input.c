@@ -704,6 +704,12 @@ static void handle_cursor_shape(struct wl_listener *listener, void *data) {
 static void handle_shell_changed(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, shell_changed);
     (void)data;
+    const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
+    if (adapter->cursor_locked != locked) {
+        /* Retire client-provided cursor content before the protected frame. */
+        wlr_cursor_unset_image(adapter->cursor);
+        adapter->cursor_locked = locked;
+    }
     for (int index = 0; index < adapter->shell->core->output_count; ++index) {
         const float scale = adapter->shell->core->outputs[index].scale;
         if (scale > 0) wlr_xcursor_manager_load(adapter->cursor_manager, scale);

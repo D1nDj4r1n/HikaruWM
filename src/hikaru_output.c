@@ -57,6 +57,40 @@ static void fail_adapter(struct hikaru_output_adapter *adapter, const char *reas
     wl_display_terminate(adapter->display);
 }
 
+void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter) {
+    const bool locked = adapter->core->lock != HIKARU_LOCK_NORMAL;
+    const bool changed = adapter->content_locked != locked;
+    wlr_scene_node_set_enabled(&adapter->content->node, !locked);
+    if (changed && locked) {
+        if (adapter->protection_generation == UINT64_MAX) {
+            fail_adapter(adapter, "exhausting lock presentation generations");
+            return;
+        }
+        adapter->protection_generation += 1;
+    }
+    adapter->content_locked = locked;
+    struct hikaru_output_binding *binding;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        if (changed) {
+            binding->protected_pending = false;
+            binding->protected_presented = false;
+        }
+        if (binding->software_cursor_lock != locked) {
+            wlr_output_lock_software_cursors(binding->output, locked);
+            binding->software_cursor_lock = locked;
+        }
+        if (locked && !binding->protected_pending && !binding->protected_presented) {
+            wlr_output_schedule_frame(binding->output);
+        }
+    }
+}
+
+bool hikaru_output_is_protected(const struct hikaru_output_binding *binding) {
+    return binding != NULL && binding->adapter->content_locked && binding->output->enabled &&
+        binding->protected_presented &&
+        binding->protected_generation == binding->adapter->protection_generation;
+}
+
 static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
     struct hikaru_output_binding *binding;
     wl_list_for_each(binding, &adapter->outputs, link) {
@@ -375,8 +409,20 @@ static void handle_request_state(struct wl_listener *listener, void *data) {
 static void handle_commit(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, commit);
     const struct wlr_output_event_commit *event = data;
+    if (event->state->committed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE |
+            WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM)) {
+        binding->protected_pending = false;
+        binding->protected_presented = false;
+    }
     if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
         binding->submitted_frames += 1;
+        /* Only our protected scene render can establish evidence, not a
+         * configuration commit which may reuse a previous output buffer. */
+        if (binding->rendering_protected && !binding->protected_pending && !binding->protected_presented) {
+            binding->protected_generation = binding->adapter->protection_generation;
+            binding->protected_commit_seq = binding->output->commit_seq;
+            binding->protected_pending = true;
+        }
     }
 }
 
@@ -386,6 +432,18 @@ static void handle_present(struct wl_listener *listener, void *data) {
     if (event->presented) {
         binding->presented_frames += 1;
     }
+    if (!binding->adapter->content_locked || !binding->protected_pending ||
+        binding->protected_generation != binding->adapter->protection_generation ||
+        event->commit_seq != binding->protected_commit_seq) {
+        return;
+    }
+    binding->protected_pending = false;
+    if (!event->presented) {
+        wlr_output_schedule_frame(binding->output);
+        return;
+    }
+    binding->protected_presented = true;
+    wl_signal_emit_mutable(&binding->adapter->protected_presented, binding);
 }
 
 static void handle_frame(struct wl_listener *listener, void *data) {
@@ -397,7 +455,11 @@ static void handle_frame(struct wl_listener *listener, void *data) {
         return;
     }
     if (binding->output->needs_frame || pixman_region32_not_empty(&binding->scene_output->damage_ring.current)) {
-        if (!wlr_scene_output_commit(binding->scene_output, NULL)) {
+        binding->rendering_protected = binding->adapter->content_locked &&
+            !binding->adapter->content->node.enabled && binding->background->node.enabled;
+        const bool committed = wlr_scene_output_commit(binding->scene_output, NULL);
+        binding->rendering_protected = false;
+        if (!committed) {
             fail_adapter(binding->adapter, "rendering or committing a frame");
             return;
         }
@@ -419,6 +481,9 @@ static void release_binding(struct hikaru_output_binding *binding) {
     wl_list_remove(&binding->request_state.link);
     wl_list_remove(&binding->destroy.link);
     wl_list_remove(&binding->link);
+    if (binding->software_cursor_lock) {
+        wlr_output_lock_software_cursors(binding->output, false);
+    }
     if (binding->background != NULL) {
         wlr_scene_node_destroy(&binding->background->node);
     }
@@ -523,6 +588,7 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->renderer = renderer;
     wl_list_init(&adapter->outputs);
     wl_signal_init(&adapter->changed);
+    wl_signal_init(&adapter->protected_presented);
     wl_list_init(&adapter->new_output.link);
     wl_list_init(&adapter->backend_destroy.link);
     wl_list_init(&adapter->output_apply.link);
@@ -531,6 +597,11 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->scene = wlr_scene_create();
     adapter->layout = wlr_output_layout_create();
     if (adapter->scene == NULL || adapter->layout == NULL) {
+        hikaru_output_adapter_finish(adapter);
+        return false;
+    }
+    adapter->content = wlr_scene_tree_create(&adapter->scene->tree);
+    if (adapter->content == NULL) {
         hikaru_output_adapter_finish(adapter);
         return false;
     }
@@ -576,5 +647,6 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
     if (adapter->scene != NULL) {
         wlr_scene_node_destroy(&adapter->scene->tree.node);
         adapter->scene = NULL;
+        adapter->content = NULL;
     }
 }

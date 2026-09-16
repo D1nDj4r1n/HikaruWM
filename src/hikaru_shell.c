@@ -413,6 +413,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     if (changes == NULL) {
         return;
     }
+    hikaru_output_sync_lock(adapter->outputs);
     if (changes->flags & HIKARU_CHANGE_CLOSE) {
         struct wlr_surface *surface = hikaru_shell_view_surface(adapter, changes->view_id);
         struct wlr_xdg_toplevel *toplevel = surface != NULL ? wlr_xdg_toplevel_try_from_wlr_surface(surface) : NULL;
@@ -912,7 +913,7 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
         wl_client_post_no_memory(xdg->client->client);
         return;
     }
-    struct wlr_scene_tree *parent = &adapter->outputs->scene->tree;
+    struct wlr_scene_tree *parent = adapter->outputs->content;
     int parent_id = -1;
     enum hikaru_surface_role role;
     if (xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
@@ -1097,7 +1098,7 @@ static void handle_start_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, start_drag);
     struct wlr_drag *drag = data;
     if (drag != NULL && drag->icon != NULL) {
-        wlr_scene_drag_icon_create(&adapter->outputs->scene->tree, drag->icon);
+        wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);
     }
 }
 
@@ -1429,7 +1430,7 @@ static void handle_im_popup(struct wl_listener *listener, void *data) {
     }
     watch->adapter = adapter;
     watch->popup = popup;
-    watch->tree = wlr_scene_subsurface_tree_create(&adapter->outputs->scene->tree, popup->surface);
+    watch->tree = wlr_scene_subsurface_tree_create(adapter->outputs->content, popup->surface);
     if (watch->tree == NULL) {
         free(watch);
         return;

@@ -56,6 +56,7 @@ struct hikaru_input_adapter {
     double last_sy;
     int touch_pointer_id;
     bool touch_pointer_valid;
+    bool cursor_locked;
     bool consumed_keys[768];
     bool forwarded_keys[768];
 };
