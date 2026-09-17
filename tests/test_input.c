@@ -218,9 +218,7 @@ int main(int argc, char **argv) {
     struct wlr_seat *seat = wlr_seat_create(runtime.display, "seat0");
     assert(compositor != NULL && seat != NULL && wlr_subcompositor_create(runtime.display) != NULL);
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
-    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
-    wl_event_source_remove(runtime.input.children);
-    runtime.input.children = NULL;
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {

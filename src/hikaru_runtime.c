@@ -8,7 +8,6 @@
 #include "hikaru_xwayland.h"
 
 #include <signal.h>
-#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +43,7 @@ struct hikaru_runtime {
     bool outputs_initialized;
     struct hikaru_shell_adapter shell;
     bool shell_initialized;
+    struct hikaru_processes processes;
     struct hikaru_input_adapter input;
     bool input_initialized;
     struct hikaru_lock_adapter lock;
@@ -59,29 +59,6 @@ struct hikaru_runtime {
     struct wl_listener renderer_lost;
     int exit_status;
 };
-
-static void spawn_named(const char *command) {
-    if (command == NULL || command[0] == '\0' || strchr(command, '/') != NULL || strchr(command, ' ') != NULL) {
-        fprintf(stderr, "Hikaru: refused to launch an unsafe command\n");
-        return;
-    }
-    posix_spawnattr_t attributes;
-    if (posix_spawnattr_init(&attributes) != 0) {
-        return;
-    }
-    sigset_t empty;
-    sigemptyset(&empty);
-    int result = posix_spawnattr_setsigmask(&attributes, &empty);
-    if (result == 0) result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK);
-    char *arguments[] = { (char *)command, NULL };
-    pid_t child;
-    extern char **environ;
-    if (result == 0) result = posix_spawnp(&child, command, NULL, &attributes, arguments, environ);
-    posix_spawnattr_destroy(&attributes);
-    if (result != 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (error %d)\n", command, result);
-    }
-}
 
 static void runtime_reload_void(void *data);
 static bool runtime_reload(void *data) {
@@ -114,12 +91,12 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.locker);
+    hikaru_process_spawn(&runtime->processes, runtime->config.locker);
 }
 
 static void runtime_terminal(void *data) {
     struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.terminal);
+    hikaru_process_spawn(&runtime->processes, runtime->config.terminal);
 }
 
 static int handle_signal(int signal_number, void *data) {
@@ -174,6 +151,7 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
             runtime->exit_status = EXIT_FAILURE;
         }
     }
+    hikaru_processes_finish(&runtime->processes);
     if (runtime->interrupt != NULL) {
         wl_event_source_remove(runtime->interrupt);
     }
@@ -254,6 +232,8 @@ int main(int argc, char **argv) {
     if (runtime.interrupt == NULL || runtime.terminate == NULL) {
         goto fail;
     }
+    failure = "initializing child process ownership";
+    if (!hikaru_processes_init(&runtime.processes, loop)) goto fail;
     failure = "creating backend";
     runtime.backend = wlr_backend_autocreate(runtime.display, NULL);
     if (runtime.backend == NULL) {
@@ -319,7 +299,7 @@ int main(int argc, char **argv) {
     }
     runtime.xwayland_initialized = true;
     failure = "initializing input adapter";
-    if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config)) {
+    if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config, &runtime.processes)) {
         goto fail;
     }
     runtime.input_initialized = true;
@@ -335,7 +315,7 @@ int main(int argc, char **argv) {
         goto fail;
     }
     failure = "exporting Wayland socket to child applications";
-    if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0) goto fail;
+    if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0 || unsetenv("WAYLAND_SOCKET") != 0) goto fail;
     setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     failure = "creating control socket";

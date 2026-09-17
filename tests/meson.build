@@ -63,6 +63,12 @@ test_output_transactions = executable('test_output_transactions', 'test_output_t
   c_args: hikaru_wlroots_args + ['-UNDEBUG'])
 test('output configuration rollback', test_output_transactions, timeout: 15)
 
+test_processes = executable('test_processes', 'test_processes.c',
+  dependencies: hikaru_process_dep, c_args: ['-UNDEBUG'])
+test('owned child process lifecycle', test_processes, timeout: 25)
+test('spawned application session environment', find_program('python3'),
+  args: [files('test_spawn.py'), hikaru_runtime, hikaructl], timeout: 25)
+
 test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)

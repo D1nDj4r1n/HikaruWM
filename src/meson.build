@@ -186,11 +186,16 @@ hikaru_ipc_dep = declare_dependency(
   dependencies: hikaru_shell_dep
 )
 
+hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
+  dependencies: wayland_server_dep, c_args: ['-D_POSIX_C_SOURCE=200809L'])
+hikaru_process_dep = declare_dependency(link_with: hikaru_process,
+  include_directories: hikaru_inc, dependencies: wayland_server_dep)
+
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
   cursor_shape_header, pointer_constraints_header, tablet_header,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
 
 hikaru_runtime = executable(
   'hikaru',
