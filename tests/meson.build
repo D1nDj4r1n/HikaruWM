@@ -58,6 +58,11 @@ test_output = executable(
 )
 test('headless output lifecycle', test_output, timeout: 15)
 
+test_output_transactions = executable('test_output_transactions', 'test_output_transactions.c',
+  dependencies: [hikaru_dep, wayland_server_dep, wlroots_dep, pixman_dep],
+  c_args: hikaru_wlroots_args + ['-UNDEBUG'])
+test('output configuration rollback', test_output_transactions, timeout: 15)
+
 test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
