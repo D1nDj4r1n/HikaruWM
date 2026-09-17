@@ -132,9 +132,11 @@ make a rolling distro build; update the adapter deliberately or provide an
 isolated supported dependency set.
 
 The architecture is broadly aligned with the owner's workflow, but these
-boundaries need work: live configuration mutation vs staging, lock state vs
-protected presentation, synchronous reconfiguration vs event-loop progress, and per-head
-transactions vs whole output configurations. Core and shell are large modules;
+remaining work includes actual session/protocol integration, synchronous
+reconfiguration vs event-loop progress, diagnostic bounds and hardware recovery.
+E17 stages config/Core changes with startup-only XKB scope; E18 adds the ordinary
+scene guard and per-output lock presentation proof; E19 stages whole-output
+requests and compensates partial commits. Core and shell are large modules;
 split by tested domain only when fixing one of these boundaries, not as a rewrite.
 Fixed capacities are legitimate bounds but must be tested at exhaustion; the
 reply buffer currently cannot report the entire allowed state. Layout also
@@ -158,6 +160,7 @@ with security mechanisms in SEC and reconfiguration mechanics in TDR.
 
 ## Must Change Next
 
-Next: protected-frame lock acknowledgement and auxiliary-surface isolation, atomic reload
-and output configuration, then integration/application/hardware acceptance.
+Next: session/process and protocol integration, bounded/terminal-safe diagnostics,
+then application/hardware acceptance. E19 passes 18 suites in debug and ASan/UBSan
+CI; earlier local toolchain/socket restrictions still apply locally.
 Headless protocol coverage is not daily-driver certification.

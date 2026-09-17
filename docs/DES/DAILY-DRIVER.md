@@ -1,6 +1,6 @@
 # Daily-driver scope and acceptance
 
-Assessment: 2026-09-15. Status: NOT READY FOR PRIMARY SESSION USE.
+Assessment: 2026-09-17. Status: NOT READY FOR PRIMARY SESSION USE.
 
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
@@ -45,9 +45,6 @@ establish daily reliability. The following source findings block promotion:
 
 | Priority | Finding and consequence | Canonical implementation/security record |
 | --- | --- | --- |
-| P0 | Lock `locked` is based on mapped surfaces rather than presentation of protected frames on every output; suspend can race display protection | [SEC: lock acknowledgement](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) |
-| P1 | Configuration application mutates live Core before all steps succeed, and keymap failure can still report reload success | [TDR: reload](../TDR/RUNTIME.md#reload-transaction-gap) |
-| P1 | Multi-output test validates values without backend mode testing; apply is sequential with no rollback of earlier heads | [TDR: output transactions](../TDR/RUNTIME.md#multi-output-transaction-gap) |
 | P1 | Main inherits DISPLAY and reaps children with waitpid(-1); PR #6 addresses these along with additional protocol paths | [ARC: integration review](../ARC/BASELINE.md#daily-driver-review-2026-09-15) |
 | P1 | IPC dump capacity is 8192 bytes for up to 128 views/1024 surfaces; raw titles also need terminal-safe encoding and privacy handling | [SEC: diagnostics](../SEC/CONTROLS.md#diagnostic-output-and-client-trust) |
 | P1 | No validated Ghostty/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
@@ -60,6 +57,16 @@ frames cannot reach mutation. Debug and ASan/UBSan CI at `0095a48d` each passed
 windows/frames with a silent IPC peer. This is a concrete transport improvement,
 not closure of the security or daily-driver gate. See [SEC](../SEC/CONTROLS.md#ipc-transport-release-blocker)
 and [the wire contract](../TDR/RUNTIME.md#ipc-transport).
+
+Configuration reload now stages Core before publication and rejects changed XKB
+settings before mutation (E17). XKB layout/variant/options require session restart;
+repeat remains live. Protected locking now has an ordinary-content scene guard
+and per-output presentation proof (E18, 17/17 debug/sanitizer CI). Actual auxiliary
+clients and physical lock/suspend remain acceptance work; this does not establish
+a daily-driver session. Whole-output requests now stage Core, test each backend
+state and roll back earlier commits if a later head fails (E19, 18/18 CI suites).
+This is compensating recovery, not a physically simultaneous modeset. Canonical
+contracts and limits are in TDR and SEC.
 
 ## Useful ideas from other WM and DE projects
 
@@ -119,13 +126,14 @@ Optional XWayland must be validated independently and remain removable.
    teardown. The silent-peer Wayland regression, split/blank/NUL/oversized frames,
    disconnect, capacity and backpressure tests pass in CI. Synchronous command
    work and complete diagnostic response validation remain separate follow-ups.
-2. **Protected locking:** track the lock generation and protected presentation per
-   output; blank fallback and bounded wait for lock surfaces; handle new outputs,
-   failed commits, cursor/IME/drag paths, locker loss and stale presentation events.
-   Prove `locked` is never emitted before all required outputs are protected.
-3. **Atomic reconfiguration:** prepare configuration/Core/keymaps before commit;
-   reject without mutation; test output configurations against the backend and
-   repair/rollback partial multi-output failure. Confirm returned IPC status.
+2. **Protected locking — adapter guard implemented and tested:** lock generations,
+   per-output presentation, opaque fallback and common ordinary-scene isolation.
+   E18 proves the headless acknowledgement boundary. Actual auxiliary clients,
+   locker reconfiguration, physical cursor planes and lock/suspend remain.
+3. **Atomic reconfiguration:** staged Core/config publication and honest reload
+   scope are implemented and tested (E17); XKB changes require restart. Whole-output
+   requests use backend tests and compensating rollback (E19); do not claim
+   simultaneous physical modesetting. Hardware recovery remains unvalidated.
 4. **Integrate existing work:** review PR #6 by coherent subsystem, resolve shared
    test insertion conflicts, and run the resulting tree. Do not merge it only
    because its description reports many passing tests.
@@ -138,13 +146,13 @@ Optional XWayland must be validated independently and remain removable.
 7. **Promote by evidence:** only after the blockers and acceptance below pass;
    optional convenience features follow actual friction observed during use.
 
-The next security slice is protected locking, including auxiliary surfaces and
-per-output presentation evidence. CI can build and run headless regressions;
+Remaining lock acceptance includes actual auxiliary clients and physical
+protection during output changes and suspend. CI runs headless regressions;
 it cannot supply physical display planes, DRM hotplug, suspend/resume, the
 owner's application session or battery measurements. Those require the actual
 deployment machine. Do not promote the candidate or mark those gates passed
-from the successful IPC/headless tests. Atomic reconfiguration and PR #6
-integration also remain source work, not merely missing hardware evidence.
+from successful headless tests. PR #6 integration and diagnostic bounds/trust
+still require source work, not merely hardware evidence.
 
 ## Acceptance on the owner's laptop
 

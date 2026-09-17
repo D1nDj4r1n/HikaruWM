@@ -1,6 +1,6 @@
 # Technical Design Record: Hikaru Runtime
 
-Date: 2026-09-14
+Date: 2026-09-17
 Status: Describes the current implementation, not a release certification.
 
 ## Purpose
@@ -72,7 +72,10 @@ when the constrained surface has pointer focus.
 ## Locking
 
 `ext-session-lock-v1` drives Core `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`.
-Locked or locking sessions hide normal views and deny normal client input.
+Locked or locking sessions disable the common ordinary-content scene subtree
+and deny normal client input. `locked` waits for protected presentation on each
+active output; [SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
+the generation/sequence, opaque-fallback and cursor isolation contract.
 A lock client that dies while LOCKED leaves the session fail-closed. A lock
 attempt with zero enabled outputs stays LOCKING until an output exists or the
 lock client disappears.
@@ -142,26 +145,73 @@ hint, not a compositor policy change and not a scanout guarantee.
 
 ## Reload transaction gap
 
-Review on 2026-09-15: `runtime_reload` calls `hikaru_config_apply_state` on the
-live Core. That function renames/adds workspaces and sheets and changes layouts
-incrementally; a later capacity failure has no rollback. The runtime then
-replaces config before compiling/applying the keymap, logs a keymap failure,
-and still returns success. Both paths are unchanged in PR #6.
+Status: the reviewed live-mutation defect is fixed at `dbddca54` (2026-09-16).
+`hikaru_config_apply_state` applies the candidate to a copy of Core, validates
+all capacity/name/layout changes and final invariants, then publishes once.
+A late failure leaves live Core byte-for-byte unchanged. Existing workspace and
+sheet identities are retained; configuration renames by position and adds missing
+entries, without deleting occupied contexts or their marks.
 
-Next slice must stage Core/config and compiled keymaps, validate all capacity
-and naming changes, then publish together with defined rollback for device
-application failures. Test failure after earlier workspace/sheet mutations and
-invalid XKB layout alongside changed bindings. Failed reload must leave Core,
-bindings and actual device keymaps coherent. Add explicit semantics for renamed
-or removed live workspaces rather than silently relabeling or dropping them.
+Runtime first loads and validates the candidate and checks its reload scope.
+`xkb-layout`, `xkb-variant` and `xkb-options` are startup-only: any change rejects
+the entire reload before Core/config mutation and requires a session restart.
+This deliberately avoids promising atomic multi-keyboard keymap replacement:
+wlroots 0.17 cascades keymap updates through a keyboard group without propagating
+all allocation failures. Repeat rate/delay remain reloadable and update actual
+keyboards/group without rebuilding keymaps, resetting held keys or modifiers.
+After successful Core preparation, runtime publishes config, applies repeat and
+reconciles the shell before reporting `reload-applied`.
+
+Integer settings require a complete in-range numeric token. Configuration files
+must be regular files no larger than 65536 bytes, with no embedded NUL; symlinks
+to regular files are allowed. Nonblocking open prevents a FIFO from waiting for
+a writer. Reads detect size changes and errors. Filesystem work remains
+synchronous: a byte bound is not a deadline for slow storage.
+
+Config regressions cover late aggregate sheet-capacity failure and exact state
+preservation, malformed/overflowing numbers, NUL/oversized/non-regular files and
+reload scope. Headless session tests reject both valid changed and invalid XKB
+settings alongside other changes, retain workspaces/sheets/marks, complete a
+Wayland roundtrip, and subsequently accept a valid reload. Input tests preserve
+keymap/XKB-state identity and held Shift across repeat changes for two keyboards
+and their group. E17 in [the gate ledger](../STATUS/GATES.md) records full CI.
+Real keyboard layouts and reload on the deployment machine remain acceptance work.
 
 ## Multi-output transaction gap
 
-`apply_output_configuration(..., false)` validates numeric configuration values
-but does not test modes against the backend. Apply processes heads sequentially;
-failure on a later head does not roll back earlier heads. Single-output Core
-prepare/finish is useful but is not whole-configuration atomicity. This is
-unchanged in PR #6. Validate the whole request first, test backend states using
-the actual pinned API, and specify rollback/recovery after partial commit.
-Regression: two active heads, first accepted and second rejected; verify all
-reported Core/layout/backend state and the protocol reply agree afterwards.
+Status: the reviewed numeric-only test and partial-apply defect is fixed at
+`8b41f55b` (2026-09-17). Output-manager requests first prepare/finish all requested
+heads on a private Core copy and validate the resulting geometry. Duplicate,
+invalid or unsupported heads reject without publishing any Core change. Requests
+to change unsupported adaptive-sync behavior reject rather than silently succeed.
+
+Each head gets an initialized pending backend state and a saved previous state.
+All `wlr_output_test_state` calls precede the first `wlr_output_commit_state`.
+A protocol `test` returns after that phase, with no Core publication or commit.
+Apply commits only heads requiring hardware changes; position-only changes stay
+staged too. Core and the derived layout are published once all commits succeed.
+
+If a later commit fails, earlier successful commits are restored in reverse
+order. The failed commit itself is atomic according to the pinned wlroots 0.17
+API. Live Core remains unchanged and layout is reconciled back to it. A previously
+disabled output is disabled again, with its old scale/transform restored; wlroots
+forbids modesetting a disabled output, so its dormant backend mode cache may
+retain the attempted mode until the next enable. Core retains the previous
+intended mode, which is applied on re-enable. No active display uses that cache.
+
+If any rollback fails, the output adapter enters its failure state and terminates
+the Wayland display; runtime exits with failure. It never reports the request as
+successful or continues rendering from a falsely restored Core state.
+
+This is staged publication with compensating per-output commits, not a physical
+multi-output atomic modeset. Per-head tests cannot reserve shared GPU resources,
+and commits/rollback can briefly disrupt outputs or expose intermediate output
+metadata to wlroots clients. Physical failure recovery remains a deployment gate.
+
+E19 records 18/18 debug/sanitizer CI suites. `test_output_transactions.c` uses
+real headless outputs and production manager callbacks, with narrow backend
+failure injection and reply observation. It covers backend rejection after valid
+numeric input, test purity, late numeric rejection, unsupported adaptive sync,
+second-head commit failure, restored geometry, one-time Core/layout publication,
+position-only staging, disabled-output rollback/re-enable and terminal rollback
+failure. It does not emulate DRM resources or claim a wire-client/hardware test.

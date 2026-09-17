@@ -1,6 +1,6 @@
 # Security Controls
 
-Date: 2026-09-15
+Date: 2026-09-17
 Status: Current controls. This is not a security audit or daily-driver lock
 certification.
 
@@ -15,9 +15,9 @@ failure, optional XWayland, and accidental capture exposure.
 | --- | --- | --- |
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
 | Control socket | Mode 0600, `SO_PEERCRED` uid match, bounded nonblocking connections; inspect and allowlisted Core actions only | Same-user local process only; no shell; mutations refused while locked; diagnostics/handler limits remain below |
-| Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Parse failure is preserved; application/keymap rollback is incomplete (see TDR) |
-| Session lock | `ext-session-lock-v1`; Core requests normal content hidden while not NORMAL | Protected presentation before acknowledgement is not enforced; release blocker below |
-| Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
+| Configuration | Data-only keys, strict numbers, bounded regular files; Core staged before publication; changed XKB settings rejected on reload | Commands are unqualified PATH names; XKB changes require restart; filesystem reads remain synchronous (see TDR) |
+| Session lock | Ordinary content subtree disabled; per-output protected presentation required before `locked` | Headless proof tested; physical GPU/cursor planes and suspend remain unvalidated |
+| Zero-output lock | Require at least one active output with protected presentation | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Not a substitute for seat isolation |
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
@@ -59,27 +59,41 @@ need their own acceptance.
 
 ## Lock acknowledgement release blocker
 
-`maybe_send_locked` checks mapped lock-surface count and calls
-`wlr_session_lock_v1_send_locked`; it does not wait for protected presentation
-on each output. This is unchanged in PR #6. The
+Status: the reviewed acknowledgement/ordinary-scene defect is fixed on this
+branch at `5adb0f38` (2026-09-16). Main `b6acb590` and PR #6 `dfa562a5` still
+acknowledge from mapped surfaces until integrated. The
 [session-lock protocol](https://wayland.app/protocols/ext-session-lock-v1)
-requires protected frames to have reached every display before that event.
-Otherwise a client that suspends immediately after acknowledgement can race
-unlocked display contents. Core `session_contents_exposed=0` is policy state,
-not evidence of what is physically on screen.
+requires a protected frame to have reached every active display before `locked`.
+Core `session_contents_exposed=0` alone is not presentation evidence.
 
-Track per-output protected presentation for the current lock generation,
-including hotplug, failed commits, cursor planes and stale presentation events.
-Normal views, IME popups, drag icons and client cursor surfaces must all be
-excluded from the protected scene; a presentation counter alone cannot prove
-that. The existing output counters do not associate a commit with its lock
-generation or its rendered content. Review synchronous headless and delayed
-DRM presentation event ordering with the pinned wlroots before wiring the ack.
-Provide opaque fallback and a bounded wait for the locker to supply content.
-Do not declare protection from buffer mapping alone. Existing headless lock
-tests establish some state transitions, not this presentation requirement.
-This is a source-confirmed missing synchronization boundary; hardware exposure
-was not reproduced here. Do not rely on this implementation for lock-before-sleep.
+All ordinary xdg/XWayland views, their popups/subsurfaces, IME popup trees and
+drag icons descend from one scene subtree disabled throughout LOCKING/LOCKED.
+An ordinary child mapped later cannot bypass its disabled ancestor. Per-output
+opaque backgrounds and the locker tree remain outside that subtree. The input
+adapter retires the previous cursor image on lock transitions; the output
+adapter holds balanced software-cursor locks while protected, including hotplug.
+
+A new protection generation begins on entering LOCKING. Only a buffer commit
+from the protected scene render records its output commit sequence; unrelated
+configuration commits cannot establish protection. A successful presentation
+with that exact sequence and generation establishes the output proof. Failed
+presentation schedules another frame; stale sequences are ignored. Mode, scale,
+transform or enable changes invalidate proof. Unlock clears it.
+
+`locked` requires proof for every active Core output and either a mapped locker
+surface per output or expiration of the one-shot 1000 ms opaque-fallback wait.
+The timeout never substitutes for presentation, and zero outputs never qualify.
+Locker death after acknowledgement remains fail-closed, with explicit replacement.
+
+CI on `5adb0f38` passed 17/17 suites in debug and ASan/UBSan (E18). The new test
+uses real headless/Pixman outputs and a Wayland locker. It withholds delivery of
+one output's real presentation, injects stale/failed events, checks pixels and
+ancestor visibility, hotplugs a third output, unlocks, then starts a new generation
+with no locker surfaces. Existing client-death/replacement tests also pass.
+This establishes the adapter synchronization and scene guard in that environment.
+It does not validate real cursor planes, actual IME/drag/cursor clients, DRM
+presentation, locker geometry after reconfiguration, physical hotplug or suspend.
+Lock-before-sleep still requires the deployment-machine acceptance run.
 
 ## Diagnostic output and client trust
 
