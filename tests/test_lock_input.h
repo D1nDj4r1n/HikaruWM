@@ -234,7 +234,12 @@ static int test_lock_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 3 });
     assert(wl_display_roundtrip(lock_display) >= 0);
     assert(state.width == 800 && state.height == 600 && state.configures == configures + 1);
-    assert(locker.outputs[0].transform == WL_OUTPUT_TRANSFORM_NORMAL && locker.outputs[0].scale == 1);
+    /* Disabling retires the wl_output global. Dispatch its replacement bind
+     * before checking metadata; the old proxy intentionally stays inert. */
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    const struct test_output *reenabled = &locker.outputs[locker.output_count - 1];
+    assert(reenabled->geometry_received && reenabled->scale_received);
+    assert(reenabled->transform == WL_OUTPUT_TRANSFORM_NORMAL && reenabled->scale == 1);
     ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
     wl_surface_attach(surface, lock_buffer, 0, 0);
     wl_surface_commit(surface);
