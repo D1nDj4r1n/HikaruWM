@@ -14,9 +14,10 @@ BINARY = str(pathlib.Path(sys.argv.pop(1)).resolve())
 
 
 class ControlClientTests(unittest.TestCase):
-    def exchange(self, fragments):
+    def exchange(self, fragments, *, hold_open=False, redact=False):
         errors = []
         requests = []
+        done = threading.Event()
         with tempfile.TemporaryDirectory(prefix="hikaru-ctl-") as directory:
             path = str(pathlib.Path(directory) / "control.sock")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -39,6 +40,8 @@ class ControlClientTests(unittest.TestCase):
                                 # framing must not depend on their boundaries.
                                 if len(fragments) > 1:
                                     time.sleep(0.05)
+                            if hold_open:
+                                done.wait(5)
                     except Exception as error:
                         errors.append(error)
 
@@ -46,14 +49,15 @@ class ControlClientTests(unittest.TestCase):
                 thread.start()
                 try:
                     result = subprocess.run(
-                        [BINARY, "--socket", path, "state"],
+                        [BINARY, "--socket", path, *(["--redact"] if redact else []), "state"],
                         capture_output=True, timeout=5, check=False,
                     )
                 finally:
+                    done.set()
                     thread.join(timeout=4)
                 self.assertFalse(thread.is_alive())
                 self.assertEqual(errors, [])
-                self.assertEqual(requests, [b"state"])
+                self.assertEqual(requests, [b"redacted state" if redact else b"state"])
                 return result
 
     def test_fragmented_error(self):
@@ -83,6 +87,31 @@ class ControlClientTests(unittest.TestCase):
         result = self.exchange([payload])
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, payload)
+
+    def test_incomplete_or_unsafe_frames_are_not_printed(self):
+        for payload in (b"view id=1\n", b"OKAY\n", b"OK\nextra\n", b"OK\nOK\n",
+                        b"name=\0secret\nOK\n", b"title=\x1b[2J\nOK\n",
+                        b"name=\x9b\nOK\n", b"ERR bad\nextra\n"):
+            with self.subTest(payload=payload):
+                result = self.exchange([payload])
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b"")
+
+    def test_silent_server_has_absolute_deadline(self):
+        started = time.monotonic()
+        result = self.exchange([], hold_open=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertLess(time.monotonic() - started, 4.5)
+
+    def test_eof_is_required_after_ok(self):
+        result = self.exchange([b"OK\n"], hold_open=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+
+    def test_redaction_request(self):
+        result = self.exchange([b"OK\n"], redact=True)
+        self.assertEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

@@ -208,6 +208,32 @@ static void count_terminal(void *data) {
     *count += 1;
 }
 
+static void test_full_snapshot(struct hikaru_ipc *ipc) {
+    while (ipc->core->view_count < HIKARU_MAX_VIEWS) {
+        assert(hikaru_state_add_view(ipc->core, "terminal", 0, 0));
+    }
+    for (int index = 0; index < ipc->core->view_count; ++index) {
+        struct hikaru_view *view = &ipc->core->views[index];
+        memset(view->title, '\033', sizeof(view->title) - 1);
+        memset(view->app_id, '\377', sizeof(view->app_id) - 1);
+    }
+    char *expected = malloc(HIKARU_IPC_REPLY_CAPACITY);
+    char *reply = malloc(HIKARU_IPC_REPLY_CAPACITY);
+    assert(expected != NULL && reply != NULL);
+    const int size = hikaru_ipc_handle_command(ipc->core, NULL, NULL, "views",
+        expected, HIKARU_IPC_REPLY_CAPACITY);
+    assert(size > 8192);
+    const int fd = connect_peer(ipc);
+    assert(send(fd, "views", 5, MSG_NOSIGNAL) == 5);
+    assert(shutdown(fd, SHUT_WR) == 0);
+    const size_t received = read_reply(ipc, fd, reply, HIKARU_IPC_REPLY_CAPACITY);
+    assert(received == (size_t)size && memcmp(reply, expected, received) == 0);
+    assert(ipc->client_count == 0);
+    close(fd);
+    free(reply);
+    free(expected);
+}
+
 static void test_disconnect_and_finish(struct hikaru_ipc *ipc) {
     unsigned terminals = 0;
     ipc->terminal = count_terminal;
@@ -249,6 +275,7 @@ int main(void) {
     test_partial_reply(&ipc);
     test_limits(&ipc);
     test_backpressure(&ipc);
+    test_full_snapshot(&ipc);
     test_disconnect_and_finish(&ipc);
     wl_display_destroy(display);
     assert(rmdir(directory) == 0);

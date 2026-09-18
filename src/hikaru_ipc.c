@@ -14,6 +14,11 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+_Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPLY_CAPACITY,
+    "view snapshots must fit the IPC wire bound");
+_Static_assert(HIKARU_MAX_SURFACES * 128 < HIKARU_IPC_REPLY_CAPACITY,
+    "surface snapshots must fit the IPC wire bound");
+
 static const char *lock_name(enum hikaru_lock_phase phase) {
     switch (phase) {
     case HIKARU_LOCK_NORMAL: return "normal";
@@ -193,6 +198,29 @@ static const char *surface_phase_name(enum hikaru_surface_phase phase) {
     return "unknown";
 }
 
+/* Every variable string is a single reversible ASCII token. Escape whitespace,
+ * delimiters, terminal controls, non-ASCII bytes and '%' itself. Never decode
+ * these tokens before printing them to a terminal. */
+static const char *ipc_token(char *encoded, const char *value, size_t capacity, bool redact) {
+    if (redact) {
+        return "[redacted]";
+    }
+    static const char hex[] = "0123456789ABCDEF";
+    size_t used = 0;
+    for (size_t index = 0; index < capacity && value[index] != '\0'; ++index) {
+        const unsigned char ch = (unsigned char)value[index];
+        if (ch > ' ' && ch < 0x7f && ch != '%' && ch != '=' && ch != '\\') {
+            encoded[used++] = (char)ch;
+        } else {
+            encoded[used++] = '%';
+            encoded[used++] = hex[ch >> 4];
+            encoded[used++] = hex[ch & 15];
+        }
+    }
+    encoded[used] = '\0';
+    return encoded;
+}
+
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
         struct hikaru_shell_adapter *shell, const char *command, char *reply, size_t reply_size) {
     if (core == NULL || command == NULL || reply == NULL || reply_size < 8) {
@@ -201,6 +229,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     while (*command == ' ') {
         command += 1;
     }
+    const bool redact = strncmp(command, "redacted ", 9) == 0;
+    if (redact) {
+        command += 9;
+    }
+    char token[3 * HIKARU_TITLE_LEN + 1];
+    char app[3 * HIKARU_TITLE_LEN + 1];
     size_t used = 0;
 #define APPEND(...) do { \
         int _n = snprintf(reply + used, reply_size - used, __VA_ARGS__); \
@@ -230,7 +264,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             }
             APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
                 "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
-                output->id, output->name, output->state, output->width, output->height, (double)output->scale,
+                output->id, ipc_token(token, output->name, sizeof(output->name), redact),
+                output->state, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
@@ -249,7 +284,9 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
                 "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d\n",
-                view->id, view->title, view->app_id, view->mapped, view->focused, view->minimized, view->workspace_index,
+                view->id, ipc_token(token, view->title, sizeof(view->title), redact),
+                ipc_token(app, view->app_id, sizeof(view->app_id), redact),
+                view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
                 presentation.visible, content, scanout_candidate);
@@ -262,25 +299,33 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     } else if (strcmp(command, "workspaces") == 0) {
         for (int index = 0; index < core->workspace_count; ++index) {
             APPEND("workspace id=%d name=%s last_sheet=%d\n",
-                core->workspaces[index].id, core->workspaces[index].name, core->workspaces[index].last_sheet_index);
+                core->workspaces[index].id,
+                ipc_token(token, core->workspaces[index].name, sizeof(core->workspaces[index].name), redact),
+                core->workspaces[index].last_sheet_index);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "sheets") == 0) {
         for (int index = 0; index < core->sheet_count; ++index) {
             APPEND("sheet id=%d name=%s workspace=%d layout=%s last_view=%d\n",
-                core->sheets[index].id, core->sheets[index].name, core->sheets[index].workspace_index,
+                core->sheets[index].id,
+                ipc_token(token, core->sheets[index].name, sizeof(core->sheets[index].name), redact),
+                core->sheets[index].workspace_index,
                 layout_name(core->sheets[index].layout), core->sheets[index].last_view_id);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "groups") == 0) {
         for (int index = 0; index < core->group_count; ++index) {
             APPEND("group id=%d name=%s hidden=%d\n",
-                core->groups[index].id, core->groups[index].name, core->groups[index].hidden);
+                core->groups[index].id,
+                ipc_token(token, core->groups[index].name, sizeof(core->groups[index].name), redact),
+                core->groups[index].hidden);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "marks") == 0) {
         for (int index = 0; index < core->mark_count; ++index) {
-            APPEND("mark name=%s view=%d\n", core->marks[index].name, core->marks[index].view_id);
+            APPEND("mark name=%s view=%d\n",
+                ipc_token(token, core->marks[index].name, sizeof(core->marks[index].name), redact),
+                core->marks[index].view_id);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "clients") == 0) {
@@ -320,6 +365,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("lock=%s contents_exposed=%d capture_advertised=%d socket_private=1 sandbox_filter=1 xwayland=%s\nOK\n",
             lock_name(core->lock), core->security.session_contents_exposed, core->security.capture_advertised,
             hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL));
+    } else if (redact) {
+        APPEND("ERR redacted-inspection-only\n");
     } else if (strcmp(command, "lock") == 0) {
         APPEND("OK locker-requested\n");
         return (int)used | HIKARU_IPC_FLAG_LOCKER;
@@ -379,7 +426,7 @@ struct hikaru_ipc_client {
     int flags;
     char command[HIKARU_IPC_MAX_REQUEST + 1];
     size_t command_size;
-    char reply[8192];
+    char reply[HIKARU_IPC_REPLY_CAPACITY];
     size_t reply_size;
     size_t reply_sent;
 };

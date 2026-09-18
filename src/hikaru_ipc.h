@@ -3,6 +3,7 @@
 
 #include "hikaru_core.h"
 #include "hikaru_output.h"
+#include "hikaru_ipc_wire.h"
 
 #include <stdbool.h>
 #include <wayland-server-core.h>
