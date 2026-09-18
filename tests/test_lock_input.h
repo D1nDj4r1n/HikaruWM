@@ -101,6 +101,7 @@ static const struct zwp_input_method_v2_listener ime_method_listener = {
 
 struct lock_input_state {
     uint32_t width, height, serial;
+    unsigned configures;
     bool configured, locked;
 };
 
@@ -111,6 +112,7 @@ static void input_lock_configure(void *data, struct ext_session_lock_surface_v1 
     assert(width > 0 && height > 0);
     state->width = width; state->height = height; state->serial = serial;
     state->configured = true;
+    state->configures += 1;
 }
 
 static void input_lock_locked(void *data, struct ext_session_lock_v1 *lock) {
@@ -177,6 +179,9 @@ static int test_lock_input_client(const char *socket, int control) {
     assert(probe.presses[KEY_F] == 1 && probe.releases[KEY_F] == 1 && probe.modifiers == modifiers_before);
     assert(app.presses[KEY_F] == 0 && app.keyboard_surface == NULL);
 
+    /* Deliberately wait for the protected opaque fallback before mapping. */
+    while (!state.locked) assert(wl_display_dispatch(lock_display) >= 0);
+    assert(locker.keyboard_surface == NULL);
     ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
     struct wl_buffer *lock_buffer = input_buffer_size(&locker, (int)state.width, (int)state.height);
     wl_surface_attach(surface, lock_buffer, 0, 0);
@@ -202,6 +207,39 @@ static int test_lock_input_client(const char *socket, int control) {
     assert(app.presses[KEY_F] == 0 && app.pointer_buttons == 0 && app.keyboard_surface == NULL);
     assert(input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT }).focus_view_id == -1);
 
+    unsigned configures = state.configures;
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 0 });
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(state.width == 400 && state.height == 600 && state.configures == configures + 1);
+    ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
+    struct wl_buffer *resized_buffer = input_buffer_size(&locker, (int)state.width, (int)state.height);
+    wl_surface_attach(surface, resized_buffer, 0, 0);
+    wl_surface_damage_buffer(surface, 0, 0, (int)state.width, (int)state.height);
+    wl_surface_commit(surface);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    /* Global (220,120) must still be local (20,20) on the moved locker. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 200, .y = 100 });
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.pointer_surface == surface);
+    assert(locker.pointer_x == 20 && locker.pointer_y == 20);
+    configures = state.configures;
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 1 });
+    assert(wl_display_roundtrip(lock_display) >= 0 && state.configures == configures);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 2 });
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.keyboard_surface == NULL);
+    send_key(control, 0, KEY_G, true);
+    send_key(control, 0, KEY_G, false);
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.presses[KEY_G] == 0);
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 3 });
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(state.width == 800 && state.height == 600 && state.configures == configures + 1);
+    ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
+    wl_surface_attach(surface, lock_buffer, 0, 0);
+    wl_surface_commit(surface);
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.keyboard_surface == surface);
+    send_key(control, 0, KEY_G, true);
+    send_key(control, 0, KEY_G, false);
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.presses[KEY_G] == 1 && locker.releases[KEY_G] == 1);
+
     ext_session_lock_v1_unlock_and_destroy(lock);
     assert(wl_display_roundtrip(lock_display) >= 0 && wl_display_roundtrip(app_display) >= 0);
     assert(app.keyboard_surface == window.surface);
@@ -211,6 +249,7 @@ static int test_lock_input_client(const char *socket, int control) {
     ext_session_lock_surface_v1_destroy(lock_surface);
     wl_surface_destroy(surface);
     wl_buffer_destroy(lock_buffer);
+    wl_buffer_destroy(resized_buffer);
     finish_lock_globals(lock_extensions, &lock_globals);
     disconnect_input_client(lock_display, locker_registry, &locker, NULL, NULL);
     zwp_input_method_keyboard_grab_v2_release(grab);

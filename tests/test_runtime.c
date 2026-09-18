@@ -59,6 +59,8 @@ struct test_client {
     unsigned pointer_buttons;
     unsigned pointer_releases;
     unsigned pointer_axes;
+    double pointer_x, pointer_y;
+    unsigned pointer_motions;
     struct wl_data_device *data_device;
     struct wl_data_offer *offers[32];
     int offer_count;
@@ -152,8 +154,8 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
         struct wl_surface *surface, wl_fixed_t position_x, wl_fixed_t position_y) {
     struct test_client *client = data;
     (void)pointer;
-    (void)position_x;
-    (void)position_y;
+    client->pointer_x = wl_fixed_to_double(position_x);
+    client->pointer_y = wl_fixed_to_double(position_y);
     client->pointer_surface = surface;
     client->last_serial = serial;
 }
@@ -168,7 +170,11 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
         wl_fixed_t position_x, wl_fixed_t position_y) {
-    (void)data; (void)pointer; (void)time; (void)position_x; (void)position_y;
+    struct test_client *client = data;
+    (void)pointer; (void)time;
+    client->pointer_x = wl_fixed_to_double(position_x);
+    client->pointer_y = wl_fixed_to_double(position_y);
+    client->pointer_motions += 1;
 }
 
 static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,

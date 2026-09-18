@@ -13,6 +13,7 @@ struct hikaru_lock_surface {
     struct hikaru_lock_adapter *adapter;
     struct wlr_session_lock_surface_v1 *lock_surface;
     struct wlr_scene_tree *tree;
+    uint32_t configured_width, configured_height;
     struct wl_list link;
     struct wl_listener map;
     struct wl_listener destroy;
@@ -21,6 +22,24 @@ struct hikaru_lock_surface {
 static void reset_listener(struct wl_listener *listener) {
     wl_list_remove(&listener->link);
     wl_list_init(&listener->link);
+}
+
+static void configure_surface(struct hikaru_lock_surface *surface) {
+    struct hikaru_lock_adapter *adapter = surface->adapter;
+    struct hikaru_output_binding *binding = hikaru_output_binding_from_wlr(
+        adapter->shell->outputs, surface->lock_surface->output);
+    struct hikaru_box geometry;
+    const bool active = binding != NULL && hikaru_state_output_geometry(
+        adapter->shell->core, binding->output_id, &geometry);
+    wlr_scene_node_set_enabled(&surface->tree->node, active);
+    if (!active) return;
+    wlr_scene_node_set_position(&surface->tree->node, geometry.x, geometry.y);
+    const uint32_t width = (uint32_t)geometry.width, height = (uint32_t)geometry.height;
+    if (surface->configured_width != width || surface->configured_height != height) {
+        wlr_session_lock_surface_v1_configure(surface->lock_surface, width, height);
+        surface->configured_width = width;
+        surface->configured_height = height;
+    }
 }
 
 static void stop_fallback_timer(struct hikaru_lock_adapter *adapter) {
@@ -107,7 +126,8 @@ static int handle_fallback_timeout(void *data) {
 static void handle_surface_map(struct wl_listener *listener, void *data) {
     struct hikaru_lock_surface *surface = wl_container_of(listener, surface, map);
     (void)data;
-    maybe_send_locked(surface->adapter);
+    /* A slow locker can map after the opaque fallback was acknowledged. */
+    hikaru_lock_reconcile(surface->adapter);
 }
 
 static void handle_surface_destroy(struct wl_listener *listener, void *data) {
@@ -139,18 +159,7 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
         free(surface);
         return;
     }
-    struct hikaru_output_binding *binding;
-    wl_list_for_each(binding, &adapter->shell->outputs->outputs, link) {
-        if (binding->output == lock_surface->output) {
-            struct hikaru_box geometry;
-            if (hikaru_state_output_geometry(adapter->shell->core, binding->output_id, &geometry)) {
-                wlr_scene_node_set_position(&surface->tree->node, geometry.x, geometry.y);
-                wlr_session_lock_surface_v1_configure(lock_surface,
-                    (uint32_t)geometry.width, (uint32_t)geometry.height);
-            }
-            break;
-        }
-    }
+    configure_surface(surface);
     surface->map.notify = handle_surface_map;
     surface->destroy.notify = handle_surface_destroy;
     wl_signal_add(&lock_surface->surface->events.map, &surface->map);
@@ -294,7 +303,7 @@ struct wlr_surface *hikaru_lock_focus_surface(struct hikaru_lock_adapter *adapte
     }
     struct hikaru_lock_surface *candidate;
     wl_list_for_each(candidate, &adapter->surfaces, link) {
-        if (candidate->lock_surface != NULL && candidate->lock_surface->surface != NULL &&
+        if (candidate->tree->node.enabled && candidate->lock_surface != NULL && candidate->lock_surface->surface != NULL &&
             candidate->lock_surface->surface->mapped) {
             return candidate->lock_surface->surface;
         }
@@ -309,6 +318,10 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter) {
     }
     if (adapter->shell == NULL || adapter->shell->core->lock == HIKARU_LOCK_NORMAL) {
         return;
+    }
+    struct hikaru_lock_surface *candidate;
+    wl_list_for_each(candidate, &adapter->surfaces, link) {
+        configure_surface(candidate);
     }
     maybe_send_locked(adapter);
     struct wlr_surface *surface = hikaru_lock_focus_surface(adapter);

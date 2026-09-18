@@ -180,6 +180,27 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wlr_pointer_finish(&runtime->pointer);
         runtime->pointer_alive = false;
         break;
+    case TEST_INPUT_OUTPUT_CONFIGURATION: {
+        /* Exercise the real backend/Core/reconciliation path while a lock
+         * client is alive: resize/rotate/scale, move, disable, re-enable. */
+        assert(request.code < 4 && runtime->core.output_count == 1);
+        struct hikaru_output_config config = {
+            .width = 1200, .height = 800, .scale = 2.0f, .transform = 1,
+            .enabled = true, .custom_position = true, .x = 200, .y = 100
+        };
+        if (request.code == 1 || request.code == 2) {
+            config.x = -100; config.y = -80;
+        }
+        if (request.code == 2) config.enabled = false;
+        if (request.code == 3) {
+            config.width = 800; config.height = 600; config.scale = 1.0f;
+            config.transform = 0; config.x = 0; config.y = 0;
+        }
+        struct hikaru_change_set changes;
+        assert(hikaru_state_prepare_output(&runtime->core, runtime->core.outputs[0].id, &config, &changes));
+        assert(hikaru_output_reconcile(&runtime->outputs, &changes));
+        break;
+    }
     }
     assert(hikaru_state_is_valid(&runtime->core));
     const int focus_index = runtime->core.focus.view_index;

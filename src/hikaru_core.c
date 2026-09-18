@@ -126,6 +126,43 @@ int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group
     return -1;
 }
 
+static int hikaru_unused_enabled_workspace(const struct hikaru_state *state, int skip_index) {
+    for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
+        if (hikaru_first_sheet(state, workspace) < 0) continue;
+        bool used = false;
+        for (int index = 0; index < state->output_count; ++index) {
+            if (index == skip_index || !hikaru_output_current_config(&state->outputs[index]).enabled) {
+                continue;
+            }
+            if (state->outputs[index].workspace_index == workspace) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) {
+            return workspace;
+        }
+    }
+    return -1;
+}
+
+static void hikaru_claim_unique_enabled_workspace(struct hikaru_state *state, int output_index) {
+    const int workspace = state->outputs[output_index].workspace_index;
+    for (int index = 0; index < state->output_count; ++index) {
+        if (index == output_index || !hikaru_output_current_config(&state->outputs[index]).enabled) {
+            continue;
+        }
+        if (state->outputs[index].workspace_index != workspace) {
+            continue;
+        }
+        const int unused = hikaru_unused_enabled_workspace(state, output_index);
+        if (unused >= 0) {
+            state->outputs[output_index].workspace_index = unused;
+        }
+        return;
+    }
+}
+
 static void hikaru_repair_output_focus(struct hikaru_state *state) {
     int selected = hikaru_state_output_index_from_id(state, state->focus.output_id);
     const bool preserved = selected >= 0 && hikaru_output_current_config(&state->outputs[selected]).enabled;
@@ -1529,13 +1566,22 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         } else {
             output_index = hikaru_state_output_index_from_id(state, action->target_id);
         }
-        if (output_index < 0) {
+        struct hikaru_box destination;
+        if (output_index < 0 || !hikaru_state_output_geometry(state,
+                state->outputs[output_index].id, &destination)) {
             return false;
         }
         struct hikaru_view *view = &state->views[state->focus.view_index];
+        const int previous_workspace = view->workspace_index;
+        const int previous_sheet = view->sheet_index;
+        const int previous_output = state->focus.output_id;
         view->workspace_index = state->outputs[output_index].workspace_index;
         view->sheet_index = hikaru_active_sheet_for_workspace(state, view->workspace_index);
+        state->focus.output_id = state->outputs[output_index].id;
         if (!hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, state->focus.view_index)) {
+            view->workspace_index = previous_workspace;
+            view->sheet_index = previous_sheet;
+            state->focus.output_id = previous_output;
             return false;
         }
         changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
@@ -2016,6 +2062,9 @@ bool hikaru_state_finish_output(struct hikaru_state *state,
             output->layout_y = output->pending.y;
             output->layout_explicit = true;
         }
+        if (output->state == HIKARU_OUTPUT_ACTIVE && output->previous_state != HIKARU_OUTPUT_ACTIVE) {
+            hikaru_claim_unique_enabled_workspace(state, index);
+        }
     } else {
         output->state = output->previous_state;
     }
@@ -2355,4 +2404,3 @@ bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mo
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_MODE };
     return true;
 }
-
