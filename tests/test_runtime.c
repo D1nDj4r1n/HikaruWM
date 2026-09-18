@@ -22,6 +22,7 @@
 
 struct test_output {
     struct wl_output *output;
+    int32_t transform, scale, width, height;
     bool geometry_received;
     bool mode_received;
     bool done_received;
@@ -222,7 +223,8 @@ static void output_geometry(void *data, struct wl_output *output, int32_t positi
     (void)subpixel;
     (void)make;
     (void)model;
-    assert(transform == WL_OUTPUT_TRANSFORM_NORMAL);
+    assert(transform >= WL_OUTPUT_TRANSFORM_NORMAL && transform <= WL_OUTPUT_TRANSFORM_FLIPPED_270);
+    record->transform = transform;
     record->geometry_received = true;
 }
 
@@ -232,6 +234,7 @@ static void output_mode(void *data, struct wl_output *output, uint32_t flags,
     (void)output;
     if (flags & WL_OUTPUT_MODE_CURRENT) {
         assert(width > 0 && height > 0 && refresh >= 0);
+        record->width = width; record->height = height;
         record->mode_received = true;
     }
 }
@@ -245,7 +248,8 @@ static void output_done(void *data, struct wl_output *output) {
 static void output_scale(void *data, struct wl_output *output, int32_t scale) {
     struct test_output *record = data;
     (void)output;
-    assert(scale == 1);
+    assert(scale > 0);
+    record->scale = scale;
     record->scale_received = true;
 }
 
@@ -733,6 +737,7 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
         const struct test_output *record = &client.outputs[index];
         assert(record->geometry_received && record->mode_received && record->done_received);
         assert(record->scale_received && record->name_received);
+        assert(record->transform == WL_OUTPUT_TRANSFORM_NORMAL && record->scale == 1);
     }
     exercise_surfaces(display, &client, directory);
     exercise_xdg(display, &client, directory, output_count > 0);

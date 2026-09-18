@@ -211,6 +211,8 @@ static int test_lock_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 0 });
     assert(wl_display_roundtrip(lock_display) >= 0);
     assert(state.width == 400 && state.height == 600 && state.configures == configures + 1);
+    assert(locker.outputs[0].transform == WL_OUTPUT_TRANSFORM_90 && locker.outputs[0].scale == 2);
+    assert(locker.outputs[0].width == 1200 && locker.outputs[0].height == 800);
     ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
     struct wl_buffer *resized_buffer = input_buffer_size(&locker, (int)state.width, (int)state.height);
     wl_surface_attach(surface, resized_buffer, 0, 0);
@@ -232,6 +234,7 @@ static int test_lock_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_OUTPUT_CONFIGURATION, .code = 3 });
     assert(wl_display_roundtrip(lock_display) >= 0);
     assert(state.width == 800 && state.height == 600 && state.configures == configures + 1);
+    assert(locker.outputs[0].transform == WL_OUTPUT_TRANSFORM_NORMAL && locker.outputs[0].scale == 1);
     ext_session_lock_surface_v1_ack_configure(lock_surface, state.serial);
     wl_surface_attach(surface, lock_buffer, 0, 0);
     wl_surface_commit(surface);
