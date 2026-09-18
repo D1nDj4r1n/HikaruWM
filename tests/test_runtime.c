@@ -15,6 +15,8 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
@@ -824,8 +826,8 @@ static struct wl_buffer *input_buffer(struct test_client *client) {
 
 static void disconnect_input_client(struct wl_display *display, struct wl_registry *registry,
         struct test_client *client, struct test_window *window, struct wl_buffer *buffer) {
-    destroy_window(window, true);
-    wl_proxy_destroy((struct wl_proxy *)buffer);
+    if (window != NULL) destroy_window(window, true);
+    if (buffer != NULL) wl_proxy_destroy((struct wl_proxy *)buffer);
     for (int index = 0; index < client->offer_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->offers[index]);
     wl_proxy_destroy((struct wl_proxy *)client->data_device);
     wl_proxy_destroy((struct wl_proxy *)client->data_manager);
@@ -1025,13 +1027,17 @@ static int test_input_client(const char *socket, int control) {
     return 0;
 }
 
+#include "test_lock_input.h"
+
 int main(int argc, char **argv) {
-    if (argc == 4 && strcmp(argv[1], "--input-client") == 0) {
+    if (argc == 4 && (strcmp(argv[1], "--input-client") == 0 ||
+        strcmp(argv[1], "--lock-input-client") == 0)) {
         alarm(15);
         char *end;
         const long descriptor = strtol(argv[3], &end, 10);
         assert(end != argv[3] && *end == '\0' && descriptor >= 0 && descriptor <= 1024);
-        return test_input_client(argv[2], (int)descriptor);
+        return strcmp(argv[1], "--lock-input-client") == 0 ?
+            test_lock_input_client(argv[2], (int)descriptor) : test_input_client(argv[2], (int)descriptor);
     }
     assert(argc == 2);
     alarm(20);

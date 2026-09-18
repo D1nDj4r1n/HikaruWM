@@ -30,6 +30,8 @@ test('ipc event loop and transport faults', test_ipc_transport, timeout: 15)
 test_runtime = executable(
   'test_runtime',
   'test_runtime.c',
+  input_method_client_header, input_method_protocol_code,
+  session_lock_client_header, session_lock_protocol_code,
   xdg_client_header,
   xdg_protocol_code,
   include_directories: hikaru_inc,
@@ -72,6 +74,8 @@ test('spawned application session environment', find_program('python3'),
 test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
+test('locked IME keyboard and pointer routing', test_input,
+  args: ['--lock-isolation', test_runtime], timeout: 30)
 
 test_lock = executable('test_lock', 'test_lock.c',
   session_lock_client_header,

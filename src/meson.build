@@ -163,6 +163,15 @@ security_context_protocol_code = custom_target('security-context protocol code',
   output: 'security-context-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
+# wlroots 0.17 implements input-method-v2; wayland-protocols ships only v1.
+input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_client_header = custom_target('input-method client header',
+  input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+input_method_protocol_code = custom_target('input-method protocol code',
+  input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]

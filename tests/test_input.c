@@ -22,6 +22,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 
 #include "hikaru_input.h"
+#include "hikaru_lock.h"
 #include "test_input_protocol.h"
 
 struct test_runtime {
@@ -29,6 +30,7 @@ struct test_runtime {
     struct wl_display *display;
     struct hikaru_output_adapter outputs;
     struct hikaru_shell_adapter shell;
+    struct hikaru_lock_adapter lock;
     struct hikaru_input_adapter input;
     struct wlr_keyboard keyboards[2];
     struct wlr_pointer pointer;
@@ -197,7 +199,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
 
 int main(int argc, char **argv) {
     const bool application_mode = argc >= 3 && strcmp(argv[1], "--application") == 0;
-    assert(application_mode || argc == 2);
+    const bool lock_mode = argc == 3 && strcmp(argv[1], "--lock-isolation") == 0;
+    assert(application_mode || lock_mode || argc == 2);
     alarm(20);
     char directory[] = "/tmp/hikaru-input-XXXXXX";
     assert(mkdtemp(directory) != NULL && setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -218,6 +221,8 @@ int main(int argc, char **argv) {
     struct wlr_seat *seat = wlr_seat_create(runtime.display, "seat0");
     assert(compositor != NULL && seat != NULL && wlr_subcompositor_create(runtime.display) != NULL);
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
+    assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
+    runtime.shell.lock = &runtime.lock;
     assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
@@ -254,7 +259,9 @@ int main(int argc, char **argv) {
         assert(fcntl(control[1], F_SETFD, 0) == 0);
         char descriptor[32];
         assert(snprintf(descriptor, sizeof(descriptor), "%d", control[1]) > 0);
-        execl(argv[1], argv[1], "--input-client", socket, descriptor, (char *)NULL);
+        const char *executable = argv[lock_mode ? 2 : 1];
+        execl(executable, executable, lock_mode ? "--lock-input-client" : "--input-client",
+            socket, descriptor, (char *)NULL);
         _exit(127);
     }
     close(control[1]);
@@ -291,6 +298,8 @@ int main(int argc, char **argv) {
     }
     if (runtime.pointer_alive) wlr_pointer_finish(&runtime.pointer);
     hikaru_input_finish(&runtime.input);
+    hikaru_lock_finish(&runtime.lock);
+    runtime.shell.lock = NULL;
     hikaru_shell_finish(&runtime.shell);
     assert(runtime.core.client_count == 0 && runtime.core.surface_count == 0 && runtime.core.view_count == 0);
     assert(runtime.core.input.keyboard_count == 0 && runtime.core.input.pointer_count == 0);
