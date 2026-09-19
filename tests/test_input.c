@@ -14,6 +14,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
+#include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_compositor.h>
@@ -21,6 +22,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 
 #include "hikaru_input.h"
+#include "hikaru_lock.h"
 #include "test_input_protocol.h"
 
 struct test_runtime {
@@ -28,6 +30,7 @@ struct test_runtime {
     struct wl_display *display;
     struct hikaru_output_adapter outputs;
     struct hikaru_shell_adapter shell;
+    struct hikaru_lock_adapter lock;
     struct hikaru_input_adapter input;
     struct wlr_keyboard keyboards[2];
     struct wlr_pointer pointer;
@@ -43,6 +46,35 @@ struct test_runtime {
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+
+static void test_repeat_without_keymap_reset(struct test_runtime *runtime) {
+    struct wlr_keyboard *group = &runtime->input.keyboards->keyboard;
+    struct xkb_keymap *maps[] = {group->keymap, runtime->keyboards[0].keymap, runtime->keyboards[1].keymap};
+    struct xkb_state *states[] = {group->xkb_state, runtime->keyboards[0].xkb_state, runtime->keyboards[1].xkb_state};
+    struct wlr_keyboard_key_event event = {
+        .time_msec = 10, .keycode = KEY_LEFTSHIFT, .state = WL_KEYBOARD_KEY_STATE_PRESSED, .update_state = true
+    };
+    wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+    assert(runtime->core.input.pressed_key_count == 1);
+    const uint32_t modifiers = wlr_keyboard_get_modifiers(group);
+    assert(modifiers & WLR_MODIFIER_SHIFT);
+    runtime->input.config->repeat_rate = 40;
+    runtime->input.config->repeat_delay = 700;
+    hikaru_input_apply_repeat(&runtime->input);
+    struct wlr_keyboard *keyboards[] = {group, &runtime->keyboards[0], &runtime->keyboards[1]};
+    for (size_t index = 0; index < 3; ++index) {
+        assert(keyboards[index]->keymap == maps[index] && keyboards[index]->xkb_state == states[index]);
+        assert(keyboards[index]->repeat_info.rate == 40 && keyboards[index]->repeat_info.delay == 700);
+    }
+    assert(wlr_keyboard_get_modifiers(group) == modifiers);
+    assert(runtime->core.input.pressed_key_count == 1);
+    runtime->input.config->repeat_rate = 30;
+    runtime->input.config->repeat_delay = 500;
+    hikaru_input_apply_repeat(&runtime->input);
+    event.state = WL_KEYBOARD_KEY_STATE_RELEASED;
+    wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+    assert(runtime->core.input.pressed_key_count == 0 && !(wlr_keyboard_get_modifiers(group) & WLR_MODIFIER_SHIFT));
+}
 
 static int type_application_text(void *data) {
     struct test_runtime *runtime = data;
@@ -148,6 +180,27 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wlr_pointer_finish(&runtime->pointer);
         runtime->pointer_alive = false;
         break;
+    case TEST_INPUT_OUTPUT_CONFIGURATION: {
+        /* Exercise the real backend/Core/reconciliation path while a lock
+         * client is alive: resize/rotate/scale, move, disable, re-enable. */
+        assert(request.code < 4 && runtime->core.output_count == 1);
+        struct hikaru_output_config config = {
+            .width = 1200, .height = 800, .scale = 2.0f, .transform = 1,
+            .enabled = true, .custom_position = true, .x = 200, .y = 100
+        };
+        if (request.code == 1 || request.code == 2) {
+            config.x = -100; config.y = -80;
+        }
+        if (request.code == 2) config.enabled = false;
+        if (request.code == 3) {
+            config.width = 800; config.height = 600; config.scale = 1.0f;
+            config.transform = 0; config.x = 0; config.y = 0;
+        }
+        struct hikaru_change_set changes;
+        assert(hikaru_state_prepare_output(&runtime->core, runtime->core.outputs[0].id, &config, &changes));
+        assert(hikaru_output_reconcile(&runtime->outputs, &changes));
+        break;
+    }
     }
     assert(hikaru_state_is_valid(&runtime->core));
     const int focus_index = runtime->core.focus.view_index;
@@ -167,7 +220,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
 
 int main(int argc, char **argv) {
     const bool application_mode = argc >= 3 && strcmp(argv[1], "--application") == 0;
-    assert(application_mode || argc == 2);
+    const bool lock_mode = argc == 3 && strcmp(argv[1], "--lock-isolation") == 0;
+    assert(application_mode || lock_mode || argc == 2);
     alarm(20);
     char directory[] = "/tmp/hikaru-input-XXXXXX";
     assert(mkdtemp(directory) != NULL && setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -188,9 +242,9 @@ int main(int argc, char **argv) {
     struct wlr_seat *seat = wlr_seat_create(runtime.display, "seat0");
     assert(compositor != NULL && seat != NULL && wlr_subcompositor_create(runtime.display) != NULL);
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
-    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
-    wl_event_source_remove(runtime.input.children);
-    runtime.input.children = NULL;
+    assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
+    runtime.shell.lock = &runtime.lock;
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {
@@ -198,6 +252,7 @@ int main(int argc, char **argv) {
         runtime.keyboard_alive[index] = true;
         wl_signal_emit_mutable(&backend->events.new_input, &runtime.keyboards[index].base);
     }
+    test_repeat_without_keymap_reset(&runtime);
     wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
     runtime.pointer_alive = true;
     wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);
@@ -225,7 +280,9 @@ int main(int argc, char **argv) {
         assert(fcntl(control[1], F_SETFD, 0) == 0);
         char descriptor[32];
         assert(snprintf(descriptor, sizeof(descriptor), "%d", control[1]) > 0);
-        execl(argv[1], argv[1], "--input-client", socket, descriptor, (char *)NULL);
+        const char *executable = argv[lock_mode ? 2 : 1];
+        execl(executable, executable, lock_mode ? "--lock-input-client" : "--input-client",
+            socket, descriptor, (char *)NULL);
         _exit(127);
     }
     close(control[1]);
@@ -262,6 +319,8 @@ int main(int argc, char **argv) {
     }
     if (runtime.pointer_alive) wlr_pointer_finish(&runtime.pointer);
     hikaru_input_finish(&runtime.input);
+    hikaru_lock_finish(&runtime.lock);
+    runtime.shell.lock = NULL;
     hikaru_shell_finish(&runtime.shell);
     assert(runtime.core.client_count == 0 && runtime.core.surface_count == 0 && runtime.core.view_count == 0);
     assert(runtime.core.input.keyboard_count == 0 && runtime.core.input.pointer_count == 0);

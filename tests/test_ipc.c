@@ -1,4 +1,6 @@
 #include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "hikaru_core.h"
@@ -119,7 +121,77 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
 }
 
+static void check_complete(const char *reply, int length, const char *row, int count) {
+    assert(length > 3 && length < HIKARU_IPC_REPLY_CAPACITY);
+    assert((size_t)length == strlen(reply));
+    assert(strcmp(reply + length - 3, "OK\n") == 0);
+    int rows = 0;
+    for (const char *cursor = reply; (cursor = strstr(cursor, row)) != NULL; ++cursor) {
+        rows += 1;
+    }
+    assert(rows == count);
+    for (int index = 0; index < length; ++index) {
+        const unsigned char ch = (unsigned char)reply[index];
+        assert(ch == '\n' || (ch >= ' ' && ch < 0x7f));
+    }
+}
+
+static void test_complete_safe_diagnostics(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "display", 800, 600));
+    while (state.view_count < HIKARU_MAX_VIEWS) {
+        assert(hikaru_state_add_view(&state, "private-document", 0, 0));
+        struct hikaru_view *view = &state.views[state.view_count - 1];
+        memset(view->title, '\033', sizeof(view->title) - 1);
+        memset(view->app_id, '%', sizeof(view->app_id) - 1);
+    }
+    const int client = hikaru_state_connect_client(&state);
+    while (state.surface_count < HIKARU_MAX_SURFACES) {
+        assert(hikaru_state_create_surface(&state, client) >= 0);
+    }
+    const hikaru_state before = state;
+    char *reply = malloc(HIKARU_IPC_REPLY_CAPACITY);
+    assert(reply != NULL);
+    int size = hikaru_ipc_handle_command(&state, NULL, NULL, "views", reply, HIKARU_IPC_REPLY_CAPACITY);
+    check_complete(reply, size, "view id=", HIKARU_MAX_VIEWS);
+    assert(size > 8192 && strstr(reply, "title=%1B%1B") != NULL && strstr(reply, "app=%25%25") != NULL);
+    size = hikaru_ipc_handle_command(&state, NULL, NULL, "surfaces", reply, HIKARU_IPC_REPLY_CAPACITY);
+    check_complete(reply, size, "surface id=", HIKARU_MAX_SURFACES);
+    assert(size > 8192);
+    size = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted views", reply, HIKARU_IPC_REPLY_CAPACITY);
+    check_complete(reply, size, "view id=", HIKARU_MAX_VIEWS);
+    assert(strstr(reply, "title=[redacted] app=[redacted]") != NULL);
+    assert(strstr(reply, "%1B") == NULL && strstr(reply, "%25") == NULL);
+    const char *mutations[] = {"redacted action stop", "redacted reload", "redacted lock"};
+    for (size_t index = 0; index < sizeof(mutations) / sizeof(mutations[0]); ++index) {
+        size = hikaru_ipc_handle_command(&state, NULL, NULL, mutations[index], reply, HIKARU_IPC_REPLY_CAPACITY);
+        assert(size == (int)strlen("ERR redacted-inspection-only\n"));
+        assert(strcmp(reply, "ERR redacted-inspection-only\n") == 0);
+    }
+    assert(memcmp(&state, &before, sizeof(state)) == 0);
+    strcpy(state.views[0].title, "private\nOK\n\033[2J a=b%\\\xC5\x82");
+    size = hikaru_ipc_handle_command(&state, NULL, NULL, "views", reply, HIKARU_IPC_REPLY_CAPACITY);
+    check_complete(reply, size, "view id=", HIKARU_MAX_VIEWS);
+    assert(strstr(reply, "title=private%0AOK%0A%1B[2J%20a%3Db%25%5C%C5%82") != NULL);
+    strcpy(state.outputs[0].name, "private\nname");
+    strcpy(state.workspaces[0].name, "private\nname");
+    strcpy(state.sheets[0].name, "private\nname");
+    assert(hikaru_state_set_mark(&state, "private\nname", state.views[0].id));
+    const char *commands[] = {"outputs", "workspaces", "sheets", "marks"};
+    for (size_t index = 0; index < sizeof(commands) / sizeof(commands[0]); ++index) {
+        assert(hikaru_ipc_handle_command(&state, NULL, NULL, commands[index], reply, HIKARU_IPC_REPLY_CAPACITY) > 0);
+        assert(strstr(reply, "name=private%0Aname") != NULL);
+        char redacted[64];
+        snprintf(redacted, sizeof(redacted), "redacted %s", commands[index]);
+        assert(hikaru_ipc_handle_command(&state, NULL, NULL, redacted, reply, HIKARU_IPC_REPLY_CAPACITY) > 0);
+        assert(strstr(reply, "private") == NULL && strstr(reply, "name=[redacted]") != NULL);
+    }
+    free(reply);
+}
+
 int main(void) {
     test_ipc_commands();
+    test_complete_safe_diagnostics();
     return 0;
 }

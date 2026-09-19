@@ -39,6 +39,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text);
 bool hikaru_config_load_path(struct hikaru_config *config, const char *path);
 bool hikaru_config_load(struct hikaru_config *config);
 bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru_state *state);
+bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,
     xkb_keysym_t symbol, struct hikaru_action *action);
 

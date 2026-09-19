@@ -413,6 +413,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     if (changes == NULL) {
         return;
     }
+    hikaru_output_sync_lock(adapter->outputs);
     if (changes->flags & HIKARU_CHANGE_CLOSE) {
         struct wlr_surface *surface = hikaru_shell_view_surface(adapter, changes->view_id);
         struct wlr_xdg_toplevel *toplevel = surface != NULL ? wlr_xdg_toplevel_try_from_wlr_surface(surface) : NULL;
@@ -912,7 +913,7 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
         wl_client_post_no_memory(xdg->client->client);
         return;
     }
-    struct wlr_scene_tree *parent = &adapter->outputs->scene->tree;
+    struct wlr_scene_tree *parent = adapter->outputs->content;
     int parent_id = -1;
     enum hikaru_surface_role role;
     if (xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
@@ -1097,7 +1098,7 @@ static void handle_start_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, start_drag);
     struct wlr_drag *drag = data;
     if (drag != NULL && drag->icon != NULL) {
-        wlr_scene_drag_icon_create(&adapter->outputs->scene->tree, drag->icon);
+        wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);
     }
 }
 
@@ -1251,10 +1252,11 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
     if (adapter->input_method == NULL) {
         return;
     }
+    const bool show = adapter->core->lock == HIKARU_LOCK_NORMAL;
     int origin_x = 0;
     int origin_y = 0;
     struct wlr_box cursor = {0};
-    if (text_input != NULL && text_input->focused_surface != NULL) {
+    if (show && text_input != NULL && text_input->focused_surface != NULL) {
         struct hikaru_surface_binding *binding = find_surface(adapter, text_input->focused_surface);
         if (binding != NULL && binding->tree != NULL) {
             wlr_scene_node_coords(&binding->tree->node, &origin_x, &origin_y);
@@ -1267,6 +1269,11 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
     wl_list_for_each(popup, &adapter->input_method->popup_surfaces, link) {
         struct hikaru_im_popup *watch = popup->data;
         if (watch == NULL || watch->tree == NULL) {
+            continue;
+        }
+        const bool mapped = popup->surface != NULL && popup->surface->mapped;
+        wlr_scene_node_set_enabled(&watch->tree->node, show && mapped);
+        if (!show) {
             continue;
         }
         wlr_scene_node_set_position(&watch->tree->node, origin_x + cursor.x, origin_y + cursor.y + cursor.height);
@@ -1362,7 +1369,7 @@ static void handle_im_commit(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, input_method_commit);
     (void)data;
     struct wlr_text_input_v3 *text_input = hikaru_enabled_text_input(adapter);
-    if (text_input == NULL || adapter->input_method == NULL) {
+    if (text_input == NULL || adapter->input_method == NULL || adapter->core->lock != HIKARU_LOCK_NORMAL) {
         return;
     }
     const struct wlr_input_method_v2_state *current = &adapter->input_method->current;
@@ -1408,9 +1415,6 @@ static void handle_im_popup_destroy(struct wl_listener *listener, void *data) {
 static void handle_im_popup_map(struct wl_listener *listener, void *data) {
     struct hikaru_im_popup *watch = wl_container_of(listener, watch, map);
     (void)data;
-    if (watch->tree != NULL && watch->popup != NULL && watch->popup->surface != NULL) {
-        wlr_scene_node_set_enabled(&watch->tree->node, watch->popup->surface->mapped);
-    }
     hikaru_position_im_popups(watch->adapter);
 }
 
@@ -1429,7 +1433,7 @@ static void handle_im_popup(struct wl_listener *listener, void *data) {
     }
     watch->adapter = adapter;
     watch->popup = popup;
-    watch->tree = wlr_scene_subsurface_tree_create(&adapter->outputs->scene->tree, popup->surface);
+    watch->tree = wlr_scene_subsurface_tree_create(adapter->outputs->content, popup->surface);
     if (watch->tree == NULL) {
         free(watch);
         return;

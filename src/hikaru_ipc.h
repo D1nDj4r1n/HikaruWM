@@ -3,11 +3,17 @@
 
 #include "hikaru_core.h"
 #include "hikaru_output.h"
+#include "hikaru_ipc_wire.h"
 
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
 struct hikaru_shell_adapter;
+
+/* One EOF-framed request per connection, with an absolute lifetime bound. */
+#define HIKARU_IPC_MAX_CLIENTS 16
+#define HIKARU_IPC_MAX_REQUEST 255
+#define HIKARU_IPC_TIMEOUT_MS 2000
 
 #define HIKARU_IPC_FLAG_TERMINAL (1 << 27)
 #define HIKARU_IPC_FLAG_STOP (1 << 28)
@@ -25,6 +31,8 @@ struct hikaru_ipc {
     struct hikaru_shell_adapter *shell;
     struct wl_display *display;
     struct wl_event_source *source;
+    struct wl_list clients;
+    size_t client_count;
     char path[256];
     int fd;
     hikaru_ipc_bool_hook reload;

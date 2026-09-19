@@ -2,6 +2,7 @@
 #define HIKARU_INPUT_H
 
 #include "hikaru_config.h"
+#include "hikaru_process.h"
 #include "hikaru_shell.h"
 
 struct wlr_cursor;
@@ -51,19 +52,20 @@ struct hikaru_input_adapter {
     struct wl_listener shell_changed;
     struct wl_listener new_constraint;
     struct wl_listener constraint_destroy;
-    struct wl_event_source *children;
+    struct hikaru_processes *processes;
     double last_sx;
     double last_sy;
     int touch_pointer_id;
     bool touch_pointer_valid;
+    bool cursor_locked;
     bool consumed_keys[768];
     bool forwarded_keys[768];
 };
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_shell_adapter *shell, struct wlr_backend *backend,
-    struct hikaru_config *config);
+    struct hikaru_config *config, struct hikaru_processes *processes);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
-bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
+void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 
 #endif

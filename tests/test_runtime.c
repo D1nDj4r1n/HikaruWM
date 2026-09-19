@@ -10,15 +10,19 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 #include "test_input_protocol.h"
 #include <xkbcommon/xkbcommon.h>
 
 struct test_output {
     struct wl_output *output;
+    int32_t transform, scale, width, height;
     bool geometry_received;
     bool mode_received;
     bool done_received;
@@ -56,6 +60,8 @@ struct test_client {
     unsigned pointer_buttons;
     unsigned pointer_releases;
     unsigned pointer_axes;
+    double pointer_x, pointer_y;
+    unsigned pointer_motions;
     struct wl_data_device *data_device;
     struct wl_data_offer *offers[32];
     int offer_count;
@@ -149,8 +155,8 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
         struct wl_surface *surface, wl_fixed_t position_x, wl_fixed_t position_y) {
     struct test_client *client = data;
     (void)pointer;
-    (void)position_x;
-    (void)position_y;
+    client->pointer_x = wl_fixed_to_double(position_x);
+    client->pointer_y = wl_fixed_to_double(position_y);
     client->pointer_surface = surface;
     client->last_serial = serial;
 }
@@ -165,7 +171,11 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
         wl_fixed_t position_x, wl_fixed_t position_y) {
-    (void)data; (void)pointer; (void)time; (void)position_x; (void)position_y;
+    struct test_client *client = data;
+    (void)pointer; (void)time;
+    client->pointer_x = wl_fixed_to_double(position_x);
+    client->pointer_y = wl_fixed_to_double(position_y);
+    client->pointer_motions += 1;
 }
 
 static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
@@ -213,7 +223,8 @@ static void output_geometry(void *data, struct wl_output *output, int32_t positi
     (void)subpixel;
     (void)make;
     (void)model;
-    assert(transform == WL_OUTPUT_TRANSFORM_NORMAL);
+    assert(transform >= WL_OUTPUT_TRANSFORM_NORMAL && transform <= WL_OUTPUT_TRANSFORM_FLIPPED_270);
+    record->transform = transform;
     record->geometry_received = true;
 }
 
@@ -223,6 +234,7 @@ static void output_mode(void *data, struct wl_output *output, uint32_t flags,
     (void)output;
     if (flags & WL_OUTPUT_MODE_CURRENT) {
         assert(width > 0 && height > 0 && refresh >= 0);
+        record->width = width; record->height = height;
         record->mode_received = true;
     }
 }
@@ -236,7 +248,8 @@ static void output_done(void *data, struct wl_output *output) {
 static void output_scale(void *data, struct wl_output *output, int32_t scale) {
     struct test_output *record = data;
     (void)output;
-    assert(scale == 1);
+    assert(scale > 0);
+    record->scale = scale;
     record->scale_received = true;
 }
 
@@ -699,6 +712,14 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     assert(snprintf(socket_path, sizeof(socket_path), "%s/%s", directory, line + 16) > 0);
     struct stat socket_stat;
     assert(stat(socket_path, &socket_stat) == 0 && S_ISSOCK(socket_stat.st_mode));
+    /* A silent IPC peer must not stop Wayland roundtrips, mapping or frames. */
+    struct sockaddr_un ipc_address = { .sun_family = AF_UNIX };
+    const int ipc_length = snprintf(ipc_address.sun_path, sizeof(ipc_address.sun_path),
+        "%s/hikaru-%s.sock", directory, line + 16);
+    assert(ipc_length > 0 && (size_t)ipc_length < sizeof(ipc_address.sun_path));
+    const int silent_ipc = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(silent_ipc >= 0);
+    assert(connect(silent_ipc, (struct sockaddr *)&ipc_address, sizeof(ipc_address)) == 0);
     assert(unsetenv("WAYLAND_SOCKET") == 0);
     struct wl_display *display = wl_display_connect(socket_path);
     assert(display != NULL);
@@ -716,9 +737,11 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
         const struct test_output *record = &client.outputs[index];
         assert(record->geometry_received && record->mode_received && record->done_received);
         assert(record->scale_received && record->name_received);
+        assert(record->transform == WL_OUTPUT_TRANSFORM_NORMAL && record->scale == 1);
     }
     exercise_surfaces(display, &client, directory);
     exercise_xdg(display, &client, directory, output_count > 0);
+    close(silent_ipc);
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
     assert(surface != NULL);
     wl_surface_commit(surface);
@@ -814,8 +837,8 @@ static struct wl_buffer *input_buffer(struct test_client *client) {
 
 static void disconnect_input_client(struct wl_display *display, struct wl_registry *registry,
         struct test_client *client, struct test_window *window, struct wl_buffer *buffer) {
-    destroy_window(window, true);
-    wl_proxy_destroy((struct wl_proxy *)buffer);
+    if (window != NULL) destroy_window(window, true);
+    if (buffer != NULL) wl_proxy_destroy((struct wl_proxy *)buffer);
     for (int index = 0; index < client->offer_count; ++index) wl_proxy_destroy((struct wl_proxy *)client->offers[index]);
     wl_proxy_destroy((struct wl_proxy *)client->data_device);
     wl_proxy_destroy((struct wl_proxy *)client->data_manager);
@@ -1015,13 +1038,17 @@ static int test_input_client(const char *socket, int control) {
     return 0;
 }
 
+#include "test_lock_input.h"
+
 int main(int argc, char **argv) {
-    if (argc == 4 && strcmp(argv[1], "--input-client") == 0) {
+    if (argc == 4 && (strcmp(argv[1], "--input-client") == 0 ||
+        strcmp(argv[1], "--lock-input-client") == 0)) {
         alarm(15);
         char *end;
         const long descriptor = strtol(argv[3], &end, 10);
         assert(end != argv[3] && *end == '\0' && descriptor >= 0 && descriptor <= 1024);
-        return test_input_client(argv[2], (int)descriptor);
+        return strcmp(argv[1], "--lock-input-client") == 0 ?
+            test_lock_input_client(argv[2], (int)descriptor) : test_input_client(argv[2], (int)descriptor);
     }
     assert(argc == 2);
     alarm(20);

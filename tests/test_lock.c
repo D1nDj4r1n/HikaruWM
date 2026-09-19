@@ -153,7 +153,7 @@ static void commit_lock_surfaces(struct wl_display *display, struct lock_client 
     }
 }
 
-static int locker_main(bool unlock, int wait_fd) {
+static int locker_main(bool unlock, int wait_fd, bool supply_surfaces) {
     struct wl_display *display = wl_display_connect(NULL);
     assert(display != NULL);
     struct lock_client client = {0};
@@ -165,9 +165,11 @@ static int locker_main(bool unlock, int wait_fd) {
     assert(client.output_count > 0);
     client.lock = ext_session_lock_manager_v1_lock(client.manager);
     assert(ext_session_lock_v1_add_listener(client.lock, &lock_listener, &client) == 0);
-    map_lock_surfaces(&client);
-    assert(wl_display_roundtrip(display) >= 0);
-    commit_lock_surfaces(display, &client);
+    if (supply_surfaces) {
+        map_lock_surfaces(&client);
+        assert(wl_display_roundtrip(display) >= 0);
+        commit_lock_surfaces(display, &client);
+    }
     while (!client.locked && !client.finished) {
         assert(wl_display_dispatch(display) >= 0);
     }
@@ -239,7 +241,7 @@ static pid_t start_locker(bool unlock, int *ready_fd, int *wait_fd) {
         close(wait_pipe[1]);
         assert(dup2(ready_pipe[1], STDOUT_FILENO) >= 0);
         close(ready_pipe[1]);
-        _exit(locker_main(unlock, wait_pipe[0]));
+        _exit(locker_main(unlock, wait_pipe[0], true));
     }
     close(ready_pipe[1]);
     close(wait_pipe[0]);
@@ -353,6 +355,10 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
 
 int main(int argc, char **argv) {
     assert(argc == 3);
+    if (strcmp(argv[1], "--presentation-client") == 0 || strcmp(argv[1], "--blank-client") == 0) {
+        alarm(12);
+        _exit(locker_main(true, atoi(argv[2]), strcmp(argv[1], "--presentation-client") == 0));
+    }
     alarm(40);
     char directory[] = "/tmp/hikaru-lock-XXXXXX";
     assert(mkdtemp(directory) != NULL);
