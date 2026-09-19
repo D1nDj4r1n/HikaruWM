@@ -1,6 +1,6 @@
 # Hikaru Staged Completion Gates
 
-**Assessment date:** 2026-09-14
+**Assessment date:** 2026-09-17
 **Repository version:** `0.1.0`
 **Overall status:** IN PROGRESS
 
@@ -296,7 +296,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required real-world validation:** Review deployment privileges, dependencies, isolation, and locking on supported systems.
 - **Evidence:** E2/E4/E5/E12/E13/E14/E16/E17/E18/E26/E28/E29/E31/E32/E33; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 24/24 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions or typed output enable/disable by ID, refused while locked, and never execute a command string. xdg-activation is a focus-stealing path gated by lock phase and seat match. Inherited `DISPLAY` is unset until XWayland publishes its reserved display. Compositor SIGCHLD does not `waitpid(-1)`. IME activate/commit and IM keyboard-grab forwarding are skipped while lock is not NORMAL; IM popups are hidden. Input protocol: IM-grab Super+Tab and swipe are not delivered while locked. An in-progress pointer drag is cancelled on lock. XWayland selection bridge stores owner IDs only; unfocused native clients cannot take clipboard ownership.
 - **Known limitations:** System libraries uninstrumented; no complete security review or real lock.
-- **Blocking issues:** Security-critical product paths remain missing and must not be self-certified.
+- **Blocking issues:** Diagnostic trust, privileged-client policy and complete security acceptance remain open. E16/E18 close the reviewed transport and lock presentation/ordinary-scene defects; see SEC.
 - **Date:** 2026-09-14
 
 ## Gate 16: IPC and Diagnostics
@@ -308,7 +308,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
 - **Evidence:** E8/E10/E13/E14/E15/E16/E18/E22/E23/E26: command unit tests plus live `hikaructl` against a headless runtime during session-lock, session-diagnostics, two-window user-model actions, two-output mapped-view migration, and configuration reload. Socket mode 0600. Mutations go through `hikaru_state_apply_action` and shell reconciliation, or through Core output transactions for `output-disable`/`output-enable`. Reload applies before the reply (`reload-applied` / `reload-rejected`). hikaructl exits 1 when a reply begins with `ERR`. `input` reports `shortcut_inhibit=`, `ime=`, and `ime_grab=`. `security` reports `xwayland=`.
 - **Known limitations:** Authorization is Unix socket mode 0600 plus SO_PEERCRED uid match; not a remote admin API. Hardware daily-session diagnostic use unvalidated.
-- **Blocking issues:** Daily-session diagnostic use unvalidated.
+- **Blocking issues:** Complete bounded diagnostics, terminal-safe encoding, CLI frame validation/deadline and daily-session diagnostic acceptance remain open.
 - **Date:** 2026-09-14
 
 ## Gate 17: Configuration
@@ -318,9 +318,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Startup and appropriately reloadable data-only configuration, atomic validation, and diagnostics.
 - **Required tests:** Valid/invalid inputs, failure preservation, reload, and resource bounds.
 - **Required real-world validation:** Install and reload configuration without losing a working session.
-- **Evidence:** E8/E15; parser/unit tests, invalid-file search-path rejection, and live headless reload apply/reject. Sample `/etc/hikaru/hikaru.conf`.
-- **Known limitations:** Live reload on a daily hardware session unvalidated. Commands must be unqualified names.
-- **Blocking issues:** Hardware/session reload acceptance outstanding.
+- **Evidence:** E8/E15/E17; staged Core publication, late-failure preservation, bounded files/numbers, live reload rejection/recovery and held-key repeat tests. Sample `/etc/hikaru/hikaru.conf`.
+- **Known limitations:** XKB layout/variant/options require session restart. Filesystem reads remain synchronous. Live reload on a daily hardware session unvalidated; commands must be unqualified names.
+- **Blocking issues:** Hardware/session reload acceptance outstanding. E17 closes the reviewed partial Core mutation and falsely successful XKB reload paths.
 - **Date:** 2026-09-14
 
 ## Gate 18: XWayland

@@ -1,6 +1,6 @@
 # Technical Design Record: Hikaru Runtime
 
-Date: 2026-09-14
+Date: 2026-09-17
 Status: Describes the current implementation, not a release certification.
 
 ## Purpose
@@ -110,7 +110,10 @@ scene nodes are disabled.
 ## Locking
 
 `ext-session-lock-v1` drives Core `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`.
-Locked or locking sessions hide normal views and deny normal client input.
+Locked or locking sessions disable the common ordinary-content scene subtree
+and deny normal client input. `locked` waits for protected presentation on each
+active output; [SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
+the generation/sequence, opaque-fallback and cursor isolation contract.
 A lock client that dies while LOCKED leaves the session fail-closed. A lock
 attempt with zero enabled outputs stays LOCKING until an output exists or the
 lock client disappears.
@@ -128,6 +131,12 @@ apply Core output transactions and reconcile the backend; they are refused
 while the session is not NORMAL. IPC never executes a shell command string.
 Mutations are refused while the session is not NORMAL. hikaructl exits 1 when
 a reply begins with `ERR`.
+The prefix is accumulated across reads. Empty and non-newline-terminated
+replies fail; sends handle partial writes and EINTR, and reads handle EINTR.
+`tests/test_ctl_transport.c` injects deterministic transport faults without
+network syscalls; `tests/test_ctl.py` checks real Unix streams where permitted.
+The CLI does not yet validate a full response frame or impose its own deadline.
+The server transport contract below bounds its connection lifetime.
 `views` reports minimize, committed content-type, and a fullscreen video/game
 scanout candidate. `input` reports `shortcut_inhibit=` when the focused
 surface has an active keyboard-shortcuts inhibitor, `ime=` when an
@@ -146,9 +155,117 @@ unset. Named terminal/locker commands double-fork; the compositor does not
 fork. See [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md)
 and [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 
+## IPC transport
+
+The IPC adapter owns up to 16 live client records, each with a nonblocking,
+close-on-exec Unix socket, read/write event source, one absolute 2000 ms timer,
+a 255-byte request limit, and an 8192-byte reply buffer. Listener work is also
+bounded to 16 accept attempts per dispatch. No recurring timer remains after
+all clients disconnect. Permission/peer checks run before a record is admitted.
+
+Each connection carries one request completed by write EOF: clients send all
+bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. hikaructl already
+uses this sequence. An optional final LF/CRLF (or CR) is accepted; a newline by
+itself does not complete a request. Other clients must half-close their writes.
+Empty/whitespace-only, NUL, embedded control/newline, and oversized requests are
+rejected before parsing/actions. Fragment boundaries do not affect execution.
+
+Replies resume on writability after short writes/EAGAIN; EINTR is retried and
+MSG_NOSIGNAL prevents peer disconnect from terminating the compositor. Timeout,
+transport failure and teardown remove both event sources, close the descriptor
+and free its record. Excess clients are closed. The deadline covers request and
+reply together and is not extended by slow traffic. Transport expiry may return
+no reply or an incomplete reply; it does not roll back an accepted Core action.
+
+Reload executes before its result is formatted. Deferred terminal/locker/stop
+hooks run once when the accepted request is finalized, even if reply delivery
+fails; compositor teardown discards pending hooks. Do not automatically retry
+mutating commands merely because the reply was lost. Command handlers and reload
+are still synchronous; a connection timer does not bound arbitrary handler work.
+
+`tests/test_ipc_transport.c` uses real Unix sockets and Wayland event sources,
+with narrow send fault injection for deterministic EINTR/EAGAIN/short writes.
+It also checks real kernel backpressure, fragmented requests, invalid frames,
+capacity/expiry, disconnected receivers and teardown. `test_runtime.c` keeps a
+silent IPC connection while exercising Wayland roundtrips, surfaces, xdg windows
+and frame callbacks. CI results are recorded in [the gate ledger](../STATUS/GATES.md).
+
 ## Content type
 
 `wp-content-type-v1` is a Hikaru-owned global. `set_content_type` is pending
 until the surface commits, then Core `view.content_type` is updated. Destroying
 the content-type object pending-resets to none on the next commit. This is a
 hint, not a compositor policy change and not a scanout guarantee.
+
+## Reload transaction gap
+
+Status: the reviewed live-mutation defect is fixed at `dbddca54` (2026-09-16).
+`hikaru_config_apply_state` applies the candidate to a copy of Core, validates
+all capacity/name/layout changes and final invariants, then publishes once.
+A late failure leaves live Core byte-for-byte unchanged. Existing workspace and
+sheet identities are retained; configuration renames by position and adds missing
+entries, without deleting occupied contexts or their marks.
+
+Runtime first loads and validates the candidate and checks its reload scope.
+`xkb-layout`, `xkb-variant` and `xkb-options` are startup-only: any change rejects
+the entire reload before Core/config mutation and requires a session restart.
+This deliberately avoids promising atomic multi-keyboard keymap replacement:
+wlroots 0.17 cascades keymap updates through a keyboard group without propagating
+all allocation failures. Repeat rate/delay remain reloadable and update actual
+keyboards/group without rebuilding keymaps, resetting held keys or modifiers.
+After successful Core preparation, runtime publishes config, applies repeat and
+reconciles the shell before reporting `reload-applied`.
+
+Integer settings require a complete in-range numeric token. Configuration files
+must be regular files no larger than 65536 bytes, with no embedded NUL; symlinks
+to regular files are allowed. Nonblocking open prevents a FIFO from waiting for
+a writer. Reads detect size changes and errors. Filesystem work remains
+synchronous: a byte bound is not a deadline for slow storage.
+
+Config regressions cover late aggregate sheet-capacity failure and exact state
+preservation, malformed/overflowing numbers, NUL/oversized/non-regular files and
+reload scope. Headless session tests reject both valid changed and invalid XKB
+settings alongside other changes, retain workspaces/sheets/marks, complete a
+Wayland roundtrip, and subsequently accept a valid reload. Input tests preserve
+keymap/XKB-state identity and held Shift across repeat changes for two keyboards
+and their group. E17 in [the gate ledger](../STATUS/GATES.md) records full CI.
+Real keyboard layouts and reload on the deployment machine remain acceptance work.
+
+## Multi-output transaction gap
+
+Status: the reviewed numeric-only test and partial-apply defect is fixed at
+`8b41f55b` (2026-09-17). Output-manager requests first prepare/finish all requested
+heads on a private Core copy and validate the resulting geometry. Duplicate,
+invalid or unsupported heads reject without publishing any Core change. Requests
+to change unsupported adaptive-sync behavior reject rather than silently succeed.
+
+Each head gets an initialized pending backend state and a saved previous state.
+All `wlr_output_test_state` calls precede the first `wlr_output_commit_state`.
+A protocol `test` returns after that phase, with no Core publication or commit.
+Apply commits only heads requiring hardware changes; position-only changes stay
+staged too. Core and the derived layout are published once all commits succeed.
+
+If a later commit fails, earlier successful commits are restored in reverse
+order. The failed commit itself is atomic according to the pinned wlroots 0.17
+API. Live Core remains unchanged and layout is reconciled back to it. A previously
+disabled output is disabled again, with its old scale/transform restored; wlroots
+forbids modesetting a disabled output, so its dormant backend mode cache may
+retain the attempted mode until the next enable. Core retains the previous
+intended mode, which is applied on re-enable. No active display uses that cache.
+
+If any rollback fails, the output adapter enters its failure state and terminates
+the Wayland display; runtime exits with failure. It never reports the request as
+successful or continues rendering from a falsely restored Core state.
+
+This is staged publication with compensating per-output commits, not a physical
+multi-output atomic modeset. Per-head tests cannot reserve shared GPU resources,
+and commits/rollback can briefly disrupt outputs or expose intermediate output
+metadata to wlroots clients. Physical failure recovery remains a deployment gate.
+
+E19 records 18/18 debug/sanitizer CI suites. `test_output_transactions.c` uses
+real headless outputs and production manager callbacks, with narrow backend
+failure injection and reply observation. It covers backend rejection after valid
+numeric input, test purity, late numeric rejection, unsupported adaptive sync,
+second-head commit failure, restored geometry, one-time Core/layout publication,
+position-only staging, disabled-output rollback/re-enable and terminal rollback
+failure. It does not emulate DRM resources or claim a wire-client/hardware test.

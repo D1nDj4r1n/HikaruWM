@@ -14,6 +14,11 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+_Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPLY_CAPACITY,
+    "view snapshots must fit the IPC wire bound");
+_Static_assert(HIKARU_MAX_SURFACES * 128 < HIKARU_IPC_REPLY_CAPACITY,
+    "surface snapshots must fit the IPC wire bound");
+
 static const char *lock_name(enum hikaru_lock_phase phase) {
     switch (phase) {
     case HIKARU_LOCK_NORMAL: return "normal";
@@ -231,6 +236,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     while (*command == ' ') {
         command += 1;
     }
+    const bool redact = strncmp(command, "redacted ", 9) == 0;
+    if (redact) {
+        command += 9;
+    }
+    char token[3 * HIKARU_TITLE_LEN + 1];
+    char app[3 * HIKARU_TITLE_LEN + 1];
     size_t used = 0;
 #define APPEND(...) do { \
         int _n = snprintf(reply + used, reply_size - used, __VA_ARGS__); \
@@ -280,7 +291,9 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
                 "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d\n",
-                view->id, view->title, view->app_id, view->mapped, view->focused, view->minimized, view->workspace_index,
+                view->id, ipc_token(token, view->title, sizeof(view->title), redact),
+                ipc_token(app, view->app_id, sizeof(view->app_id), redact),
+                view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
                 presentation.visible, content, scanout_candidate);
@@ -293,25 +306,33 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     } else if (strcmp(command, "workspaces") == 0) {
         for (int index = 0; index < core->workspace_count; ++index) {
             APPEND("workspace id=%d name=%s last_sheet=%d\n",
-                core->workspaces[index].id, core->workspaces[index].name, core->workspaces[index].last_sheet_index);
+                core->workspaces[index].id,
+                ipc_token(token, core->workspaces[index].name, sizeof(core->workspaces[index].name), redact),
+                core->workspaces[index].last_sheet_index);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "sheets") == 0) {
         for (int index = 0; index < core->sheet_count; ++index) {
             APPEND("sheet id=%d name=%s workspace=%d layout=%s last_view=%d\n",
-                core->sheets[index].id, core->sheets[index].name, core->sheets[index].workspace_index,
+                core->sheets[index].id,
+                ipc_token(token, core->sheets[index].name, sizeof(core->sheets[index].name), redact),
+                core->sheets[index].workspace_index,
                 layout_name(core->sheets[index].layout), core->sheets[index].last_view_id);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "groups") == 0) {
         for (int index = 0; index < core->group_count; ++index) {
             APPEND("group id=%d name=%s hidden=%d\n",
-                core->groups[index].id, core->groups[index].name, core->groups[index].hidden);
+                core->groups[index].id,
+                ipc_token(token, core->groups[index].name, sizeof(core->groups[index].name), redact),
+                core->groups[index].hidden);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "marks") == 0) {
         for (int index = 0; index < core->mark_count; ++index) {
-            APPEND("mark name=%s view=%d\n", core->marks[index].name, core->marks[index].view_id);
+            APPEND("mark name=%s view=%d\n",
+                ipc_token(token, core->marks[index].name, sizeof(core->marks[index].name), redact),
+                core->marks[index].view_id);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "clients") == 0) {
@@ -423,66 +444,204 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     return (int)used;
 }
 
-static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
-    struct hikaru_ipc *ipc = data;
-    (void)mask;
-    int client = accept(fd, NULL, NULL);
-    if (client < 0) {
-        return 0;
+struct hikaru_ipc_client {
+    struct hikaru_ipc *ipc;
+    struct wl_list link;
+    struct wl_event_source *source;
+    struct wl_event_source *timer;
+    int fd;
+    int flags;
+    char command[HIKARU_IPC_MAX_REQUEST + 1];
+    size_t command_size;
+    char reply[HIKARU_IPC_REPLY_CAPACITY];
+    size_t reply_size;
+    size_t reply_sent;
+};
+
+static void ipc_client_finish(struct hikaru_ipc_client *client) {
+    struct hikaru_ipc *ipc = client->ipc;
+    const int flags = client->flags;
+    if (client->source != NULL) {
+        wl_event_source_remove(client->source);
     }
-    struct ucred cred;
-    socklen_t cred_len = sizeof(cred);
-    if (getsockopt(client, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
-        cred_len < sizeof(cred) || cred.uid != getuid()) {
-        close(client);
-        return 0;
+    if (client->timer != NULL) {
+        wl_event_source_remove(client->timer);
     }
-    char command[256];
-    const ssize_t bytes = recv(client, command, sizeof(command) - 1, 0);
-    if (bytes <= 0) {
-        close(client);
-        return 0;
+    close(client->fd);
+    wl_list_remove(&client->link);
+    ipc->client_count -= 1;
+    free(client);
+    /* An accepted action runs once even if its requester stops reading. */
+    if ((flags & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
+        ipc->lock(ipc->userdata);
     }
-    command[bytes] = '\0';
-    while (bytes > 0 && (command[strlen(command) - 1] == '\n' || command[strlen(command) - 1] == '\r')) {
-        command[strlen(command) - 1] = '\0';
+    if ((flags & HIKARU_IPC_FLAG_TERMINAL) && ipc->terminal != NULL) {
+        ipc->terminal(ipc->userdata);
     }
-    char reply[8192];
-    int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, ipc->shell, command, reply, sizeof(reply));
+    if ((flags & HIKARU_IPC_FLAG_STOP) && ipc->display != NULL) {
+        wl_display_terminate(ipc->display);
+    }
+}
+
+static int ipc_client_timeout(void *data) {
+    ipc_client_finish(data);
+    return 0;
+}
+
+static void ipc_client_error(struct hikaru_ipc_client *client, const char *reason) {
+    client->reply_size = (size_t)snprintf(client->reply, sizeof(client->reply),
+        "ERR %s\n", reason);
+}
+
+static void ipc_client_command(struct hikaru_ipc_client *client) {
+    size_t length = client->command_size;
+    if (length > 0 && client->command[length - 1] == '\n') {
+        length -= 1;
+    }
+    if (length > 0 && client->command[length - 1] == '\r') {
+        length -= 1;
+    }
+    bool nonblank = false;
+    for (size_t index = 0; index < length; ++index) {
+        const unsigned char ch = (unsigned char)client->command[index];
+        if ((ch < ' ' && ch != '\t') || ch == 0x7f) {
+            ipc_client_error(client, "invalid-request");
+            return;
+        }
+        nonblank |= !isspace(ch);
+    }
+    if (!nonblank) {
+        ipc_client_error(client, "empty-request");
+        return;
+    }
+    client->command[length] = '\0';
+    struct hikaru_ipc *ipc = client->ipc;
+    int result = hikaru_ipc_handle_command(ipc->core, ipc->outputs, ipc->shell,
+        client->command, client->reply, sizeof(client->reply));
     if (result < 0) {
-        const char error[] = "ERR\n";
-        send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
-        close(client);
-        return 0;
+        ipc_client_error(client, "reply-too-large");
+        return;
     }
     if ((result & HIKARU_IPC_FLAG_RELOAD) && ipc->reload != NULL) {
-        if (!ipc->reload(ipc->userdata)) {
-            const int written = snprintf(reply, sizeof(reply), "ERR reload-rejected\n");
-            result = written < 0 ? -1 : written;
-        } else {
-            const int written = snprintf(reply, sizeof(reply), "OK reload-applied\n");
-            result = written < 0 ? -1 : written;
+        result = snprintf(client->reply, sizeof(client->reply), "%s\n",
+            ipc->reload(ipc->userdata) ? "OK reload-applied" : "ERR reload-rejected");
+    }
+    client->flags = result & HIKARU_IPC_FLAG_MASK;
+    client->reply_size = (size_t)(result & ~HIKARU_IPC_FLAG_MASK);
+}
+
+/* 1: complete reply ready, 0: wait for input, -1: transport failure. */
+static int ipc_client_read(struct hikaru_ipc_client *client) {
+    for (;;) {
+        char buffer[HIKARU_IPC_MAX_REQUEST + 1];
+        const ssize_t bytes = recv(client->fd, buffer, sizeof(buffer), 0);
+        if (bytes < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : -1;
         }
+        if (bytes == 0) {
+            /* EOF (normally SHUT_WR) makes fragmented commands unambiguous. */
+            ipc_client_command(client);
+            return 1;
+        }
+        if ((size_t)bytes > HIKARU_IPC_MAX_REQUEST - client->command_size) {
+            ipc_client_error(client, "request-too-large");
+            return 1;
+        }
+        if (memchr(buffer, '\0', (size_t)bytes) != NULL) {
+            ipc_client_error(client, "invalid-request");
+            return 1;
+        }
+        memcpy(client->command + client->command_size, buffer, (size_t)bytes);
+        client->command_size += (size_t)bytes;
+    }
+}
+
+static void ipc_client_write(struct hikaru_ipc_client *client) {
+    while (client->reply_sent < client->reply_size) {
+        const ssize_t bytes = send(client->fd, client->reply + client->reply_sent,
+            client->reply_size - client->reply_sent, MSG_NOSIGNAL);
+        if (bytes < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                return;
+            }
+            break;
+        }
+        if (bytes == 0) {
+            break;
+        }
+        client->reply_sent += (size_t)bytes;
+    }
+    ipc_client_finish(client);
+}
+
+static int ipc_client_dispatch(int fd, uint32_t mask, void *data) {
+    struct hikaru_ipc_client *client = data;
+    (void)fd;
+    if (mask & WL_EVENT_ERROR) {
+        ipc_client_finish(client);
+        return 0;
+    }
+    if (client->reply_size == 0) {
+        const int result = ipc_client_read(client);
         if (result < 0) {
-            const char error[] = "ERR\n";
-            send(client, error, sizeof(error) - 1, MSG_NOSIGNAL);
-            close(client);
+            ipc_client_finish(client);
+            return 0;
+        }
+        if (result == 0) {
+            return 0;
+        }
+        if (wl_event_source_fd_update(client->source, WL_EVENT_WRITABLE) < 0) {
+            ipc_client_finish(client);
             return 0;
         }
     }
-    const int length = result & ~HIKARU_IPC_FLAG_MASK;
-    if (length > 0 && (size_t)length <= sizeof(reply)) {
-        send(client, reply, (size_t)length, MSG_NOSIGNAL);
-    }
-    close(client);
-    if ((result & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
-        ipc->lock(ipc->userdata);
-    }
-    if ((result & HIKARU_IPC_FLAG_TERMINAL) && ipc->terminal != NULL) {
-        ipc->terminal(ipc->userdata);
-    }
-    if ((result & HIKARU_IPC_FLAG_STOP) && ipc->display != NULL) {
-        wl_display_terminate(ipc->display);
+    ipc_client_write(client);
+    return 0;
+}
+
+static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
+    struct hikaru_ipc *ipc = data;
+    (void)mask;
+    /* Bound accept work per dispatch as well as retained clients. */
+    for (size_t attempt = 0; attempt < HIKARU_IPC_MAX_CLIENTS; ++attempt) {
+        const int client_fd = accept4(fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if (client_fd < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        struct ucred cred;
+        socklen_t cred_len = sizeof(cred);
+        if (ipc->client_count >= HIKARU_IPC_MAX_CLIENTS ||
+            getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
+            cred_len < sizeof(cred) || cred.uid != getuid()) {
+            close(client_fd);
+            continue;
+        }
+        struct hikaru_ipc_client *client = calloc(1, sizeof(*client));
+        if (client == NULL) {
+            close(client_fd);
+            continue;
+        }
+        client->ipc = ipc;
+        client->fd = client_fd;
+        wl_list_insert(&ipc->clients, &client->link);
+        ipc->client_count += 1;
+        struct wl_event_loop *loop = wl_display_get_event_loop(ipc->display);
+        client->source = wl_event_loop_add_fd(loop, client_fd,
+            WL_EVENT_READABLE, ipc_client_dispatch, client);
+        client->timer = wl_event_loop_add_timer(loop, ipc_client_timeout, client);
+        if (client->source == NULL || client->timer == NULL ||
+            wl_event_source_timer_update(client->timer, HIKARU_IPC_TIMEOUT_MS) < 0) {
+            ipc_client_finish(client);
+        }
     }
     return 0;
 }
@@ -493,6 +652,7 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
     *ipc = (struct hikaru_ipc){
         .core = core, .outputs = outputs, .shell = shell, .display = display, .fd = -1
     };
+    wl_list_init(&ipc->clients);
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (runtime == NULL || socket_name == NULL) {
         return false;
@@ -521,7 +681,7 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
         unlink(ipc->path);
         return false;
     }
-    if (listen(fd, 4) != 0) {
+    if (listen(fd, HIKARU_IPC_MAX_CLIENTS) != 0) {
         close(fd);
         unlink(ipc->path);
         return false;
@@ -538,6 +698,11 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
 }
 
 void hikaru_ipc_finish(struct hikaru_ipc *ipc) {
+    struct hikaru_ipc_client *client, *temporary;
+    wl_list_for_each_safe(client, temporary, &ipc->clients, link) {
+        client->flags = 0;
+        ipc_client_finish(client);
+    }
     if (ipc->source != NULL) {
         wl_event_source_remove(ipc->source);
         ipc->source = NULL;

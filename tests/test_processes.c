@@ -1,0 +1,149 @@
+#define _XOPEN_SOURCE 700
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+
+#include "hikaru_process.h"
+
+static int64_t now_ms(void) {
+    struct timespec now;
+    assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void drain(struct wl_event_loop *loop, struct hikaru_processes *processes) {
+    const int64_t deadline = now_ms() + 5000;
+    while (processes->count > 0) {
+        assert(now_ms() < deadline);
+        assert(wl_event_loop_dispatch(loop, 10) >= 0);
+    }
+}
+
+static void probe_child(void) {
+    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(getppid() == (pid_t)strtol(getenv("HIKARU_TEST_PARENT"), NULL, 10));
+    alarm(10);
+    sigset_t mask;
+    assert(sigprocmask(SIG_SETMASK, NULL, &mask) == 0);
+    const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGPIPE, SIGCHLD};
+    for (size_t index = 0; index < sizeof(signals) / sizeof(signals[0]); ++index) {
+        struct sigaction action;
+        assert(sigismember(&mask, signals[index]) == 0);
+        assert(sigaction(signals[index], NULL, &action) == 0 && action.sa_handler == SIG_DFL);
+    }
+    const int ready = atoi(getenv("HIKARU_TEST_READY_FD"));
+    const int release = atoi(getenv("HIKARU_TEST_RELEASE_FD"));
+    assert(write(ready, "r", 1) == 1);
+    if (strcmp(getenv("HIKARU_TEST_HOLD"), "yes") == 0) {
+        char byte;
+        assert(read(release, &byte, 1) == 1);
+    }
+    _exit(0);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 1);
+    if (getenv("HIKARU_TEST_CHILD") != NULL) probe_child();
+    alarm(20);
+    char directory[] = "/tmp/hikaru-processes-XXXXXX";
+    assert(mkdtemp(directory) != NULL);
+    char *executable = realpath(argv[0], NULL);
+    assert(executable != NULL);
+    char path[512];
+    assert(snprintf(path, sizeof(path), "%s/hikaru-process-probe", directory) > 0);
+    assert(symlink(executable, path) == 0);
+    free(executable);
+    char search[8192];
+    int length = snprintf(search, sizeof(search), "%s:%s", directory, getenv("PATH"));
+    assert(length > 0 && (size_t)length < sizeof(search) && setenv("PATH", search, 1) == 0);
+    int ready[2], release[2];
+    assert(pipe(ready) == 0 && pipe(release) == 0);
+    assert(fcntl(ready[0], F_SETFL, O_NONBLOCK) == 0);
+    assert(fcntl(ready[0], F_SETFD, FD_CLOEXEC) == 0);
+    assert(fcntl(release[1], F_SETFD, FD_CLOEXEC) == 0);
+    char descriptor[32];
+    assert(snprintf(descriptor, sizeof(descriptor), "%d", ready[1]) > 0);
+    assert(setenv("HIKARU_TEST_READY_FD", descriptor, 1) == 0);
+    assert(snprintf(descriptor, sizeof(descriptor), "%d", release[0]) > 0);
+    assert(setenv("HIKARU_TEST_RELEASE_FD", descriptor, 1) == 0);
+    assert(snprintf(descriptor, sizeof(descriptor), "%ld", (long)getpid()) > 0);
+    assert(setenv("HIKARU_TEST_PARENT", descriptor, 1) == 0);
+    assert(setenv("HIKARU_TEST_CHILD", "yes", 1) == 0 && setenv("HIKARU_TEST_HOLD", "no", 1) == 0);
+    struct wl_event_loop *loop = wl_event_loop_create();
+    struct hikaru_processes processes;
+    assert(loop != NULL && hikaru_processes_init(&processes, loop));
+
+    /* An unrelated owner must retain the wait status of its own child. */
+    pid_t unrelated = fork();
+    assert(unrelated >= 0);
+    if (unrelated == 0) _exit(23);
+    assert(!hikaru_process_spawn(&processes, ""));
+    assert(!hikaru_process_spawn(&processes, "/bin/true"));
+    assert(!hikaru_process_spawn(&processes, "true argument"));
+    assert(!hikaru_process_spawn(&processes, "true\targument"));
+    assert(!hikaru_process_spawn(&processes, "hikaru-test-command-does-not-exist"));
+    assert(processes.count == 0);
+    /* Parent dispositions and blocked signals must not leak into exec. */
+    struct sigaction ignored = {.sa_handler = SIG_IGN}, old_int, old_pipe;
+    sigemptyset(&ignored.sa_mask);
+    assert(sigaction(SIGINT, &ignored, &old_int) == 0);
+    assert(sigaction(SIGPIPE, &ignored, &old_pipe) == 0);
+    sigset_t blocked, old_mask;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGTERM);
+    assert(sigprocmask(SIG_BLOCK, &blocked, &old_mask) == 0);
+    assert(hikaru_process_spawn(&processes, "hikaru-process-probe"));
+    drain(loop, &processes);
+    char byte;
+    assert(read(ready[0], &byte, 1) == 1 && byte == 'r');
+    assert(sigprocmask(SIG_SETMASK, &old_mask, NULL) == 0);
+    assert(sigaction(SIGINT, &old_int, NULL) == 0 && sigaction(SIGPIPE, &old_pipe, NULL) == 0);
+    int status;
+    assert(waitpid(unrelated, &status, 0) == unrelated);
+    assert(WIFEXITED(status) && WEXITSTATUS(status) == 23);
+
+    /* Full capacity consists of real live children. Spawn and the Wayland
+     * loop remain responsive until the test explicitly releases them. */
+    assert(setenv("HIKARU_TEST_HOLD", "yes", 1) == 0);
+    for (size_t index = 0; index < HIKARU_MAX_CHILDREN; ++index) {
+        assert(hikaru_process_spawn(&processes, "hikaru-process-probe"));
+    }
+    assert(processes.count == HIKARU_MAX_CHILDREN);
+    assert(!hikaru_process_spawn(&processes, "hikaru-process-probe"));
+    assert(wl_event_loop_dispatch(loop, 0) >= 0 && processes.count == HIKARU_MAX_CHILDREN);
+    const int64_t deadline = now_ms() + 5000;
+    size_t observed = 0;
+    while (observed < HIKARU_MAX_CHILDREN) {
+        assert(now_ms() < deadline);
+        char bytes[HIKARU_MAX_CHILDREN];
+        ssize_t size = read(ready[0], bytes, sizeof(bytes));
+        if (size > 0) observed += (size_t)size;
+        else assert(size < 0 && (errno == EAGAIN || errno == EINTR));
+        assert(wl_event_loop_dispatch(loop, 2) >= 0);
+    }
+    char releases[HIKARU_MAX_CHILDREN];
+    memset(releases, 'x', sizeof(releases));
+    assert(write(release[1], releases, sizeof(releases)) == sizeof(releases));
+    drain(loop, &processes);
+    assert(hikaru_process_spawn(&processes, "hikaru-process-probe"));
+    const pid_t survivor = processes.children[0];
+    hikaru_processes_finish(&processes);
+    assert(processes.count == 0 && processes.sigchld == NULL);
+    assert(kill(survivor, 0) == 0 && !hikaru_process_spawn(&processes, "hikaru-process-probe"));
+    assert(write(release[1], "x", 1) == 1);
+    assert(waitpid(survivor, &status, 0) == survivor && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    hikaru_processes_finish(&processes);
+    wl_event_loop_destroy(loop);
+    close(ready[0]); close(ready[1]); close(release[0]); close(release[1]);
+    assert(unlink(path) == 0 && rmdir(directory) == 0);
+    return 0;
+}

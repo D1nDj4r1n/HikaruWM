@@ -98,3 +98,5 @@ Required behaviors:
 The repository now has a core model and headless-tested runtime/output integration.
 Follow [the gate evidence](../STATUS/GATES.md) for actual capabilities; neither
 compilation nor a successful protocol roundtrip establishes daily usability.
+The current owner-workflow scope, blocker order and source-backed WM/DE
+comparison live in [DES/DAILY-DRIVER.md](../DES/DAILY-DRIVER.md).

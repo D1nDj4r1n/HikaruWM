@@ -19,6 +19,9 @@ struct hikaru_lock_adapter {
     struct wl_listener lock_new_surface;
     struct wl_listener lock_unlock;
     struct wl_listener lock_destroy;
+    struct wl_listener output_presented;
+    struct wl_event_source *fallback_timer;
+    bool fallback_ready;
     bool locked_event_sent;
 };
 

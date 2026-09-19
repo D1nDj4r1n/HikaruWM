@@ -43,6 +43,7 @@ struct hikaru_runtime {
     bool outputs_initialized;
     struct hikaru_shell_adapter shell;
     bool shell_initialized;
+    struct hikaru_processes processes;
     struct hikaru_input_adapter input;
     bool input_initialized;
     struct hikaru_lock_adapter lock;
@@ -71,15 +72,17 @@ static bool runtime_reload(void *data) {
         fprintf(stderr, "Hikaru: configuration reload rejected: %s\n", next.error);
         return false;
     }
-    if (!hikaru_config_apply_state(&next, &runtime->core) || !hikaru_state_is_valid(&runtime->core)) {
+    if (!hikaru_config_can_reload(&runtime->config, &next)) {
+        fprintf(stderr, "Hikaru: reload rejected: XKB layout/variant/options changes require a session restart\n");
+        return false;
+    }
+    if (!hikaru_config_apply_state(&next, &runtime->core)) {
         fprintf(stderr, "Hikaru: configuration reload would corrupt session state; keeping previous configuration\n");
         return false;
     }
     runtime->config = next;
     runtime->input.config = &runtime->config;
-    if (!hikaru_input_apply_keymap(&runtime->input)) {
-        fprintf(stderr, "Hikaru: keymap reload failed; previous keymap retained if present\n");
-    }
+    hikaru_input_apply_repeat(&runtime->input);
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
     fprintf(stderr, "Hikaru: configuration reloaded\n");
@@ -92,12 +95,12 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.locker);
+    hikaru_process_spawn(&runtime->processes, runtime->config.locker);
 }
 
 static void runtime_terminal(void *data) {
     struct hikaru_runtime *runtime = data;
-    spawn_named(runtime->config.terminal);
+    hikaru_process_spawn(&runtime->processes, runtime->config.terminal);
 }
 
 static int handle_signal(int signal_number, void *data) {
@@ -152,6 +155,7 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
             runtime->exit_status = EXIT_FAILURE;
         }
     }
+    hikaru_processes_finish(&runtime->processes);
     if (runtime->interrupt != NULL) {
         wl_event_source_remove(runtime->interrupt);
     }
@@ -234,6 +238,8 @@ int main(int argc, char **argv) {
     if (runtime.interrupt == NULL || runtime.terminate == NULL) {
         goto fail;
     }
+    failure = "initializing child process ownership";
+    if (!hikaru_processes_init(&runtime.processes, loop)) goto fail;
     failure = "creating backend";
     runtime.backend = wlr_backend_autocreate(runtime.display, NULL);
     if (runtime.backend == NULL) {
@@ -299,7 +305,7 @@ int main(int argc, char **argv) {
     }
     runtime.xwayland_initialized = true;
     failure = "initializing input adapter";
-    if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config)) {
+    if (!hikaru_input_init(&runtime.input, &runtime.shell, runtime.backend, &runtime.config, &runtime.processes)) {
         goto fail;
     }
     runtime.input_initialized = true;
@@ -315,7 +321,7 @@ int main(int argc, char **argv) {
         goto fail;
     }
     failure = "exporting Wayland socket to child applications";
-    if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0) goto fail;
+    if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0 || unsetenv("WAYLAND_SOCKET") != 0) goto fail;
     setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
     failure = "creating control socket";

@@ -35,8 +35,8 @@ static bool hikaru_view_is_hidden(const struct hikaru_state *state, const struct
 
 static bool hikaru_boxes_overlap(struct hikaru_box a, struct hikaru_box b) {
     return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
-        a.x < b.x + b.width && b.x < a.x + a.width &&
-        a.y < b.y + b.height && b.y < a.y + a.height;
+        (int64_t)a.x < (int64_t)b.x + b.width && (int64_t)b.x < (int64_t)a.x + a.width &&
+        (int64_t)a.y < (int64_t)b.y + b.height && (int64_t)b.y < (int64_t)a.y + a.height;
 }
 
 int hikaru_state_view_index_from_id(const struct hikaru_state *state, int view_id) {
@@ -1588,7 +1588,9 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         } else {
             output_index = hikaru_state_output_index_from_id(state, action->target_id);
         }
-        if (output_index < 0) {
+        struct hikaru_box destination;
+        if (output_index < 0 || !hikaru_state_output_geometry(state,
+                state->outputs[output_index].id, &destination)) {
             return false;
         }
         struct hikaru_view *view = &state->views[state->focus.view_index];
@@ -2114,7 +2116,10 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         *geometry = result;
         return true;
     }
-    for (int position = 0; position < index; ++position) {
+    /* Continue after the previous packed output's resolved box, including
+     * any displacement around explicit outputs. Recursion only visits lower
+     * indexes (or explicit boxes), bounded by HIKARU_MAX_OUTPUTS. */
+    for (int position = index - 1; position >= 0; --position) {
         if (state->outputs[position].layout_explicit) {
             continue;
         }
@@ -2125,12 +2130,12 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         if (!hikaru_output_config_is_valid(&config)) {
             return false;
         }
-        int width = 0, height = 0;
-        if (!hikaru_output_logical_size(&config, &width, &height)) {
+        struct hikaru_box previous;
+        if (!hikaru_state_output_geometry(state, state->outputs[position].id, &previous)) {
             return false;
         }
-        result.x += width;
-        (void)height;
+        result.x = previous.x + previous.width;
+        break;
     }
     for (int attempt = 0; attempt < HIKARU_MAX_OUTPUTS; ++attempt) {
         bool moved = false;
@@ -2150,6 +2155,10 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
         if (!moved) {
             break;
         }
+    }
+    /* Downstream box consumers use signed int coordinates and extents. */
+    if (result.x > INT_MAX - result.width) {
+        return false;
     }
     *geometry = result;
     return true;
@@ -2417,4 +2426,3 @@ bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mo
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_MODE };
     return true;
 }
-

@@ -102,7 +102,7 @@ static void handle_associate(struct wl_listener *listener, void *data) {
     if (view_id < 0) {
         return;
     }
-    tree = wlr_scene_tree_create(&shell->outputs->scene->tree);
+    tree = wlr_scene_tree_create(shell->outputs->content);
     if (tree == NULL) {
         return;
     }

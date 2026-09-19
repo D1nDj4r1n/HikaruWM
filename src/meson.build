@@ -227,6 +227,15 @@ input_method_protocol_code = custom_target('input-method protocol code',
   input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
+# wlroots 0.17 implements input-method-v2; wayland-protocols ships only v1.
+input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_client_header = custom_target('input-method client header',
+  input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+input_method_protocol_code = custom_target('input-method protocol code',
+  input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+
 hikaru_shell_deps = [hikaru_output_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
@@ -250,11 +259,16 @@ hikaru_ipc_dep = declare_dependency(
   dependencies: hikaru_shell_dep
 )
 
+hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
+  dependencies: wayland_server_dep, c_args: ['-D_POSIX_C_SOURCE=200809L'])
+hikaru_process_dep = declare_dependency(link_with: hikaru_process,
+  include_directories: hikaru_inc, dependencies: wayland_server_dep)
+
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
   cursor_shape_header, pointer_constraints_header, tablet_header,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
 
 hikaru_runtime = executable(
   'hikaru',

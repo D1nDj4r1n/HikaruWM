@@ -1,0 +1,184 @@
+# Daily-driver scope and acceptance
+
+Assessment: 2026-09-17. Status: NOT READY FOR PRIMARY SESSION USE.
+
+This is the maintained product acceptance plan for the existing HikaruWM,
+not a new compositor specification. The review covers the current source
+modules, build/configuration, tests and seven documentation layers at main
+`b6acb590` plus this branch. PR #6 at `dfa562a5` was inspected separately for
+overlap; its fixes and claimed test runs are not merged-main evidence.
+This is an engineering review with local Core/CLI checks and subsequent full
+headless CI at `0095a48d`, not an exhaustive security audit or hardware certification.
+
+## The owner's working session
+
+The target is a laptop running Ghostty, Neovim, Firefox, SSH and local Unix
+tools, often with an external monitor and frequently on battery. The owner
+maintains the project alone. Local state, predictable keyboard actions, and
+recoverability take priority over desktop feature count.
+
+| Need | Hikaru behavior to preserve or deliver |
+| --- | --- |
+| Long editing/SSH sessions | Stable focus, complete key press/release pairs, no unexpected activation, compose/Polish text, uninterrupted clipboard |
+| Switching project context | Named persistent workspaces; sheets within them; marks for exact views; groups for related views |
+| Laptop away from desk | Correct touchpad, scale, panel power, lock-before-sleep, lid/monitor transitions, recoverable session startup |
+| Terminal-first operation | `hikaructl` diagnostics and actions; optional Neovim integration via the same local protocol |
+| Minimal maintenance | One authoritative implementation per subsystem, bounded dependencies, a small supported hardware/application matrix |
+| Security-conscious work | Honest lock status, controlled privileged protocols, no implicit capture, bounded IPC, no arbitrary shell evaluation inside Core |
+
+Keep the existing contexts initially: development for editor/build sessions,
+research for browser/docs, communication for calls/messages, and default for
+general/operations work. This is a workflow convention, not automatic placement
+implemented today. Avoid per-project workspace explosion; sheets distinguish
+active tasks. Shortcuts must leave normal Neovim/terminal Ctrl/Alt bindings
+available. Directional focus/resize may use Super+h/j/k/l after conflict checks.
+
+The normal desktop remains keyboard-first. Touch/tablet compatibility belongs
+at the protocol boundary; Field-specific pen workflows, radial controls and
+large touch UI belong to the separate Hikaru Field scope.
+
+## Readiness decision and blockers
+
+The Core separation, stable identities, explicit actions, derived layout,
+bounded state and existing headless suite are useful foundations. They do not
+establish daily reliability. The following source findings block promotion:
+
+| Priority | Finding and consequence | Canonical implementation/security record |
+| --- | --- | --- |
+| P1 | Main inherits DISPLAY and reaps children with waitpid(-1); PR #6 addresses these along with additional protocol paths | [ARC: integration review](../ARC/BASELINE.md#daily-driver-review-2026-09-15) |
+| P1 | IPC dump capacity is 8192 bytes for up to 128 views/1024 surfaces; raw titles also need terminal-safe encoding and privacy handling | [SEC: diagnostics](../SEC/CONTROLS.md#diagnostic-output-and-client-trust) |
+| P1 | No validated Ghostty/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
+
+Packed output overlap, CLI stream handling and the server IPC transport defect
+are fixed on this branch. IPC has bounded nonblocking connections, complete
+request framing, partial replies, timeouts and cleanup. Blank/NUL/oversized
+frames cannot reach mutation. Debug and ASan/UBSan CI at `0095a48d` each passed
+16/16 suites, including real Unix streams, stalled readers and continued Wayland
+windows/frames with a silent IPC peer. This is a concrete transport improvement,
+not closure of the security or daily-driver gate. See [SEC](../SEC/CONTROLS.md#ipc-transport-release-blocker)
+and [the wire contract](../TDR/RUNTIME.md#ipc-transport).
+
+Configuration reload now stages Core before publication and rejects changed XKB
+settings before mutation (E17). XKB layout/variant/options require session restart;
+repeat remains live. Protected locking now has an ordinary-content scene guard
+and per-output presentation proof (E18, 17/17 debug/sanitizer CI). Actual auxiliary
+clients and physical lock/suspend remain acceptance work; this does not establish
+a daily-driver session. Whole-output requests now stage Core, test each backend
+state and roll back earlier commits if a later head fails (E19, 18/18 CI suites).
+This is compensating recovery, not a physically simultaneous modeset. Canonical
+contracts and limits are in TDR and SEC.
+
+## Useful ideas from other WM and DE projects
+
+These are recommendations for Hikaru, not imported configuration syntax or
+claims of already implemented features. Behavior is the reference; preserve
+Hikaru's architecture and product boundary.
+
+| Reference | Useful behavior | Hikaru scope and priority |
+| --- | --- | --- |
+| [Sway output management](https://github.com/swaywm/sway/blob/master/sway/sway-output.5.scd) | Power off a display while retaining its windows/workspaces; identify monitors beyond a changing connector name | P1: separate power state from disable/unplug. Add stable matching and dock/undocked policy with safe fallback. Do not simulate blanking by disabling the output. |
+| [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | P1: a small typed set: layout/options, repeat, tap, natural scroll, disable-while-typing, acceleration. Preserve defaults until each setting has a real device test. |
+| [Sway commands](https://github.com/swaywm/sway/blob/master/sway/sway.5.scd) | Scratchpad and configurable focus behavior | P2: reuse groups/marks for a summonable operations terminal. Specify hide/show, previous focus and output-loss behavior before adding another context model. |
+| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | P1/P2: bounded data-only rules for workspace/sheet/arrangement and a plain focus border. Keep dialogs parent-aware. Capture exclusions are future work and must not use changing titles as a security identity. |
+| [labwc integration](https://labwc.github.io/integration.html) | External tools for monitor profiles, locking, idle and input methods | P1: document one minimal session composition. Adopt only needed companions and the protocols they require; a panel/menu is not required. |
+| [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | P1: keyboard focus persists during incidental touchpad movement; background activation requests cannot redirect typing. Test owned dialogs and output-local focus restoration. |
+| [GNOME keyboard operation](https://help.gnome.org/gnome-help/keyboard-shortcuts-set.html) | Keyboard move, resize, maximize and restore | P1: finish keyboard move/resize with predictable increments, Escape cancellation and visible mode/focus. Keep the binding vocabulary small. |
+
+The niri documentation includes versioned and unreleased options. Treat this
+comparison as design input, not a promise that every option exists in a packaged
+version. In particular, title-based capture suppression has race limitations
+documented upstream. Future capture needs an explicit policy boundary regardless
+of the chosen backend.
+
+Do not add animation/blur systems, a plugin framework, desktop overview, a
+notification daemon, integrated clipboard history, HDR or gaming tuning to close
+these blockers. Scrolling tiling would change the sheet/layout model and is not
+a current requirement. A visible focus border and mode indicator, however, are
+basic feedback for keyboard operation, not decorative desktop scope.
+
+## Minimal surrounding session
+
+Required: Hikaru, the user's terminal/editor/browser, and a real external locker.
+Add an external idle process only after lock acknowledgement is correct.
+[swayidle documents](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd)
+waiting for a before-sleep command; waiting is useful only if the compositor's
+lock acknowledgement is trustworthy. Do not equate `hikaructl lock` returning
+`locker-requested` with a protected session.
+
+Output profile tooling may use wlr-output-management once transaction semantics
+are repaired and tested. Output power requires its own support. Audio, brightness,
+networking and secret agents remain external OS/session responsibilities.
+Use the distro's existing session facilities; do not invent a parallel supervisor.
+If using systemd, verify user-service environment and teardown. Other session
+managers need equivalent lifecycle behavior, not a hard-coded systemd dependency.
+
+Screen sharing is part of the primary Firefox compatibility target and is
+currently unavailable: capture is not advertised. An external portal does not
+make absent compositor capture support appear. Design authorized sources,
+consent/revocation, lock-time denial, trusted backend identity, and PipeWire/portal
+integration before exposing capture. Do not implement a portal inside Hikaru.
+Optional XWayland must be validated independently and remain removable.
+
+## Ordered completion slices
+
+1. **Event-loop transport safety — implemented and tested:** bounded asynchronous
+   IPC, complete request framing, safe parsing, partial writes, deadline and
+   teardown. The silent-peer Wayland regression, split/blank/NUL/oversized frames,
+   disconnect, capacity and backpressure tests pass in CI. Synchronous command
+   work and complete diagnostic response validation remain separate follow-ups.
+2. **Protected locking — adapter guard implemented and tested:** lock generations,
+   per-output presentation, opaque fallback and common ordinary-scene isolation.
+   E18 proves the headless acknowledgement boundary. Actual auxiliary clients,
+   locker reconfiguration, physical cursor planes and lock/suspend remain.
+3. **Atomic reconfiguration:** staged Core/config publication and honest reload
+   scope are implemented and tested (E17); XKB changes require restart. Whole-output
+   requests use backend tests and compensating rollback (E19); do not claim
+   simultaneous physical modesetting. Hardware recovery remains unvalidated.
+4. **Integrate existing work:** review PR #6 by coherent subsystem, resolve shared
+   test insertion conflicts, and run the resulting tree. Do not merge it only
+   because its description reports many passing tests.
+5. **Real workstation compatibility:** current deployment OS/dependencies,
+   Ghostty/Neovim/Firefox, GTK/Qt dialogs, external screen, mixed scale, keyboard
+   layouts, touchpad and X11 only if enabled. See the RUN procedure.
+6. **Laptop/session behavior:** output power, idle/lock-before-sleep, lid/docking,
+   authenticated capture for screen sharing, volume/brightness via external tools,
+   and a measured power baseline. Keep manual output state and display power apart.
+7. **Promote by evidence:** only after the blockers and acceptance below pass;
+   optional convenience features follow actual friction observed during use.
+
+Remaining lock acceptance includes actual auxiliary clients and physical
+protection during output changes and suspend. CI runs headless regressions;
+it cannot supply physical display planes, DRM hotplug, suspend/resume, the
+owner's application session or battery measurements. Those require the actual
+deployment machine. Do not promote the candidate or mark those gates passed
+from successful headless tests. PR #6 integration and diagnostic bounds/trust
+still require source work, not merely hardware evidence.
+
+## Acceptance on the owner's laptop
+
+Use [RUN/SESSION.md](../RUN/SESSION.md) for commands, isolation and recovery.
+The following is a proposed modest release gate for a solo maintainer, not a
+claim that this test has happened or a universal reliability guarantee.
+
+| Workload | Observable pass condition |
+| --- | --- |
+| Startup/logout, 10 repetitions | Correct session/socket and children; no parent DISPLAY contamination or leftover processes |
+| Ghostty + Neovim + Firefox, two complete workdays | No compositor crash, stuck modifier, missing popup, unexpected focus theft, lost clipboard or required compositor restart |
+| Toplevel/popup lifecycle, 100 automated cycles | No stale focus/mark/surface IDs, invalid Core state or sanitizer report |
+| External monitor, 20 disconnect/reconnect cycles | Every view reachable; deterministic reassignment; no overlapping packed outputs; scaling/input coordinates remain correct |
+| Lock and suspend/resume, 20 cycles | Protected-frame evidence before acknowledgement; no normal input/capture while locked; no unprotected content on resume |
+| Keyboard/touchpad | US/PL or configured layout, AltGr/compose, repeat, multiple keyboards, hot removal, scroll/tap, no reserved-shortcut dead end |
+| Firefox video/fullscreen and screen sharing | Popups, controls and fullscreen restoration work; capture is authorized, revocable and denied during lock |
+| Idle/power | Compare repeated 10-minute steady intervals against Sway on the same hardware/settings; record CPU, RSS, wakeups and energy. No unexplained continual composition when static. |
+| Failure/recovery | Bad config/reload leaves the session intact; malformed/silent IPC cannot stall it; known-good fallback session remains usable |
+
+Compare the exact same apps, brightness, refresh rates, displays, power profile
+and thermal conditions. Record raw observations and differences, not a marketing
+claim that Hikaru must be faster. Protocol frame callbacks and presentation events
+still need service when required: demand-driven rendering does not mean suppressing
+all frame-related work whenever a scene looks unchanged.
+
+Update the existing gate ledger with commit, environment, actual checks, results
+and defects. Daily review looks for real failures; weekly review checks dependency
+changes, recurring faults and recovery readiness. No new documentation bureaucracy
+or recurring automation is created by this plan.

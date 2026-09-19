@@ -14,6 +14,7 @@ struct wlr_renderer;
 struct wlr_scene;
 struct wlr_scene_output;
 struct wlr_scene_rect;
+struct wlr_scene_tree;
 
 struct hikaru_output_adapter {
     hikaru_state *core;
@@ -22,6 +23,7 @@ struct hikaru_output_adapter {
     struct wlr_renderer *renderer;
     struct wlr_output_layout *layout;
     struct wlr_scene *scene;
+    struct wlr_scene_tree *content;
     struct wlr_output_manager_v1 *output_manager;
     struct wl_list outputs;
     struct wl_listener new_output;
@@ -30,6 +32,9 @@ struct hikaru_output_adapter {
     struct wl_listener output_test;
     struct wl_listener output_manager_destroy;
     struct wl_signal changed;
+    struct wl_signal protected_presented;
+    uint64_t protection_generation;
+    bool content_locked;
     bool failed;
 };
 
@@ -48,6 +53,12 @@ struct hikaru_output_binding {
     uint64_t submitted_frames;
     uint64_t presented_frames;
     uint64_t scanout_frames;
+    uint64_t protected_generation;
+    uint32_t protected_commit_seq;
+    bool protected_pending;
+    bool protected_presented;
+    bool rendering_protected;
+    bool software_cursor_lock;
 };
 
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
@@ -60,5 +71,7 @@ struct hikaru_output_binding *hikaru_output_binding_from_wlr(
     struct hikaru_output_adapter *adapter, struct wlr_output *output);
 bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
     const struct hikaru_change_set *changes);
+void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter);
+bool hikaru_output_is_protected(const struct hikaru_output_binding *binding);
 
 #endif

@@ -608,6 +608,43 @@ int main(int argc, char **argv) {
     workspaces_reload = wait_ctl(argv[2], "workspaces", "name=coding");
     free(workspaces_reload);
 
+    const char *rejected_configs[] = {
+        "workspace partial\nworkspace b\nworkspace c\nworkspace d\n"
+        "workspace e\nworkspace f\nworkspace g\nworkspace h\nlayout full\nsheets 9\n",
+        "workspace partial\nlayout full\nxkb-layout no-such-hikaru-keymap\n",
+        "workspace partial\nlayout full\nxkb-layout pl\n",
+        "workspace partial\nrepeat-rate nonsense\n"
+    };
+    char *before_workspaces = run_ctl(argv[2], "workspaces");
+    char *before_sheets = run_ctl(argv[2], "sheets");
+    char *before_marks = run_ctl(argv[2], "marks");
+    for (size_t index = 0; index < sizeof(rejected_configs) / sizeof(rejected_configs[0]); ++index) {
+        conf = fopen(conf_path, "w");
+        assert(conf != NULL && fputs(rejected_configs[index], conf) >= 0 && fclose(conf) == 0);
+        applied = wait_ctl_status(argv[2], "reload", "ERR reload-rejected", 1);
+        free(applied);
+        workspaces_reload = run_ctl(argv[2], "workspaces");
+        sheets_reload = run_ctl(argv[2], "sheets");
+        marks = run_ctl(argv[2], "marks");
+        assert(strcmp(workspaces_reload, before_workspaces) == 0);
+        assert(strcmp(sheets_reload, before_sheets) == 0);
+        assert(strcmp(marks, before_marks) == 0);
+        free(workspaces_reload);
+        free(sheets_reload);
+        free(marks);
+        assert(wl_display_roundtrip(display) >= 0);
+    }
+    free(before_workspaces);
+    free(before_sheets);
+    free(before_marks);
+    /* A subsequent supported reload must still succeed after every rejection. */
+    conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("workspace coding\nlayout stack\nsheets 3\nrepeat-rate 40\nrepeat-delay 700\n", conf) >= 0);
+    assert(fclose(conf) == 0);
+    applied = wait_ctl(argv[2], "reload", "OK reload-applied");
+    free(applied);
+
     xdg_toplevel_destroy(toplevel2);
     xdg_surface_destroy(xdg2);
     wl_surface_destroy(surface2);

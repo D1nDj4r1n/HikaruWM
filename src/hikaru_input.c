@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <wlr/backend.h>
@@ -173,10 +172,10 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
     hikaru_shell_reconcile(adapter->shell, &changes);
     if (changes.flags & HIKARU_CHANGE_STOP) wl_display_terminate(adapter->shell->display);
     if (changes.flags & HIKARU_CHANGE_TERMINAL) {
-        spawn_command(adapter->config != NULL ? adapter->config->terminal : "ghostty");
+        hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->terminal : "ghostty");
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
-        spawn_command(adapter->config != NULL ? adapter->config->locker : "swaylock");
+        hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->locker : "swaylock");
     }
     if ((changes.flags & HIKARU_CHANGE_RELOAD) && adapter->on_reload != NULL) {
         adapter->on_reload(adapter->on_reload_data);
@@ -687,6 +686,12 @@ static void handle_cursor_shape(struct wl_listener *listener, void *data) {
 static void handle_shell_changed(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, shell_changed);
     (void)data;
+    const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
+    if (adapter->cursor_locked != locked) {
+        /* Retire client-provided cursor content before the protected frame. */
+        wlr_cursor_unset_image(adapter->cursor);
+        adapter->cursor_locked = locked;
+    }
     for (int index = 0; index < adapter->shell->core->output_count; ++index) {
         const float scale = adapter->shell->core->outputs[index].scale;
         if (scale > 0) wlr_xcursor_manager_load(adapter->cursor_manager, scale);
@@ -808,7 +813,24 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     reset_listener(&adapter->backend_destroy);
 }
 
-bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter) {
+void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter) {
+    if (adapter == NULL || adapter->config == NULL) {
+        return;
+    }
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
+            wlr_keyboard_set_repeat_info(wlr_keyboard_from_input_device(binding->device),
+                adapter->config->repeat_rate, adapter->config->repeat_delay);
+        }
+    }
+    if (adapter->keyboards != NULL) {
+        wlr_keyboard_set_repeat_info(&adapter->keyboards->keyboard,
+            adapter->config->repeat_rate, adapter->config->repeat_delay);
+    }
+}
+
+static bool initialize_keymap(struct hikaru_input_adapter *adapter) {
     if (adapter == NULL || adapter->config == NULL) {
         return false;
     }
@@ -830,29 +852,15 @@ bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter) {
         xkb_keymap_unref(keymap);
         return false;
     }
-    struct hikaru_input_binding *binding;
-    wl_list_for_each(binding, &adapter->devices, link) {
-        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
-            wlr_keyboard_set_keymap(wlr_keyboard_from_input_device(binding->device), keymap);
-            wlr_keyboard_set_repeat_info(wlr_keyboard_from_input_device(binding->device),
-                adapter->config->repeat_rate, adapter->config->repeat_delay);
-        }
-    }
-    if (adapter->keyboards != NULL) {
-        wlr_keyboard_set_repeat_info(&adapter->keyboards->keyboard,
-            adapter->config->repeat_rate, adapter->config->repeat_delay);
-    }
-    if (adapter->keymap != NULL) {
-        xkb_keymap_unref(adapter->keymap);
-    }
     adapter->keymap = keymap;
+    hikaru_input_apply_repeat(adapter);
     return true;
 }
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         struct hikaru_shell_adapter *shell, struct wlr_backend *backend,
-        struct hikaru_config *config) {
-    *adapter = (struct hikaru_input_adapter){ .shell = shell };
+        struct hikaru_config *config, struct hikaru_processes *processes) {
+    *adapter = (struct hikaru_input_adapter){ .shell = shell, .processes = processes };
     if (config != NULL) {
         adapter->config = config;
     } else {
@@ -872,7 +880,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->cursor = wlr_cursor_create();
     adapter->cursor_manager = wlr_xcursor_manager_create(NULL, 24);
     if (adapter->keyboards == NULL || adapter->cursor == NULL || adapter->cursor_manager == NULL ||
-        !hikaru_input_apply_keymap(adapter) ||
+        !initialize_keymap(adapter) ||
         !wlr_xcursor_manager_load(adapter->cursor_manager, 1)) {
         hikaru_input_finish(adapter);
         return false;
