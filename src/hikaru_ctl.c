@@ -74,6 +74,7 @@ static int usage(void) {
          "Inspect:  state outputs views focus workspaces sheets groups marks\n"
          "          clients surfaces input renderer damage security\n"
          "Control:  lock reload\n"
+         "          output-disable ID output-enable ID\n"
          "          action ACTION [ARG]\n"
          "Actions:  close focus-next focus-previous focus-view ID\n"
          "          sheet N workspace N move-sheet N move-workspace N\n"

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -17,6 +18,11 @@
 #include "text-input-unstable-v3-client-protocol.h"
 #include "ext-idle-notify-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
+#include "idle-inhibit-unstable-v1-client-protocol.h"
+#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
+#include "input-method-unstable-v2-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 
 struct proto_client {
     struct wl_compositor *compositor;
@@ -29,6 +35,9 @@ struct proto_client {
     struct zwp_text_input_manager_v3 *text_input;
     struct ext_idle_notifier_v1 *idle;
     struct wp_viewporter *viewporter;
+    struct zwp_idle_inhibit_manager_v1 *idle_inhibit;
+    struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts;
+    struct xdg_activation_v1 *activation;
     bool has_input_method;
     bool has_tablet;
     bool has_primary;
@@ -36,16 +45,21 @@ struct proto_client {
     bool has_content_type;
     bool has_security_context;
     bool has_single_pixel;
-    bool has_idle_inhibit;
     uint32_t configure_serial;
     bool configured;
+    bool activated;
     uint32_t decoration_mode;
     bool decoration_configured;
     uint32_t preferred_scale;
     bool scale_received;
     bool presentation_done;
     bool text_entered;
+    bool text_commit_received;
+    char text_committed[64];
     bool idle_notified;
+    bool shortcuts_active;
+    bool activation_token_ready;
+    char *activation_token;
     struct wl_surface *surface;
 };
 
@@ -74,11 +88,17 @@ static const struct xdg_surface_listener xdg_surface_listener = { .configure = x
 
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
         struct wl_array *states) {
-    (void)data;
+    struct proto_client *client = data;
+    uint32_t *state;
     (void)toplevel;
     (void)width;
     (void)height;
-    (void)states;
+    client->activated = false;
+    wl_array_for_each(state, states) {
+        if (*state == XDG_TOPLEVEL_STATE_ACTIVATED) {
+            client->activated = true;
+        }
+    }
 }
 
 static void toplevel_close(void *data, struct xdg_toplevel *toplevel) {
@@ -185,9 +205,16 @@ static void text_preedit(void *data, struct zwp_text_input_v3 *text_input, const
 }
 
 static void text_commit(void *data, struct zwp_text_input_v3 *text_input, const char *text) {
-    (void)data;
+    struct proto_client *client = data;
     (void)text_input;
-    (void)text;
+    if (text == NULL) {
+        client->text_committed[0] = '\0';
+        client->text_commit_received = false;
+        return;
+    }
+    assert(strlen(text) < sizeof(client->text_committed));
+    memcpy(client->text_committed, text, strlen(text) + 1);
+    client->text_commit_received = true;
 }
 
 static void text_delete(void *data, struct zwp_text_input_v3 *text_input, uint32_t before, uint32_t after) {
@@ -223,6 +250,269 @@ static const struct ext_idle_notification_v1_listener idle_listener = {
     .idled = idle_idled, .resumed = idle_resumed
 };
 
+struct extra_window {
+    uint32_t serial;
+    bool configured;
+    bool activated;
+};
+
+static void extra_xdg_configure(void *data, struct xdg_surface *xdg, uint32_t serial) {
+    struct extra_window *window = data;
+    (void)xdg;
+    window->serial = serial;
+    window->configured = true;
+}
+
+static const struct xdg_surface_listener extra_xdg_listener = { .configure = extra_xdg_configure };
+
+static void extra_toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
+        struct wl_array *states) {
+    struct extra_window *window = data;
+    uint32_t *state;
+    (void)toplevel;
+    (void)width;
+    (void)height;
+    window->activated = false;
+    wl_array_for_each(state, states) {
+        if (*state == XDG_TOPLEVEL_STATE_ACTIVATED) {
+            window->activated = true;
+        }
+    }
+}
+
+static const struct xdg_toplevel_listener extra_toplevel_listener = {
+    .configure = extra_toplevel_configure, .close = toplevel_close,
+    .configure_bounds = toplevel_configure_bounds, .wm_capabilities = toplevel_wm_capabilities
+};
+
+static void shortcuts_active(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct proto_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = true;
+}
+
+static void shortcuts_inactive(void *data, struct zwp_keyboard_shortcuts_inhibitor_v1 *inhibitor) {
+    struct proto_client *client = data;
+    (void)inhibitor;
+    client->shortcuts_active = false;
+}
+
+static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener shortcuts_listener = {
+    .active = shortcuts_active, .inactive = shortcuts_inactive
+};
+
+static void activation_token_done(void *data, struct xdg_activation_token_v1 *token, const char *token_string) {
+    struct proto_client *client = data;
+    (void)token;
+    free(client->activation_token);
+    client->activation_token = strdup(token_string);
+    assert(client->activation_token != NULL);
+    client->activation_token_ready = true;
+}
+
+static const struct xdg_activation_token_v1_listener activation_token_listener = {
+    .done = activation_token_done
+};
+
+struct im_object {
+    bool activated;
+    bool deactivated;
+    bool unavailable;
+    bool surrounding;
+    uint32_t done_count;
+    char surrounding_text[128];
+};
+
+struct im_globals {
+    struct zwp_input_method_manager_v2 *manager;
+    struct wl_seat *seat;
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+};
+
+static void im_activate(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->activated = true;
+}
+
+static void im_deactivate(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->deactivated = true;
+}
+
+static void im_surrounding(void *data, struct zwp_input_method_v2 *method, const char *text,
+        uint32_t cursor, uint32_t anchor) {
+    struct im_object *im = data;
+    (void)method;
+    (void)cursor;
+    (void)anchor;
+    const char *value = text != NULL ? text : "";
+    assert(strlen(value) < sizeof(im->surrounding_text));
+    memcpy(im->surrounding_text, value, strlen(value) + 1);
+    im->surrounding = true;
+}
+
+static void im_text_change_cause(void *data, struct zwp_input_method_v2 *method, uint32_t cause) {
+    (void)data;
+    (void)method;
+    (void)cause;
+}
+
+static void im_content_type(void *data, struct zwp_input_method_v2 *method, uint32_t hint, uint32_t purpose) {
+    (void)data;
+    (void)method;
+    (void)hint;
+    (void)purpose;
+}
+
+static void im_done(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->done_count += 1;
+}
+
+static void im_unavailable(void *data, struct zwp_input_method_v2 *method) {
+    struct im_object *im = data;
+    (void)method;
+    im->unavailable = true;
+}
+
+static const struct zwp_input_method_v2_listener im_listener = {
+    .activate = im_activate,
+    .deactivate = im_deactivate,
+    .surrounding_text = im_surrounding,
+    .text_change_cause = im_text_change_cause,
+    .content_type = im_content_type,
+    .done = im_done,
+    .unavailable = im_unavailable
+};
+
+struct im_popup_state {
+    bool rectangle;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+};
+
+static void im_popup_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
+        int32_t x, int32_t y, int32_t width, int32_t height) {
+    struct im_popup_state *state = data;
+    (void)popup;
+    state->x = x;
+    state->y = y;
+    state->width = width;
+    state->height = height;
+    state->rectangle = true;
+}
+
+static const struct zwp_input_popup_surface_v2_listener im_popup_listener = {
+    .text_input_rectangle = im_popup_rectangle
+};
+
+struct locker_globals {
+    struct wl_compositor *compositor;
+    struct wl_shm *shm;
+    struct wl_output *output;
+    struct ext_session_lock_manager_v1 *manager;
+};
+
+struct locker_surface {
+    struct wl_surface *surface;
+    struct ext_session_lock_surface_v1 *lock_surface;
+    struct wl_buffer *buffer;
+    uint32_t width;
+    uint32_t height;
+    uint32_t serial;
+    bool configured;
+};
+
+struct locker_state {
+    bool locked;
+    bool finished;
+};
+
+static void locker_surface_configure(void *data, struct ext_session_lock_surface_v1 *surface,
+        uint32_t serial, uint32_t width, uint32_t height) {
+    struct locker_surface *output = data;
+    (void)surface;
+    assert(width > 0 && height > 0);
+    output->serial = serial;
+    output->width = width;
+    output->height = height;
+    output->configured = true;
+}
+
+static const struct ext_session_lock_surface_v1_listener locker_surface_listener = {
+    .configure = locker_surface_configure
+};
+
+static void locker_locked(void *data, struct ext_session_lock_v1 *lock) {
+    struct locker_state *state = data;
+    (void)lock;
+    state->locked = true;
+}
+
+static void locker_finished(void *data, struct ext_session_lock_v1 *lock) {
+    struct locker_state *state = data;
+    (void)lock;
+    state->finished = true;
+}
+
+static const struct ext_session_lock_v1_listener locker_listener = {
+    .locked = locker_locked, .finished = locker_finished
+};
+
+static void locker_registry_global(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct locker_globals *locker = data;
+    if (strcmp(interface, wl_compositor_interface.name) == 0) {
+        locker->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0) {
+        locker->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    } else if (strcmp(interface, wl_output_interface.name) == 0 && locker->output == NULL) {
+        locker->output = wl_registry_bind(registry, name, &wl_output_interface, version >= 4 ? 4 : version);
+    } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
+        locker->manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+    }
+}
+
+static void locker_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener locker_registry_listener = {
+    .global = locker_registry_global, .global_remove = locker_registry_remove
+};
+
+static void im_registry_global(void *data, struct wl_registry *registry, uint32_t name,
+        const char *interface, uint32_t version) {
+    struct im_globals *im = data;
+    if (strcmp(interface, zwp_input_method_manager_v2_interface.name) == 0) {
+        im->manager = wl_registry_bind(registry, name, &zwp_input_method_manager_v2_interface, 1);
+    } else if (strcmp(interface, wl_seat_interface.name) == 0) {
+        im->seat = wl_registry_bind(registry, name, &wl_seat_interface, version >= 5 ? 5 : version);
+    } else if (strcmp(interface, wl_compositor_interface.name) == 0) {
+        im->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_shm_interface.name) == 0) {
+        im->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+    }
+}
+
+static void im_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener im_registry_listener = {
+    .global = im_registry_global, .global_remove = im_registry_remove
+};
+
 static void registry_global(void *data, struct wl_registry *registry, uint32_t name,
         const char *interface, uint32_t version) {
     struct proto_client *client = data;
@@ -248,6 +538,12 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->idle = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, 1);
     } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
         client->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
+    } else if (strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name) == 0) {
+        client->idle_inhibit = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) == 0) {
+        client->shortcuts = wl_registry_bind(registry, name, &zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
+    } else if (strcmp(interface, xdg_activation_v1_interface.name) == 0) {
+        client->activation = wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
     } else if (strcmp(interface, "zwp_input_method_manager_v2") == 0) {
         client->has_input_method = true;
     } else if (strcmp(interface, "zwp_tablet_manager_v2") == 0) {
@@ -262,8 +558,6 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->has_security_context = true;
     } else if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0) {
         client->has_single_pixel = true;
-    } else if (strcmp(interface, "zwp_idle_inhibit_manager_v1") == 0) {
-        client->has_idle_inhibit = true;
     }
 }
 
@@ -277,20 +571,25 @@ static const struct wl_registry_listener registry_listener = {
     .global = registry_global, .global_remove = registry_remove
 };
 
-static struct wl_buffer *make_buffer(struct wl_shm *shm) {
+static struct wl_buffer *make_buffer_size(struct wl_shm *shm, int width, int height) {
     char filename[] = "/tmp/hikaru-protocol-XXXXXX";
     const int descriptor = mkstemp(filename);
-    const int bytes = 64 * 64 * 4;
+    const int stride = width * 4;
+    const int bytes = stride * height;
     assert(descriptor >= 0 && unlink(filename) == 0 && ftruncate(descriptor, bytes) == 0);
     void *pixels = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0);
     assert(pixels != MAP_FAILED);
     memset(pixels, 0x22, (size_t)bytes);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, descriptor, bytes);
-    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 64, 64, 256, WL_SHM_FORMAT_ARGB8888);
+    struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_ARGB8888);
     wl_shm_pool_destroy(pool);
     close(descriptor);
     assert(munmap(pixels, (size_t)bytes) == 0);
     return buffer;
+}
+
+static struct wl_buffer *make_buffer(struct wl_shm *shm) {
+    return make_buffer_size(shm, 64, 64);
 }
 
 static void wait_flag(struct wl_display *display, const bool *flag) {
@@ -299,6 +598,55 @@ static void wait_flag(struct wl_display *display, const bool *flag) {
         assert(wl_display_dispatch(display) >= 0);
     }
     assert(*flag);
+}
+
+static void wait_flag_many(struct wl_display **displays, int count, const bool *flag) {
+    int spins = 0;
+    assert(count > 0 && count <= 8);
+    while (!*flag && spins++ < 256) {
+        struct pollfd pfds[8];
+        for (int index = 0; index < count; ++index) {
+            assert(wl_display_flush(displays[index]) >= 0);
+            assert(wl_display_dispatch_pending(displays[index]) >= 0);
+        }
+        if (*flag) {
+            break;
+        }
+        for (int index = 0; index < count; ++index) {
+            pfds[index] = (struct pollfd){ .fd = wl_display_get_fd(displays[index]), .events = POLLIN };
+        }
+        const int ready = poll(pfds, (nfds_t)count, 50);
+        assert(ready >= 0);
+        for (int index = 0; index < count; ++index) {
+            if (pfds[index].revents & POLLIN) {
+                assert(wl_display_dispatch(displays[index]) >= 0);
+            }
+        }
+    }
+    assert(*flag);
+}
+
+static void wait_flag_pair(struct wl_display *first, struct wl_display *second, const bool *flag) {
+    struct wl_display *displays[2] = { first, second };
+    wait_flag_many(displays, 2, flag);
+}
+
+static void pump_ms(struct wl_display *display, int timeout_ms) {
+    const int fd = wl_display_get_fd(display);
+    int remaining = timeout_ms;
+    while (remaining > 0) {
+        assert(wl_display_flush(display) >= 0);
+        assert(wl_display_dispatch_pending(display) >= 0);
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        const int slice = remaining > 50 ? 50 : remaining;
+        const int ready = poll(&pfd, 1, slice);
+        if (ready > 0) {
+            assert(wl_display_dispatch(display) >= 0);
+        } else {
+            assert(ready == 0);
+        }
+        remaining -= slice;
+    }
 }
 
 static pid_t start_runtime(const char *executable, const char *directory, int *readiness_fd) {
@@ -327,7 +675,7 @@ static pid_t start_runtime(const char *executable, const char *directory, int *r
 
 int main(int argc, char **argv) {
     assert(argc == 2);
-    alarm(20);
+    alarm(25);
     char directory[] = "/tmp/hikaru-protocols-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     int readiness_fd;
@@ -350,9 +698,10 @@ int main(int argc, char **argv) {
     assert(client.compositor && client.shm && client.seat && client.wm_base);
     assert(client.decorations && client.fractional && client.presentation);
     assert(client.text_input && client.idle && client.viewporter);
+    assert(client.idle_inhibit && client.shortcuts && client.activation);
     assert(client.has_input_method && client.has_tablet && client.has_primary);
     assert(client.has_cursor_shape && client.has_content_type && client.has_security_context);
-    assert(client.has_single_pixel && client.has_idle_inhibit);
+    assert(client.has_single_pixel);
 
     client.surface = wl_compositor_create_surface(client.compositor);
     struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);
@@ -383,26 +732,213 @@ int main(int argc, char **argv) {
     assert(client.preferred_scale >= 120);
     wait_flag(display, &client.presentation_done);
 
+    struct zwp_idle_inhibitor_v1 *idle_inhibitor =
+        zwp_idle_inhibit_manager_v1_create_inhibitor(client.idle_inhibit, client.surface);
+    assert(wl_display_roundtrip(display) >= 0);
+    struct ext_idle_notification_v1 *idle =
+        ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
+    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
+    pump_ms(display, 200);
+    assert(!client.idle_notified);
+    zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
+    ext_idle_notification_v1_destroy(idle);
+    assert(wl_display_roundtrip(display) >= 0);
+    idle = ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
+    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
+    wait_flag(display, &client.idle_notified);
+
+    struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
+        zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(client.shortcuts, client.surface, client.seat);
+    assert(zwp_keyboard_shortcuts_inhibitor_v1_add_listener(shortcut_inhibitor, &shortcuts_listener, &client) == 0);
+    wait_flag(display, &client.shortcuts_active);
+
+    struct extra_window extra = {0};
+    struct wl_surface *surface2 = wl_compositor_create_surface(client.compositor);
+    struct xdg_surface *xdg2 = xdg_wm_base_get_xdg_surface(client.wm_base, surface2);
+    struct xdg_toplevel *toplevel2 = xdg_surface_get_toplevel(xdg2);
+    assert(xdg_surface_add_listener(xdg2, &extra_xdg_listener, &extra) == 0);
+    assert(xdg_toplevel_add_listener(toplevel2, &extra_toplevel_listener, &extra) == 0);
+    xdg_toplevel_set_title(toplevel2, "protocol-client-2");
+    wl_surface_commit(surface2);
+    wait_flag(display, &extra.configured);
+    xdg_surface_ack_configure(xdg2, extra.serial);
+    extra.configured = false;
+    struct wl_buffer *buffer2 = make_buffer(client.shm);
+    wl_surface_attach(surface2, buffer2, 0, 0);
+    wl_surface_damage_buffer(surface2, 0, 0, 64, 64);
+    wl_surface_commit(surface2);
+    assert(wl_display_roundtrip(display) >= 0);
+    wait_flag(display, &extra.activated);
+
+    struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(client.activation);
+    assert(xdg_activation_token_v1_add_listener(token, &activation_token_listener, &client) == 0);
+    xdg_activation_token_v1_set_surface(token, surface2);
+    xdg_activation_token_v1_commit(token);
+    wait_flag(display, &client.activation_token_ready);
+    assert(client.activation_token != NULL && client.activation_token[0] != '\0');
+    extra.configured = false;
+    client.configured = false;
+    xdg_activation_v1_activate(client.activation, client.activation_token, client.surface);
+    wait_flag(display, &client.activated);
+    pump_ms(display, 100);
+    if (extra.configured) {
+        xdg_surface_ack_configure(xdg2, extra.serial);
+        extra.configured = false;
+        wl_surface_commit(surface2);
+        pump_ms(display, 100);
+    }
+    if (client.configured) {
+        xdg_surface_ack_configure(xdg, client.configure_serial);
+        client.configured = false;
+        wl_surface_commit(client.surface);
+        pump_ms(display, 100);
+    }
+    assert(client.activated);
+    assert(!extra.activated);
+
     struct zwp_text_input_v3 *text = zwp_text_input_manager_v3_get_text_input(client.text_input, client.seat);
     assert(zwp_text_input_v3_add_listener(text, &text_listener, &client) == 0);
     assert(wl_display_roundtrip(display) >= 0);
     wait_flag(display, &client.text_entered);
     zwp_text_input_v3_enable(text);
+    zwp_text_input_v3_set_surrounding_text(text, "hello", 5, 5);
     zwp_text_input_v3_commit(text);
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_get_error(display) == 0);
 
-    struct ext_idle_notification_v1 *idle =
-        ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
-    assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
-    wait_flag(display, &client.idle_notified);
+    struct wl_display *im_display = wl_display_connect(socket_path);
+    assert(im_display != NULL);
+    struct im_globals im_globals = {0};
+    struct wl_registry *im_registry = wl_display_get_registry(im_display);
+    assert(wl_registry_add_listener(im_registry, &im_registry_listener, &im_globals) == 0);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    assert(im_globals.manager != NULL && im_globals.seat != NULL);
+    assert(im_globals.compositor != NULL && im_globals.shm != NULL);
+
+    struct im_object im = {0};
+    struct zwp_input_method_v2 *method =
+        zwp_input_method_manager_v2_get_input_method(im_globals.manager, im_globals.seat);
+    assert(zwp_input_method_v2_add_listener(method, &im_listener, &im) == 0);
+    wait_flag_pair(display, im_display, &im.activated);
+    assert(im.done_count >= 1);
+    assert(im.surrounding);
+    assert(strcmp(im.surrounding_text, "hello") == 0);
+
+    struct im_object extra_im = {0};
+    struct zwp_input_method_v2 *extra_method =
+        zwp_input_method_manager_v2_get_input_method(im_globals.manager, im_globals.seat);
+    assert(zwp_input_method_v2_add_listener(extra_method, &im_listener, &extra_im) == 0);
+    wait_flag_pair(display, im_display, &extra_im.unavailable);
+    assert(!extra_im.activated);
+
+    zwp_input_method_v2_commit_string(method, "hikaru");
+    zwp_input_method_v2_commit(method, im.done_count);
+    wait_flag_pair(display, im_display, &client.text_commit_received);
+    assert(strcmp(client.text_committed, "hikaru") == 0);
+    assert(wl_display_get_error(display) == 0);
+    assert(wl_display_get_error(im_display) == 0);
+
+    zwp_text_input_v3_set_cursor_rectangle(text, 4, 8, 16, 20);
+    zwp_text_input_v3_commit(text);
+    assert(wl_display_roundtrip(display) >= 0);
+
+    struct wl_surface *im_surface = wl_compositor_create_surface(im_globals.compositor);
+    struct wl_buffer *im_buffer = make_buffer(im_globals.shm);
+    struct im_popup_state popup_state = {0};
+    struct zwp_input_popup_surface_v2 *popup =
+        zwp_input_method_v2_get_input_popup_surface(method, im_surface);
+    assert(zwp_input_popup_surface_v2_add_listener(popup, &im_popup_listener, &popup_state) == 0);
+    wl_surface_attach(im_surface, im_buffer, 0, 0);
+    wl_surface_damage_buffer(im_surface, 0, 0, 64, 64);
+    wl_surface_commit(im_surface);
+    wait_flag_pair(display, im_display, &popup_state.rectangle);
+    assert(popup_state.x == 4 && popup_state.y == 8);
+    assert(popup_state.width == 16 && popup_state.height == 20);
+
+    zwp_input_popup_surface_v2_destroy(popup);
+    wl_surface_destroy(im_surface);
+    wl_buffer_destroy(im_buffer);
+
+    im.deactivated = false;
+    im.activated = false;
+    client.text_commit_received = false;
+    client.text_committed[0] = '\0';
+
+    struct wl_display *lock_display = wl_display_connect(socket_path);
+    assert(lock_display != NULL);
+    struct locker_globals locker = {0};
+    struct wl_registry *lock_registry = wl_display_get_registry(lock_display);
+    assert(wl_registry_add_listener(lock_registry, &locker_registry_listener, &locker) == 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(locker.compositor != NULL && locker.shm != NULL && locker.output != NULL);
+    assert(locker.manager != NULL);
+
+    struct locker_state lock_state = {0};
+    struct ext_session_lock_v1 *session_lock = ext_session_lock_manager_v1_lock(locker.manager);
+    assert(ext_session_lock_v1_add_listener(session_lock, &locker_listener, &lock_state) == 0);
+    struct locker_surface lock_output = {0};
+    lock_output.surface = wl_compositor_create_surface(locker.compositor);
+    lock_output.lock_surface = ext_session_lock_v1_get_lock_surface(session_lock,
+        lock_output.surface, locker.output);
+    assert(ext_session_lock_surface_v1_add_listener(lock_output.lock_surface,
+        &locker_surface_listener, &lock_output) == 0);
+    struct wl_display *lock_trio[3] = { display, im_display, lock_display };
+    wait_flag_many(lock_trio, 3, &lock_output.configured);
+    ext_session_lock_surface_v1_ack_configure(lock_output.lock_surface, lock_output.serial);
+    lock_output.buffer = make_buffer_size(locker.shm, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_attach(lock_output.surface, lock_output.buffer, 0, 0);
+    wl_surface_damage_buffer(lock_output.surface, 0, 0, (int)lock_output.width, (int)lock_output.height);
+    wl_surface_commit(lock_output.surface);
+    wait_flag_many(lock_trio, 3, &lock_state.locked);
+    wait_flag_many(lock_trio, 3, &im.deactivated);
+    assert(!lock_state.finished);
+
+    zwp_input_method_v2_commit_string(method, "locked");
+    zwp_input_method_v2_commit(method, im.done_count);
+    assert(wl_display_flush(im_display) >= 0);
+    pump_ms(display, 100);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    assert(!client.text_commit_received);
+    assert(client.text_committed[0] == '\0');
+
+    im.activated = false;
+    ext_session_lock_v1_unlock_and_destroy(session_lock);
+    wait_flag_many(lock_trio, 3, &im.activated);
+
+    ext_session_lock_surface_v1_destroy(lock_output.lock_surface);
+    wl_surface_destroy(lock_output.surface);
+    wl_buffer_destroy(lock_output.buffer);
+    ext_session_lock_manager_v1_destroy(locker.manager);
+    wl_output_destroy(locker.output);
+    wl_shm_destroy(locker.shm);
+    wl_compositor_destroy(locker.compositor);
+    wl_registry_destroy(lock_registry);
+    assert(wl_display_roundtrip(lock_display) >= 0);
+    wl_display_disconnect(lock_display);
+
+    zwp_input_method_v2_destroy(extra_method);
+    zwp_input_method_v2_destroy(method);
+    zwp_input_method_manager_v2_destroy(im_globals.manager);
+    wl_seat_destroy(im_globals.seat);
+    wl_shm_destroy(im_globals.shm);
+    wl_compositor_destroy(im_globals.compositor);
+    wl_registry_destroy(im_registry);
+    assert(wl_display_roundtrip(im_display) >= 0);
+    wl_display_disconnect(im_display);
 
     zxdg_toplevel_decoration_v1_destroy(decoration);
     wp_fractional_scale_v1_destroy(scale);
     wp_viewport_destroy(viewport);
     zwp_text_input_v3_destroy(text);
+    zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
+    xdg_activation_token_v1_destroy(token);
     ext_idle_notification_v1_destroy(idle);
     wp_presentation_feedback_destroy(feedback);
+    xdg_toplevel_destroy(toplevel2);
+    xdg_surface_destroy(xdg2);
+    wl_surface_destroy(surface2);
+    wl_buffer_destroy(buffer2);
     xdg_toplevel_destroy(toplevel);
     xdg_surface_destroy(xdg);
     wl_surface_destroy(client.surface);
@@ -412,12 +948,16 @@ int main(int argc, char **argv) {
     wp_presentation_destroy(client.presentation);
     zwp_text_input_manager_v3_destroy(client.text_input);
     ext_idle_notifier_v1_destroy(client.idle);
+    zwp_idle_inhibit_manager_v1_destroy(client.idle_inhibit);
+    zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(client.shortcuts);
+    xdg_activation_v1_destroy(client.activation);
     wp_viewporter_destroy(client.viewporter);
     xdg_wm_base_destroy(client.wm_base);
     wl_seat_destroy(client.seat);
     wl_shm_destroy(client.shm);
     wl_compositor_destroy(client.compositor);
     wl_registry_destroy(registry);
+    free(client.activation_token);
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_get_error(display) == 0);
     wl_display_disconnect(display);
@@ -426,7 +966,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, text-input, and idle notify exercised.");
+    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, IME lock deactivate, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }

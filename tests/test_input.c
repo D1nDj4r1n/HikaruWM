@@ -18,8 +18,10 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
 
 #include "hikaru_input.h"
 #include "hikaru_lock.h"
@@ -180,25 +182,49 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wlr_pointer_finish(&runtime->pointer);
         runtime->pointer_alive = false;
         break;
-    case TEST_INPUT_OUTPUT_CONFIGURATION: {
-        /* Exercise the real backend/Core/reconciliation path while a lock
-         * client is alive: resize/rotate/scale, move, disable, re-enable. */
-        assert(request.code < 4 && runtime->core.output_count == 1);
-        struct hikaru_output_config config = {
-            .width = 1200, .height = 800, .scale = 2.0f, .transform = 1,
-            .enabled = true, .custom_position = true, .x = 200, .y = 100
+    case TEST_INPUT_SWIPE: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_swipe_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 100, .fingers = 3
         };
-        if (request.code == 1 || request.code == 2) {
-            config.x = -100; config.y = -80;
-        }
-        if (request.code == 2) config.enabled = false;
-        if (request.code == 3) {
-            config.width = 800; config.height = 600; config.scale = 1.0f;
-            config.transform = 0; config.x = 0; config.y = 0;
-        }
-        struct hikaru_change_set changes;
-        assert(hikaru_state_prepare_output(&runtime->core, runtime->core.outputs[0].id, &config, &changes));
-        assert(hikaru_output_reconcile(&runtime->outputs, &changes));
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_begin, &begin);
+        struct wlr_pointer_swipe_update_event update = {
+            .pointer = &runtime->pointer, .time_msec = 110, .fingers = 3, .dx = 24, .dy = 0
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_update, &update);
+        struct wlr_pointer_swipe_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 120, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_end, &end);
+        break;
+    }
+    case TEST_INPUT_PINCH: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_pinch_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 200, .fingers = 2
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_begin, &begin);
+        struct wlr_pointer_pinch_update_event update = {
+            .pointer = &runtime->pointer, .time_msec = 210, .fingers = 2,
+            .dx = 0, .dy = 0, .scale = 2, .rotation = 15
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_update, &update);
+        struct wlr_pointer_pinch_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 220, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.pinch_end, &end);
+        break;
+    }
+    case TEST_INPUT_HOLD: {
+        assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        struct wlr_pointer_hold_begin_event begin = {
+            .pointer = &runtime->pointer, .time_msec = 300, .fingers = 1
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.hold_begin, &begin);
+        struct wlr_pointer_hold_end_event end = {
+            .pointer = &runtime->pointer, .time_msec = 310, .cancelled = false
+        };
+        wl_signal_emit_mutable(&runtime->input.cursor->events.hold_end, &end);
         break;
     }
     }
@@ -211,7 +237,17 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .pointer_surface_id = runtime->core.input.pointer_surface_id,
         .selection_client_id = runtime->core.selection_client_id,
         .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
-        .pressed_keys = (int)runtime->core.input.pressed_key_count
+        .pressed_keys = (int)runtime->core.input.pressed_key_count,
+        .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell),
+        .pointer_x = (int)runtime->core.input.pointer_x,
+        .pointer_y = (int)runtime->core.input.pointer_y,
+        .pointer_locked = runtime->input.constraint != NULL &&
+            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED,
+        .pointer_confined = runtime->input.constraint != NULL &&
+            runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED,
+        .ime = hikaru_shell_input_method_bound(&runtime->shell),
+        .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL,
+        .primary_selection_client_id = runtime->core.primary_selection_client_id
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
@@ -244,7 +280,7 @@ int main(int argc, char **argv) {
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
     assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
     runtime.shell.lock = &runtime.lock;
-    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {
@@ -320,7 +356,6 @@ int main(int argc, char **argv) {
     if (runtime.pointer_alive) wlr_pointer_finish(&runtime.pointer);
     hikaru_input_finish(&runtime.input);
     hikaru_lock_finish(&runtime.lock);
-    runtime.shell.lock = NULL;
     hikaru_shell_finish(&runtime.shell);
     assert(runtime.core.client_count == 0 && runtime.core.surface_count == 0 && runtime.core.view_count == 0);
     assert(runtime.core.input.keyboard_count == 0 && runtime.core.input.pointer_count == 0);

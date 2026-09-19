@@ -12,7 +12,9 @@ enum test_input_command {
     TEST_INPUT_REMOVE_KEYBOARD,
     TEST_INPUT_ADD_HELD_KEYBOARD,
     TEST_INPUT_REMOVE_POINTER,
-    TEST_INPUT_OUTPUT_CONFIGURATION
+    TEST_INPUT_SWIPE,
+    TEST_INPUT_PINCH,
+    TEST_INPUT_HOLD
 };
 
 struct test_input_request {
@@ -34,6 +36,14 @@ struct test_input_reply {
     int keyboards;
     int pointers;
     int pressed_keys;
+    int shortcut_inhibit;
+    int pointer_x;
+    int pointer_y;
+    int pointer_locked;
+    int pointer_confined;
+    int ime;
+    int ime_grab;
+    int primary_selection_client_id;
 };
 
 #endif

@@ -25,7 +25,8 @@ Default bindings include sheet switch (`Super+1..9`), move to sheet
 (`Super+Ctrl+1..8`), minimize (`Super+n`), lock (`Super+o`), and reload
 (`Super+r`). Modal mark/group/sheet/workspace entry is documented in the
 sample file. The same user-model actions are available from `hikaructl action`
-for scripts and Neovim without a plugin framework.
+for scripts and Neovim without a plugin framework. `hikaructl output-disable ID`
+and `output-enable ID` toggle outputs without a layout GUI.
 
 ## Locking
 

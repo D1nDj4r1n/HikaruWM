@@ -12,108 +12,26 @@ physical hardware.
 
 ## Evidence
 
-- **E19 — Whole-output request staging and rollback (2026-09-17, `8b41f55b`):**
-  [GitHub Actions run 35211104508](https://github.com/D1nDj4r1n/HikaruWM/actions/runs/35211104508)
-  passed 18/18 suites in debug (`105168548644`) and ASan/UBSan/werror
-  (`105168548479`), with zero failures, skips or timeouts. Real headless outputs
-  and production manager callbacks exercise all-head prevalidation, backend test
-  rejection, second-head commit failure with reverse rollback, position-only
-  staging, disabled-output restoration/re-enable and terminal rollback failure.
-  Backend failure and protocol reply observation are injected at narrow boundaries.
-  Physical simultaneous modesetting, shared GPU resources and recovery are not
-  certified; see the output transaction contract in TDR.
+- **E33 - Additional weston client map/teardown (2026-09-14):** Headless application harness mapped and tore down `weston-fullscreen`, `weston-subsurfaces`, and `weston-simple-egl` (EGL client against Pixman compositor). Map/teardown only. `weston-editor` connected then exited before mapping (`No text input manager global`; it wants text-input-v1, not v3) and is not in the suite. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 24-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, and no Qt client. Fullscreen scanout, subsurface interaction, and GLES presentation remain unvalidated.
+- **E32 - Drag cancelled while locked (2026-09-14):** After a successful pointer drag, the input protocol test starts a second drag and locks with `ext-session-lock-v1`. Core lock reconciliation destroys the seat drag source (`cancelled`). A later `start_drag` while still locked (serial from a pre-lock button press) is also cancelled. Unlock restores view focus. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 21-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, and no Qt client. Application-level DnD remains unvalidated.
 
-- **E18 — Protected lock presentation (2026-09-16, `5adb0f38`):**
-  [GitHub Actions run 35105365290](https://github.com/D1nDj4r1n/HikaruWM/actions/runs/35105365290)
-  passed 17/17 suites in debug (`104825059673`) and ASan/UBSan/werror
-  (`104825059778`), with zero failures, skips or timeouts. Real headless/Pixman
-  outputs and a Wayland locker exercise delayed/failed/stale presentation,
-  ordinary-scene pixels and late children, a new hotplugged output, balanced
-  software-cursor locks, unlock and a fresh lock generation with no surfaces.
-  The opaque timeout cannot acknowledge an output lacking presentation proof.
-  Presentation delivery is deliberately intercepted/injected in this test;
-  physical GPU/cursor planes, actual auxiliary clients and suspend are unvalidated.
-
-- **E17 — Transactional configuration reload (2026-09-16, `dbddca54`):**
-  [GitHub Actions run 35103411914](https://github.com/D1nDj4r1n/HikaruWM/actions/runs/35103411914)
-  passed 16/16 suites in debug (`104818325258`) and ASan/UBSan/werror
-  (`104818325502`), with zero failures, skips or timeouts. Tests cover late Core
-  capacity failure without mutation, strict numeric/file bounds, whole-reload
-  rejection for changed XKB settings, retained contexts/marks and subsequent
-  successful reload. Two actual headless keyboards and their group retain
-  keymap/XKB-state pointers, pressed Shift and modifiers when repeat changes.
-  XKB layout/variant/options are startup-only, not a live keymap transaction.
-  Synchronous filesystem latency and deployment keyboard/session acceptance remain.
-
-- **E16 — Asynchronous IPC (2026-09-15, `0095a48d`):**
-  [GitHub Actions run 35003444550](https://github.com/D1nDj4r1n/HikaruWM/actions/runs/35003444550)
-  built the complete branch on Ubuntu 24.04. Debug job `104497211394` and GCC
-  ASan/UBSan/werror job `104497211130` each passed 16/16 suites, with zero failures,
-  skips or timeouts. This includes the earlier output/CLI fixes and actual Unix
-  stream CLI tests. The new IPC test covers split and invalid frames, request
-  bounds, EINTR/short writes/EAGAIN, real kernel send backpressure, 16-client
-  capacity, absolute expiry, disconnected receivers and pending-client teardown.
-  The runtime lifecycle test maps windows and receives frame callbacks with a
-  silent IPC peer connected. No socket stand-in is used for that runtime test.
-  The transport-specific test uses real sockets/event sources plus narrow send
-  fault injection for reproducible partial-write paths.
-  This closes the source-confirmed server transport defect. Whole gates remain
-  IN PROGRESS: lock presentation, reload/output transactions, diagnostic capacity,
-  application/GPU, physical hotplug, suspend and battery acceptance are open.
-  The earlier local limitations below still apply locally; CI supplied the
-  missing runtime dependencies and Unix-socket permissions, not physical hardware.
+- **E31 - XWayland clipboard/primary bridge (2026-09-14):** Core `bridge_selection` / `bridge_primary_selection` let a connected XWayland client own clipboard or primary without native view focus; unknown IDs and non-NORMAL lock still refuse. Unfocused native `request_*` remains refused (unit-tested). Shell accepts XWM `request_set_selection` when the serial belongs to the XWayland `wl_client` or was never issued to a seat client. wlroots 0.17 XWM sets primary with `wlr_seat_set_primary_selection` directly; Core records that owner on `set_primary_selection`. Nested same-source requests are ignored. A live test compositor maps a native toplevel, sets Wayland clipboard/primary, maps xeyes so XWM will read/write, `xclip -o`s the Wayland payloads, `xclip -i`s X11 payloads, restores native keyboard focus, and `receive()`s both UTF-8 strings. Offers follow the focused client (Wayland protocol). Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 21-test suite. GCC `-fanalyzer -Dwerror=true` compiled. X11 sanitizer runs disable LSAN because distribution wlroots/libxcb leak on XWM teardown. This machine still has no Ghostty package, no GPU, and no Firefox. Hardware paste remains unvalidated.
 
 
-- **Daily-driver review and CLI transport (2026-09-15):** Static review found
-  blocking IPC/unsafe trimming, premature lock acknowledgement, non-atomic
-  config/keymap reload and incomplete multi-output testing/rollback. See
-  [the acceptance plan](../DES/DAILY-DRIVER.md), SEC and TDR for scope and
-  closure criteria. `tests/test_ctl_transport.c` failed before the CLI fix
-  and passed afterwards with deterministic one-byte reads/writes and EINTR,
-  empty/truncated replies, ERR and success responses. GCC strict compilation
-  and `-fanalyzer` passed for the CLI. Real Unix stream tests were added as
-  `tests/test_ctl.py` but socket creation returns EPERM here, so no live result
-  is claimed locally; E16 subsequently supplies the CI result. The read-only preflight runs and correctly reports missing
-  build prerequisites. No daily-driver gate passes or advances.
-
-- **Packed-output overlap regression (2026-09-15, baseline `b6acb590`):**
-  With an explicit 800-pixel output at `(0,0)` followed by two packed 800-pixel
-  outputs, both packed outputs resolved to `x=800`. The new model regression
-  failed before the fix and passes with packed positions `800` and `1600`.
-  Geometry now continues from the preceding packed output's resolved right
-  edge. Tests cover all three discovery positions for the explicit output,
-  disable/re-enable/removal, scaled/rotated obstacles, vertical edge contact,
-  query purity, and rejection of an unrepresentable right edge. The complete
-  Core test executable passed with GCC 13.3 strict warnings in default and
-  `-O2` builds, and ASan/UBSan with `ASAN_OPTIONS=detect_leaks=0`; GCC
-  `-fanalyzer -Werror` compiled Core without diagnostics. LeakSanitizer failed
-  because the execution environment uses ptrace, so leak checking is not
-  claimed. The production patch also applied to PR #6's Core at `dfa562a5`;
-  its Core suite passed after inserting the same new test cases (the test-file
-  hunk needs integration because that branch added tests at the same location).
-  No gate advances: Meson, Ninja, Wayland/wlroots development dependencies,
-  and a graphics session are unavailable here; APT dependency setup failed on
-  setgroups/setuid permissions. E16 subsequently supplies full Meson/headless validation in CI. Application
-  and hardware acceptance still require the deployment environment.
-
-  Reproduce the renderer-independent checks from the repository root:
-
-  ```sh
-  mkdir -p build/core-check
-  cc -std=c11 -Wall -Wextra -Wpedantic -Werror -Isrc \
-    src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core
-  build/core-check/test_core
-  cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Isrc \
-    src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core_release
-  build/core-check/test_core_release
-  cc -std=c11 -g -O1 -Wall -Wextra -Wpedantic -Werror \
-    -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer \
-    -Isrc src/hikaru_core.c tests/test_core_state.c -o build/core-check/test_core_sanitize
-  ASAN_OPTIONS=detect_leaks=0 build/core-check/test_core_sanitize
-  cc -std=c11 -Wall -Wextra -Wpedantic -Werror -fanalyzer -Isrc \
-    -c src/hikaru_core.c -o build/core-check/core_analysis.o
-  ```
-
+- **E29 - IM grab and pointer gestures skipped while locked (2026-09-14):** The input protocol compositor now initializes the session-lock adapter (the same path as `hikaru`). While an IM keyboard grab is active, a third connection locks with `ext-session-lock-v1`. Super+Tab does not increment IM grab `KEY_TAB` counts, compositor Super+Tab does not move Core focus (Core view focus is `-1` while locked), and a three-finger swipe is not forwarded. Unlock restores IM grab Super+Tab delivery. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 20-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, no Qt client, and no fcitx/ibus/maliit. Hardware lockers remain unvalidated.
+- **E28 - IME deactivates while the session is locked (2026-09-14):** After text-input/IME pairing, a third connection locks with `ext-session-lock-v1`. The IM receives `deactivate`; `commit_string("locked")` is not relayed to the application. Unlock restores `activate`. IM keyboard grabs no longer receive keys or modifiers while lock is not NORMAL (keys go to the seat/lock client). IM popup scene nodes are disabled while locked. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 20-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no Firefox, and no fcitx/ibus/maliit. Hardware lockers remain unvalidated.
+- **E27 - Live primary-selection transfer (2026-09-14):** The input protocol test sets `zwp_primary_selection_v1` while the first mapped toplevel still has keyboard focus, using the same seat serial as clipboard. Core records `primary_selection_client_id`; an unfocused client cannot take ownership (unit-tested). The second focused client receives the offer and `receive()`s `"hikaru primary regression"`. After the second client disconnects, the first still owns primary. Test clients bind the manager only in input mode and destroy sources, devices, offers, and the manager on disconnect. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 20-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no Firefox. Hardware middle-click paste remains unvalidated.
+- **E26 - DISPLAY isolation, GTK map/teardown, and X11 clients (2026-09-14):** Inherited `DISPLAY` is unset at session start so hikaru-spawned clients cannot attach to a parent X server. Lazy XWayland publishes `$DISPLAY` from the reserved socket at `wlr_xwayland_create` (`Hikaru: XWayland DISPLAY=`); `ready` follows the first X11 connection. `hikaructl security` reports `xwayland=disabled|unavailable|starting|ready`. Input no longer `waitpid(-1)` on SIGCHLD (that stole wlroots' XWayland intermediate fork). Named terminal/locker launches double-fork. The application harness unsets `DISPLAY` for Wayland clients and waits for the reserved X11 display before xeyes/xterm. Headless map/teardown: mousepad, xfce4-terminal, xeyes, and xterm. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 20-test suite. GCC `-fanalyzer -Dwerror=true` compiled. X11 sanitizer runs disable LSAN because distribution wlroots/libxcb leak on XWM teardown. This machine still has no Ghostty package, no GPU, and no Firefox. emacs-gtk was not added (stdin is not a tty in the harness). Interactive GTK/X11 and hardware remain unvalidated.
+- **E25 - Input-method popup text-input rectangle (2026-09-14):** After IME pairing, the protocol client sets a `text-input-v3` cursor rectangle `(4,8,16,20)` and the IM creates a `zwp_input_popup_surface_v2`. Hikaru sends `text_input_rectangle` with those coordinates. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the then-current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no fcitx/ibus/maliit. Popup visual placement on hardware is unvalidated.
+- **E24 - Pointer-gesture pinch and hold forwarding (2026-09-14):** The input protocol test binds pinch and hold objects on `zwp_pointer_gestures_v1` (v3). A two-finger pinch begin/update/end (`scale=2`, `rotation=15`) and a one-finger hold begin/end emitted on the cursor are forwarded to the focused client. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no `Xwayland` binary, and no hardware touchpad. IM popup surfaces remain adapter-level.
+- **E23 - Input-method keyboard grab skips compositor bindings (2026-09-14):** The input protocol test binds `zwp_input_method_v2` on the focused client and `grab_keyboard`. Super+Tab is delivered to the grab (`KEY_TAB` press/release) and is not a compositor `FOCUS_NEXT` binding; Core focus stays put and the focused `wl_keyboard` does not receive TAB. Releasing the grab restores Super+Tab focus cycling. `hikaructl input` reports `ime=` and `ime_grab=`. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no `Xwayland` binary, and no fcitx/ibus/maliit. IM popup surfaces remain adapter-level.
+- **E22 - Live text-input-v3 / input-method-v2 pairing (2026-09-14):** The headless protocol client enables `zwp_text_input_v3` with surrounding text `"hello"` on the focused toplevel, then a second connection binds `zwp_input_method_manager_v2` (XML vendored from wlroots 0.17.1; not in wayland-protocols). The IM receives `activate`, surrounding `"hello"`, and `done`. A second `get_input_method` on the same seat receives `unavailable`. IM `commit_string("hikaru")` plus `commit(serial)` is relayed as `zwp_text_input_v3.commit_string`. `hikaructl input` reports `ime=` when an IM is bound. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, no `Xwayland` binary, and no fcitx/ibus/maliit client. IM keyboard grab and IM popup surfaces remain adapter-level.
+- **E21 - Pointer-gesture swipe forwarding (2026-09-14):** The input protocol test binds `zwp_pointer_gestures_v1` and a swipe object on the focused pointer. A three-finger swipe begin/update/end emitted on the cursor is forwarded to the client (`fingers=3`, `dx=24`). Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH. Pinch/hold and hardware touchpads are unvalidated.
+- **E20 - Confined pointer live client (2026-09-14):** The input protocol test confines the pointer to a mapped 64×64 toplevel. Relative `TEST_INPUT_MOTION` of +500,+500 moves Core coordinates by less than 80px (surface box clip) rather than 500. Destroying the confinement restores ordinary motion for the existing popup-grab path. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH. Pointer-gestures remain adapter-level.
+- **E19 - Locked pointer constraint and relative-pointer clients (2026-09-14):** The input protocol test locks the pointer on a mapped toplevel. Relative `TEST_INPUT_MOTION` of +80 does not change Core pointer coordinates, does not emit `wl_pointer.motion`, and is delivered as `zwp_relative_pointer_v1.relative_motion`. Locked constraints no longer call `wlr_seat_pointer_notify_motion` (the protocol forbids wl_pointer.motion while locked). Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH. Confined-pointer live clients and pointer-gestures remain adapter-level.
+- **E18 - Shortcut-inhibit skips compositor bindings (2026-09-14):** The input protocol test maps two toplevels and proves Super+Tab is a compositor `FOCUS_NEXT` binding. With an active `zwp_keyboard_shortcuts_inhibitor_v1` on the focused surface, the same Super+Tab is forwarded to that client (`KEY_TAB` press/release) and Core focus does not move. Destroying the inhibitor restores Super+Tab focus cycling. `hikaructl input` reports `shortcut_inhibit=`. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
+- **E17 - Live idle-inhibit, shortcut-inhibit, and xdg-activation clients (2026-09-14):** The headless protocol client now binds the advertised idle-inhibit, keyboard-shortcuts-inhibit, and xdg-activation globals. A mapped idle inhibitor blocks `ext-idle-notify-v1` timeout 0; destroying it used to leave idle permanently inhibited because the dying object was still on the wlroots list during refresh. Destroy now refreshes excluding that inhibitor, and a replacement timeout-0 notification receives `idled`. A shortcut inhibitor on the focused surface receives `active`. An xdg-activation token committed without `set_serial` (no seat serial exists in this headless client) is accepted; `activate` on the unfocused toplevel applies Core `FOCUS_VIEW` and moves `XDG_TOPLEVEL_STATE_ACTIVATED`. Seat-backed tokens must still match this seat; activation is refused while lock is not NORMAL. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran the current 16-test suite. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH. Shortcut-inhibit skipping compositor key bindings is implemented in the input adapter but is not covered by this protocol client.
+- **E16 - Mapped-client output migration and hikaructl output enable/disable (2026-09-14):** A headless session with two outputs and a mapped SHM toplevel moved the focused view with `hikaructl action move-output-next`. `hikaructl output-disable ID` / `output-enable ID` apply the same Core output transactions as `zwlr_output_manager_v1` apply, then reconcile the backend. Disabling the unused output keeps the mapped view; disabling the output that holds the view repairs focus onto the remaining output without destroying the client. Re-enabling an output that would share a workspace with another enabled output takes the lowest unused workspace. `MOVE_OUTPUT` now focuses the target output even when two heads share a workspace. `hikaructl outputs` reports `enabled=`. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH; physical DRM hotplug is not recorded.
 - **E15 - Configuration reload result and search-path honesty (2026-09-14):** `hikaructl reload` applies configuration before the socket reply and reports `OK reload-applied` or `ERR reload-rejected`. hikaructl exits 1 when a reply begins with `ERR`. A present but invalid file in the search path is no longer skipped in favor of `/etc` or compiled defaults. The session client wrote `$XDG_CONFIG_HOME/hikaru/hikaru.conf`, reloaded to `workspace coding` / `layout stack`, then proved `layout spiral` was rejected without losing that session. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
 - **E14 - Allowlisted hikaructl Core actions and group restore (2026-09-14):** `hikaructl action` applies the same Core actions as keyboard binds over the existing uid/0600/`SO_PEERCRED` socket. Typed tokens only; no shell. Mutations are refused while the session is locked. Bind names (`sheet-2`) and explicit forms (`sheet 2`, `mark-set a`, `focus-view ID`) are accepted. `lock`/`reload` remain dedicated commands; `action terminal`/`action stop` request the configured terminal or session stop. Shell reconciliation follows each successful mutation. `GROUP_TOGGLE` restores a hidden group when focus is not in that group, and `action group-toggle g` can name a group. `hikaructl clients`/`surfaces` dump Core lifecycle phases. [IPC unit tests](../../tests/test_ipc.c) cover apply, rejection, and lock refusal. The [session client](../../tests/test_session.c) mapped two SHM toplevels and drove focus, sheets, marks, layout, fullscreen, groups, and optional workspace switch through hikaructl. Clang 18 debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 16/16 tests. GCC `-fanalyzer -Dwerror=true` compiled after a NULL guard on numeric IPC action arguments. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
 - **E12 - IME relay, FULL layout, application protocols (2026-09-14):** Core `HIKARU_LAYOUT_FULL` is exclusive (including floating views). Group hide repairs focus so a hidden view cannot remain focused. Move/resize grabs keep layout-absolute origins and store output-relative floating geometry, including workspace reassignment when the pointer crosses outputs. The shell relays `text-input-v3` to `input-method-v2` (activate/surrounding/content-type, commit/preedit/delete, keyboard grab, IM popups). Tablet-v2 is advertised; tablet tools attach to the cursor. Presentation-time is required at startup. Idle inhibitors listen to map/unmap. XWayland dissociate releases managed trees; maximize/fullscreen/move/resize are refused while locked. Headless [protocol client](../../tests/test_protocols.c) asserts advertised globals (including input-method and tablet), CSD, fractional-scale ≥120, presentation feedback, text-input enter, idle notify, and viewporter. Optional weston-terminal mapped and tore down under the existing application harness. Clang debug, GCC 13.3 release (`-Dwarning_level=3 -Dwerror=true`), and GCC ASan/UBSan (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) each ran 15/15 tests. GCC `-fanalyzer -Dwerror=true` compiled after a NULL-check on wlr-output-management apply. This machine still has no Ghostty package, no GPU, and no `Xwayland` binary in PATH.
@@ -137,13 +55,24 @@ GPU recovery, performance, or battery result is claimed.
 ## Slice Record
 
 - **Basic managed-window lifecycle: SLICE COMPLETE** for client/surface/view association, map/unmap, transients, and ungrabbed popups. The full Client/Surface/View Gate remains IN PROGRESS.
-- **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, a KEY_E enter/release regression, and a serial-checked xdg popup grab exist in the input protocol test. Shortcut inhibit, relative pointer, pointer gestures, constraints, text-input enter, and IME relay exist at adapter level without hardware certification.
+- **Focus/input/clipboard: IN PROGRESS.** Keyboard/pointer devices, Core actions, clipboard transfer, live primary-selection transfer, live pointer drag-and-drop, XWayland xclip bridging, a KEY_E enter/release regression, serial-checked xdg popup grab, shortcut-inhibit compositor-binding skip, locked and confined pointer constraints, relative-pointer motion, and pointer-gesture swipe/pinch/hold forwarding exist in the input protocol test. Headless text-input-v3 / input-method-v2 pairing (activate, surrounding, commit_string, extra IM `unavailable`), IM keyboard-grab Super+Tab forwarding, IM popup `text_input_rectangle`, IME deactivate while `ext-session-lock-v1` is locked, and IM-grab Super+Tab plus swipe skipped while locked are covered. Hardware IME/touchpad/middle-click paste certification remains outstanding.
 - **User model/layout: IN PROGRESS.** Sheets, groups, marks, split/stack/full layout, float/maximize/fullscreen/minimize are Core-derived. Group hide repairs focus; group toggle from an ungrouped view restores a hidden group. Move/resize grabs are output-relative. Ghostty navigation on real outputs is not recorded.
 - **IPC/config/lock: IN PROGRESS.** hikaructl inspects Core and applies allowlisted actions; reload reports apply/reject; data-only config and ext-session-lock exist. Headless protocol lock/unlock, fail-closed lock-client death, and replacement-locker unlock are tested. External locker spawn and hardware lock/unlock are not certified.
-- **Next selected slice:** Integrate reviewed session/process and protocol fixes
-  from PR #6, complete bounded/terminal-safe diagnostics, then run the resulting
-  application/hardware matrix. E16–E19 supply CI adapter validation; local missing
-  dependencies and AF_UNIX restrictions remain. No hardware gate advances.
+- **Mapped-client multi-output migration: SLICE COMPLETE** for two headless outputs, `move-output-next`/`move-output-previous`, and hikaructl disable/re-enable with a mapped xdg toplevel. Physical DRM unplug/reconnect and Ghostty-on-hardware remain unvalidated. The full Outputs gate remains IN PROGRESS.
+- **Advertised application protocols: SLICE COMPLETE** for live idle-inhibit inhibit/uninhibit, shortcut-inhibit `active` plus compositor-binding skip, and xdg-activation token/activate focus transfer. Ghostty and GPU remain unvalidated. Application Compatibility is IN PROGRESS (map/teardown only).
+- **IME pairing: SLICE COMPLETE** for a second-connection `input-method-v2` client against enabled `text-input-v3` (activate, surrounding, commit_string relay, extra IM `unavailable`). fcitx/ibus/maliit and Ghostty IME remain unvalidated. Gate 5 remains IN PROGRESS.
+- **IME keyboard grab: SLICE COMPLETE** for `grab_keyboard` skipping compositor Super+Tab while forwarding `KEY_TAB` to the grab.
+- **Pointer-gesture pinch/hold: SLICE COMPLETE** for cursor-emitted pinch and hold forwarding to `zwp_pointer_gestures_v1`. Hardware touchpads remain unvalidated.
+- **IME popup rectangle: SLICE COMPLETE** for `zwp_input_popup_surface_v2.text_input_rectangle` matching the enabled text-input cursor rectangle. Visual placement on hardware is unvalidated.
+- **DISPLAY isolation and first GTK/X11 map/teardown: SLICE COMPLETE** for unsetting inherited `DISPLAY`, publishing the reserved XWayland display, `hikaructl security xwayland=`, mousepad/xfce4-terminal Wayland map/teardown, and xeyes/xterm X11 map/teardown. Ghostty, Firefox, Qt, interactive GTK, and hardware remain unvalidated. Gate 11 is IN PROGRESS. Gate 18 remains IN PROGRESS.
+- **Primary-selection live transfer: SLICE COMPLETE** for focused-client set, unfocused refusal, offer delivery, and `receive()` of a UTF-8 payload in the input protocol test. Hardware middle-click paste and application-level primary selection remain unvalidated. Gate 12 remains IN PROGRESS.
+- **IME lock deactivate: SLICE COMPLETE** for `ext-session-lock-v1` deactivating an active input-method and dropping IM `commit_string` until unlock. IM grab forwarding and IM popup scene nodes are skipped/hidden while lock is not NORMAL. Gate 5 and Gate 14 remain IN PROGRESS.
+- **IM grab and gestures while locked: SLICE COMPLETE** for Super+Tab IM-grab keys and three-finger swipe not reaching the client while locked, then IM-grab Super+Tab restoring after unlock. The input protocol compositor initializes the session-lock adapter. Hardware lockers remain unvalidated.
+- **Live drag-and-drop transfer: SLICE COMPLETE** for pointer `start_drag` between two mapped SHM toplevels, `enter`/`drop`, and UTF-8 `receive()`. GTK/Firefox/application DnD remains unvalidated. Gate 12 remains IN PROGRESS.
+- **XWayland clipboard/primary bridge: SLICE COMPLETE** for xclip UTF-8 both ways while an XWayland surface is focused, Core owner bridging without native focus, unfocused native refusal, and native `receive()` after focus return. wlroots XWM still requires an XWayland surface focused to read/write X11 selections. Gate 12 and Gate 18 remain IN PROGRESS.
+- **Drag cancelled while locked: SLICE COMPLETE** for an in-progress pointer drag cancelled on `ext-session-lock-v1` lock and `start_drag` refused while locked. Application DnD remains unvalidated. Gate 12 and Gate 14 remain IN PROGRESS.
+- **Additional weston map/teardown: SLICE COMPLETE** for weston-fullscreen, weston-subsurfaces, and weston-simple-egl under the existing application harness. weston-editor is not included (exits without mapping; wants text-input-v1). Gate 11 remains IN PROGRESS.
+- **Next selected slice:** Ghostty interactive validation on a machine with a GPU; physical hotplug; Firefox; Qt map/teardown (no Qt client on this host). Hardware menus, middle-click paste, and scanout remain unvalidated.
 
 ## Status Summary
 
@@ -151,23 +80,23 @@ GPU recovery, performance, or battery result is claimed.
 | --- | --- | --- | --- |
 | 0 | Repository baseline | TESTED | [Baseline](../ARC/BASELINE.md). |
 | 1 | Hikaru identity | IN PROGRESS | hikaru, hikaructl, session file, config path, logs, and version strings use Hikaru. Packaging beyond Meson install remains thin. |
-| 2 | Build and test foundation | TESTED | E19: 18/18 full Meson suites in debug and ASan/UBSan/werror CI. Local dependency/socket limitations remain; hardware is separate. |
+| 2 | Build and test foundation | TESTED | Meson/Ninja tests exist; CI workflow added. E33: debug, GCC release werror, and GCC ASan/UBSan each ran the current 24-test suite. |
 | 3 | Runtime foundation | IN PROGRESS | Display, backend, seat, adapters, IPC socket, shutdown; physical/nested unvalidated. |
-| 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grab serial-checked; click-outside dismissal unvalidated. |
-| 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures, IME relay; real-device/Ghostty matrix outstanding. |
+| 4 | Client / surface / view | IN PROGRESS | Shell tracks clients/surfaces/views/popups/subsurfaces; popup grab serial-checked; click-outside `popup_done` in the input protocol test; hardware menus unvalidated. |
+| 5 | Focus and input | IN PROGRESS | Action pipeline, XKB, repeat, cursor, modes, gestures, IME pairing; primary-selection live transfer; IME deactivates while locked; real-device/Ghostty matrix outstanding. |
 | 6 | Core user model | IN PROGRESS | Workspaces, sheets, groups, marks, and actions exist; group hide repairs focus and group toggle can restore a hidden group; daily navigation unvalidated. |
 | 7 | Layout | IN PROGRESS | Deterministic Core presentation for split/stack/full, float, max, fullscreen. Renderer-independent tests cover FULL exclusivity and output-relative move grabs. |
-| 8 | Outputs and multi-monitor | IN PROGRESS | E19: whole-request staging, backend tests and compensating rollback. Physical hotplug, shared GPU resources and recovery remain unvalidated. |
+| 8 | Outputs and multi-monitor | IN PROGRESS | Headless transactions, packed and explicit layout, wlr-output-management apply/test, mapped-client disable/re-enable and move-output; physical hotplug unvalidated. |
 | 9 | Scaling | IN PROGRESS | Output scale/transform plus fractional-scale notify; headless client received preferred-scale ≥120. Mixed-scale hardware unvalidated. |
 | 10 | Rendering | IN PROGRESS | Scene damage path plus required presentation-time; session test observed idle submitted frames unchanged; scanout/video unvalidated. |
-| 11 | Application compatibility | NOT STARTED | No current Ghostty/Firefox interactive matrix. E12 adds headless protocol, foot, and weston-terminal map/teardown only. |
-| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard transfer tested; primary selection and DnD serial-checked; popup grab serial-checked; click-outside dismissal asserted in the headless input protocol test; hardware menus unvalidated. |
+| 11 | Application compatibility | IN PROGRESS | Headless map/teardown for foot, weston-terminal, weston-fullscreen, weston-subsurfaces, weston-simple-egl, mousepad, xfce4-terminal, xeyes, and xterm. No Ghostty/Firefox interactive matrix. |
+| 12 | Clipboard / popups / transients | IN PROGRESS | Clipboard, primary-selection, pointer DnD, and XWayland xclip bridging tested; popup grab serial-checked; click-outside dismissal asserted in the headless input protocol test; hardware menus/middle-click paste unvalidated. |
 | 13 | Fullscreen / video | IN PROGRESS | Core fullscreen/maximize plus protocol requested-state; content-type hint in Core; video/scanout unvalidated. |
-| 14 | Session lock | IN PROGRESS | E18: scene isolation and protected presentation pass headless tests. Actual auxiliary clients, GPU/cursor planes and lock/suspend remain unvalidated. |
-| 15 | Security hardening | IN PROGRESS | E16/E18 close reviewed IPC transport and premature lock acknowledgement defects. Diagnostic trust, privileged-client policy and hardware acceptance remain. |
-| 16 | IPC and diagnostics | IN PROGRESS | hikaructl inspects Core and applies allowlisted actions; uid check; command unit tests plus live two-window session actions. |
-| 17 | Configuration | IN PROGRESS | E17: staged Core publication, strict bounded files, reload scope and held-key repeat tests pass. XKB changes require restart; daily session unvalidated. |
-| 18 | XWayland | IN PROGRESS | Optional isolated adapter compiles and fail-softs without the `Xwayland` binary. No X11 application evidence. |
+| 14 | Session lock | IN PROGRESS | Core phases + ext-session-lock adapter; headless lock/unlock/fail-closed/replacement tested (E10); IME deactivate (E28); IM grab and swipe skipped while locked (E29). Hardware lock/unlock and suspend/resume unvalidated. |
+| 15 | Security hardening | IN PROGRESS | Directory checks, DISPLAY isolation, lock fail-closed, IPC 0600 + SO_PEERCRED, security-context filter, no capture global; no security audit. |
+| 16 | IPC and diagnostics | IN PROGRESS | hikaructl inspects Core, applies allowlisted actions, and can enable/disable outputs by ID; uid check; command unit tests plus live two-window and two-output session actions. |
+| 17 | Configuration | IN PROGRESS | Parse/validate/typed apply; present invalid files are not skipped; live headless reload apply/reject tested; daily session unvalidated. |
+| 18 | XWayland | IN PROGRESS | Optional isolated adapter; inherited DISPLAY cleared; xeyes/xterm map/teardown; xclip clipboard/primary UTF-8 both ways. Interactive X11 unvalidated. |
 | 19 | Performance | NOT STARTED | No representative measurements. |
 | 20 | Battery | NOT STARTED | No laptop workload. |
 | 21 | Failure recovery | IN PROGRESS | Model rollback and shutdown cleanup; GPU recovery absent. |
@@ -209,7 +138,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Meson setup, compile, and test paths.
 - **Required tests:** Repeatable debug, release, ASan/UBSan, warning, and test commands documented and exercised.
 - **Required real-world validation:** Reproduction on another supported installation remains outstanding.
-- **Evidence:** E4/E5/E6/E10/E12/E13/E14/E15: the then-current 16-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled after a NULL guard on numeric IPC action arguments.
+- **Evidence:** E4/E5/E6/E10/E12/E13/E14/E15/E16/E17/E18/E19/E20/E21/E22/E23/E24/E25/E26/E27/E28/E29/E30/E31/E32/E33: current 24-test suite passed in Clang debug, GCC release werror, and GCC ASan/UBSan; GCC `-fanalyzer` compiled.
 - **Known limitations:** CI is Ubuntu 24.04 only; distribution libraries are not sanitizer-instrumented; Clang ASan runtime was incomplete on one development image (GCC used for sanitizers).
 - **Blocking issues:** No observed critical build failure in the validated environment.
 - **Date:** 2026-09-14
@@ -245,8 +174,8 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** XKB, layouts/modifiers/repeat/compose, keyboard and pointer devices, grabs, cursor, action pipeline, and modal states.
 - **Required tests:** Core ownership and output-focus tests exist; device, action, mode, and protocol input tests remain required.
 - **Required real-world validation:** Ghostty keyboard/pointer workflows, multiple keyboards, layout switching, and popup focus.
-- **Evidence:** E1/E11/E12: Core focus repair including group-hidden views; input protocol plus IME relay and text-input enter in the headless protocol client. Seat keyboard group is attached even with zero physical keyboards; client KEYBOARD capability still follows attached devices.
-- **Known limitations:** Touch, tablet, and confined-pointer paths exist without hardware certification. Per-view focus flags remain a checked cache of the focus record. No in-process IME; the compositor relays to an external input-method-v2 client.
+- **Evidence:** E1/E11/E12/E17/E18/E19/E20/E21/E22/E23/E24/E25/E27/E28/E29: Core focus repair including group-hidden views; input protocol plus live IME pairing in the headless protocol client. Seat keyboard group is attached even with zero physical keyboards; client KEYBOARD capability still follows attached devices. Idle inhibitors refresh on map/unmap/destroy. xdg-activation focuses a mapped view through Core `FOCUS_VIEW`. An active shortcut inhibitor on the focused surface skips compositor bindings (Super+Tab forwarded to the client) and `hikaructl input` reports `shortcut_inhibit=`. A locked pointer constraint keeps Core pointer coordinates still, suppresses `wl_pointer.motion`, and delivers `zwp_relative_pointer_v1` motion. A confined pointer clips a +500,+500 motion to the surface box. A three-finger swipe begin/update/end is forwarded to `zwp_pointer_gestures_v1`. A two-finger pinch (`scale=2`) and a one-finger hold are forwarded the same way. Enabled text-input-v3 with surrounding text activates an external input-method-v2 client; `commit_string` is relayed back; a second IM receives `unavailable`. An IM keyboard grab receives Super+Tab instead of cycling focus. An IM popup surface receives `text_input_rectangle` matching the enabled text-input cursor rectangle. Locking with `ext-session-lock-v1` deactivates the IM and drops IM commit until unlock; IM grab Super+Tab and pointer-gesture swipe are not forwarded while locked, then IM grab Super+Tab resumes after unlock. `hikaructl input` reports `ime=` and `ime_grab=`. Primary selection uses the focused seat client and a valid serial; the input protocol test transfers UTF-8 between two mapped clients.
+- **Known limitations:** Touch, tablet, and confined-pointer paths exist without hardware certification. Per-view focus flags remain a checked cache of the focus record. No in-process IME. No fcitx/ibus/maliit or Ghostty IME run is recorded. IM popup visual placement on hardware is unvalidated.
 - **Blocking issues:** Real-device/Ghostty input matrix outstanding.
 - **Date:** 2026-09-14
 
@@ -257,7 +186,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete switching/movement, authoritative active sheets and derivation, group membership/operations, mark jump, and focus restoration.
 - **Required tests:** Primitives and destruction cleanup tested; action sequences, groups, visibility, and layout derivation required.
 - **Required real-world validation:** Ghostty/Firefox navigation and movement across all contexts.
-- **Evidence:** E1/E12/E13/E14; workspaces/views/marks survive output loss without identity renumbering. Group hide and minimize repair focus; GROUP_ASSIGN emits view/focus ChangeSets. Super+n and xdg `request_minimize` hide the view. GROUP_TOGGLE restores a hidden group when the focused view is not in that group. hikaructl can switch sheets/workspaces, set/jump marks, cycle layout, and toggle fullscreen/groups on mapped SHM toplevels.
+- **Evidence:** E1/E12/E13/E14/E16; workspaces/views/marks survive output loss without identity renumbering. Group hide and minimize repair focus; GROUP_ASSIGN emits view/focus ChangeSets. Super+n and xdg `request_minimize` hide the view. GROUP_TOGGLE restores a hidden group when the focused view is not in that group. hikaructl can switch sheets/workspaces, set/jump marks, cycle layout, toggle fullscreen/groups, and move a mapped view to the next output.
 - **Known limitations:** Groups, sheets, marks, and actions exist in Core; daily navigation unvalidated.
 - **Blocking issues:** Ghostty/Firefox navigation outstanding.
 - **Date:** 2026-09-14
@@ -279,11 +208,11 @@ GPU recovery, performance, or battery result is claimed.
 - **Status:** IN PROGRESS
 - **Scope:** Core output lifecycle and shared wlroots adapter.
 - **Required implementation:** Stable IDs, transactions, mode/refresh/scale/transform, disable/re-enable, removal, context repair, and derived layout implemented for the tested headless path.
-- **Required tests:** E1/E2/E3 cover current paths; physical backend rejection/failure injection and connected-client hotplug sequences remain required.
+- **Required tests:** E1/E2/E3 cover current paths; E16 covers mapped-client disable/re-enable and move-output on two headless outputs. Physical backend rejection/failure injection and DRM hotplug sequences remain required.
 - **Required real-world validation:** Laptop, external and multiple monitors, unplug/reconnect, modes, refresh, transforms, and application migration.
-- **Evidence:** E1/E2/E3/E4; actual headless backend events, registry metadata, scene pixels, and twenty reconnect cycles.
-- **Known limitations:** Eight-output bound; lifetime IDs are not persistent connector IDs; default/mirrored workspace assignments are not full presentation policy. Modesets may temporarily clear before the scene frame. Packed layout remains the default; explicit positions come from wlr-output-management or Core config.
-- **Blocking issues:** Physical/nested validation, managed application migration, and GPU/backend failure recovery unimplemented or unvalidated.
+- **Evidence:** E1/E2/E3/E4/E16; actual headless backend events, registry metadata, scene pixels, twenty reconnect cycles, and a mapped xdg toplevel surviving disable/re-enable plus `move-output-next`.
+- **Known limitations:** Eight-output bound; lifetime IDs are not persistent connector IDs; default/mirrored workspace assignments are not full presentation policy. Modesets may temporarily clear before the scene frame. Packed layout remains the default; explicit positions come from wlr-output-management or Core config. Re-enable uniqueness applies only when another unused workspace exists.
+- **Blocking issues:** Physical/nested validation and GPU/backend failure recovery unimplemented or unvalidated.
 - **Date:** 2026-09-14
 
 ## Gate 9: Scaling
@@ -312,14 +241,14 @@ GPU recovery, performance, or battery result is claimed.
 
 ## Gate 11: Application Compatibility
 
-- **Status:** NOT STARTED
+- **Status:** IN PROGRESS
 - **Scope:** Ghostty, Firefox, GTK, Qt, Neovim/editor, popup, fullscreen, video, and clipboard workloads.
 - **Required implementation:** Complete the protocols and policies needed by ordinary applications without app-specific behavior.
 - **Required tests:** Focus, resize, menus/dialogs, clipboard, fullscreen, scaling, keyboard, pointer, rapid creation/destruction.
 - **Required real-world validation:** Run the application matrix; Ghostty is the primary terminal target, never a dependency.
-- **Evidence:** E7 records earlier Ghostty 1.3.1 and foot map/teardown against headless/Pixman only. E12 adds a headless protocol client plus foot and weston-terminal map/teardown on this machine. No interactive Ghostty/Firefox matrix.
-- **Known limitations:** Interactive Ghostty/Firefox/GTK/Qt acceptance is not recorded on this machine. Ghostty is not installed here.
-- **Blocking issues:** GPU session and application matrix outstanding.
+- **Evidence:** E7 records earlier Ghostty 1.3.1 and foot map/teardown against headless/Pixman only. E12 adds a headless protocol client plus foot and weston-terminal map/teardown. E17 exercises idle-inhibit, shortcut-inhibit `active`, and xdg-activation focus transfer with SHM toplevels. E26 adds mousepad and xfce4-terminal Wayland map/teardown with inherited `DISPLAY` unset, plus xeyes and xterm X11 map/teardown through XWayland. E33 adds weston-fullscreen, weston-subsurfaces, and weston-simple-egl map/teardown. No interactive Ghostty/Firefox matrix.
+- **Known limitations:** Interactive Ghostty/Firefox/GTK/Qt acceptance is not recorded on this machine. Ghostty is not installed here. emacs-gtk is not in the Meson suite (stdin is not a tty). weston-editor is not in the suite (exits without mapping; wants text-input-v1).
+- **Blocking issues:** GPU session and interactive application matrix outstanding.
 - **Date:** 2026-09-14
 
 ## Gate 12: Clipboard / Popups / Transients
@@ -329,8 +258,8 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Clipboard ownership/offers, drag/drop, popups/dialogs/menus/tooltips, grabs, positioning, and dismissal.
 - **Required tests:** Basic subsurface lifecycle exists; cross-client transfer and full transient/grab destruction tests required.
 - **Required real-world validation:** Ordinary Ghostty, GTK, Qt, and Firefox interaction without workarounds.
-- **Evidence:** E2/E11/E12: clipboard transfer, serial-checked popup grab, click-outside `popup_done`, and IME popup scene trees. Drag icons are attached to the scene when a drag starts.
-- **Known limitations:** Hardware menus and application-specific transients unvalidated.
+- **Evidence:** E2/E11/E12/E27/E30/E31/E32: clipboard transfer, primary-selection transfer, pointer drag-and-drop `enter`/`drop`/`receive`, in-progress drag cancelled on session lock, `start_drag` cancelled while locked, XWayland xclip UTF-8 both ways with native `receive()` after focus return, serial-checked popup grab, click-outside `popup_done`, and IME popup scene trees. Drag icons are attached to the scene when a drag starts. `hikaructl state` reports `primary=`.
+- **Known limitations:** Hardware menus, middle-click paste, and application-specific transients unvalidated. wlroots XWM requires an XWayland surface focused to read or write X11 selections.
 - **Blocking issues:** Daily-application popup/clipboard acceptance outstanding.
 - **Date:** 2026-09-14
 
@@ -341,7 +270,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Output selection, geometry/focus restoration, stacking, input, efficient damage, and a scanout-compatible design.
 - **Required tests:** Entry/exit, output loss, focus/input, restoration, and playback scenarios.
 - **Required real-world validation:** Fullscreen Ghostty/Firefox, video, and representative fullscreen applications.
-- **Evidence:** E1/E11/E13: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. Committed content-type is stored on the view; `scanout_candidate` is reported for fullscreen video/game. Pixman headless `scanout=` remains 0. No video or GPU scanout run.
+- **Evidence:** E1/E11/E13/E33: Core arrangement restore and protocol `requested.fullscreen` / `requested.maximized` plus `requested.fullscreen_output`. Committed content-type is stored on the view; `scanout_candidate` is reported for fullscreen video/game. Pixman headless `scanout=` remains 0. weston-fullscreen mapped and tore down headlessly. No video or GPU scanout run.
 - **Known limitations:** Using the wlroots scene API does not prove direct scanout or video support.
 - **Blocking issues:** Video/scanout and hardware fullscreen acceptance outstanding.
 - **Date:** 2026-09-14
@@ -353,10 +282,10 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Deny normal input/focus/content while locked, explicit unlock, and secure failure behavior.
 - **Required tests:** Lock/unlock, client activity/destruction, output changes, focus events, and lock-client failure.
 - **Required real-world validation:** Locking and suspend/resume on a real session.
-- **Evidence:** E1/E10/E13/E18: protected presentation and ordinary-scene isolation plus headless protocol lock/unlock, fail-closed death, replacement locker, and zero-output LOCKING until the lock client disconnects. Super+o/`hikaructl lock` spawn an external locker and do not Core-lock by themselves.
+- **Evidence:** E1/E10/E13/E28/E29/E32: Core phases plus headless protocol lock/unlock, fail-closed death, replacement locker, and zero-output LOCKING until the lock client disconnects. Super+o/`hikaructl lock` spawn an external locker and do not Core-lock by themselves. An active input-method is deactivated while locked and IM `commit_string` is not relayed until unlock. The input protocol test proves IM-grab Super+Tab and pointer-gesture swipe do not reach the client while locked, and that an in-progress pointer drag is cancelled on lock.
 - **Known limitations:** No hardware locker, nested session, or suspend/resume evidence. Fail-closed death leaves a blank locked session until a new lock client appears.
-- **Blocking issues:** E18 closes mapped-only acknowledgement and missing ordinary-scene ancestor isolation. Actual auxiliary clients, locker reconfiguration and physical lock/suspend acceptance remain; do not certify a protected login session from headless evidence.
-- **Date:** 2026-09-13
+- **Blocking issues:** Do not treat this as a certified protected login session.
+- **Date:** 2026-09-14
 
 ## Gate 15: Security Hardening
 
@@ -365,7 +294,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Complete security controls and a documented threat-model review for all exposed paths.
 - **Required tests:** ASan/UBSan/static analysis exist; fault injection, relevant fuzz/property tests, and security regressions remain required.
 - **Required real-world validation:** Review deployment privileges, dependencies, isolation, and locking on supported systems.
-- **Evidence:** E2/E4/E5/E12/E13/E14; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 16/16 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions, refused while locked, and never execute a command string.
+- **Evidence:** E2/E4/E5/E12/E13/E14/E16/E17/E18/E26/E28/E29/E31/E32/E33; [current controls](../SEC/CONTROLS.md) and [protocol exposure](../DES/PROTOCOLS.md). GCC ASan/UBSan 24/24 and `-fanalyzer` compile on this slice. IPC mutations are allowlisted Core actions or typed output enable/disable by ID, refused while locked, and never execute a command string. xdg-activation is a focus-stealing path gated by lock phase and seat match. Inherited `DISPLAY` is unset until XWayland publishes its reserved display. Compositor SIGCHLD does not `waitpid(-1)`. IME activate/commit and IM keyboard-grab forwarding are skipped while lock is not NORMAL; IM popups are hidden. Input protocol: IM-grab Super+Tab and swipe are not delivered while locked. An in-progress pointer drag is cancelled on lock. XWayland selection bridge stores owner IDs only; unfocused native clients cannot take clipboard ownership.
 - **Known limitations:** System libraries uninstrumented; no complete security review or real lock.
 - **Blocking issues:** Diagnostic trust, privileged-client policy and complete security acceptance remain open. E16/E18 close the reviewed transport and lock presentation/ordinary-scene defects; see SEC.
 - **Date:** 2026-09-14
@@ -377,7 +306,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** hikaructl over an authorized Unix socket for state, outputs, views, focus, contexts, clients, surfaces, input, renderer, security, lock, reload, and allowlisted Core actions; reject arbitrary shell execution.
 - **Required tests:** Framing, malformed input, authorization, lifetime, and command behavior.
 - **Required real-world validation:** Diagnose common session failures without a debugger.
-- **Evidence:** E16 adds bounded asynchronous framing/lifetime/backpressure and silent-peer window/frame regressions in CI. E8/E10/E13/E14/E15: command unit tests plus live `hikaructl` against a headless runtime during session-lock, session-diagnostics, two-window user-model actions, and configuration reload. Socket mode 0600. Mutations go through `hikaru_state_apply_action` and shell reconciliation. Reload applies before the reply (`reload-applied` / `reload-rejected`). hikaructl exits 1 when a reply begins with `ERR`.
+- **Evidence:** E8/E10/E13/E14/E15/E16/E18/E22/E23/E26: command unit tests plus live `hikaructl` against a headless runtime during session-lock, session-diagnostics, two-window user-model actions, two-output mapped-view migration, and configuration reload. Socket mode 0600. Mutations go through `hikaru_state_apply_action` and shell reconciliation, or through Core output transactions for `output-disable`/`output-enable`. Reload applies before the reply (`reload-applied` / `reload-rejected`). hikaructl exits 1 when a reply begins with `ERR`. `input` reports `shortcut_inhibit=`, `ime=`, and `ime_grab=`. `security` reports `xwayland=`.
 - **Known limitations:** Authorization is Unix socket mode 0600 plus SO_PEERCRED uid match; not a remote admin API. Hardware daily-session diagnostic use unvalidated.
 - **Blocking issues:** Complete bounded diagnostics, terminal-safe encoding, CLI frame validation/deadline and daily-session diagnostic acceptance remain open.
 - **Date:** 2026-09-14
@@ -401,9 +330,9 @@ GPU recovery, performance, or battery result is claimed.
 - **Required implementation:** Adapter to common clients/views for lifecycle, focus, stacking, fullscreen, input, clipboard, and failure isolation.
 - **Required tests:** Native-only operation plus adapter lifecycle and XWayland failure tests when enabled.
 - **Required real-world validation:** Representative X11 applications with XWayland enabled.
-- **Evidence:** E11/E12: optional adapter is compiled when wlroots `have_xwayland` is true. Creation is lazy and fail-soft if `Xwayland` is missing. Native Wayland does not depend on it. Dissociate releases managed trees; maximize/fullscreen/move/resize are refused while the session is not NORMAL. No X11 client was run (binary not in PATH).
-- **Known limitations:** No X11 application compatibility evidence. Clipboard bridging through XWayland is wlroots' XWM, not separately tested.
-- **Blocking issues:** Install `Xwayland` and run representative X11 applications before claiming compatibility.
+- **Evidence:** E11/E12/E26/E31: optional adapter is compiled when wlroots `have_xwayland` is true. Creation is lazy and fail-soft if `Xwayland` is missing. Inherited `DISPLAY` is unset until the reserved XWayland display is published. Native Wayland does not depend on it. Dissociate releases managed trees; maximize/fullscreen/move/resize are refused while the session is not NORMAL. Headless xeyes and xterm mapped and tore down through the application harness after waiting for `Hikaru: XWayland DISPLAY=`. xclip UTF-8 clipboard and primary copy both ways while xeyes is focused; the native client `receive()`s after keyboard focus returns.
+- **Known limitations:** Interactive X11 applications and override-redirect menus are unvalidated. wlroots XWM requires an XWayland surface focused to read or write X11 selections. Sanitizer X11 tests disable LSAN because distribution wlroots/libxcb leak on teardown.
+- **Blocking issues:** Interactive X11 compatibility and hardware paste certification remain outstanding.
 - **Date:** 2026-09-14
 
 ## Gate 19: Performance

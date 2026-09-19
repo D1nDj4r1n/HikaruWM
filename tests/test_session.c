@@ -213,6 +213,45 @@ static unsigned long long field_u64(const char *text, const char *key) {
     return strtoull(found + strlen(key), NULL, 10);
 }
 
+static int field_int(const char *text, const char *key) {
+    const char *found = strstr(text, key);
+    assert(found != NULL);
+    return atoi(found + strlen(key));
+}
+
+static int count_needle(const char *text, const char *needle) {
+    int count = 0;
+    const size_t length = strlen(needle);
+    for (const char *cursor = text; (cursor = strstr(cursor, needle)) != NULL; cursor += length) {
+        count += 1;
+    }
+    return count;
+}
+
+static int parse_nth_output_id(const char *text, int nth) {
+    const char *cursor = text;
+    for (int index = 0; index <= nth; ++index) {
+        cursor = strstr(cursor, "output id=");
+        assert(cursor != NULL);
+        if (index == nth) {
+            return atoi(cursor + 10);
+        }
+        cursor += 10;
+    }
+    return -1;
+}
+
+static int output_line_field(const char *text, int output_id, const char *key) {
+    char prefix[64];
+    assert(snprintf(prefix, sizeof(prefix), "output id=%d ", output_id) > 0);
+    const char *line = strstr(text, prefix);
+    assert(line != NULL);
+    const char *newline = strchr(line, '\n');
+    const char *found = strstr(line, key);
+    assert(found != NULL && (newline == NULL || found < newline));
+    return atoi(found + strlen(key));
+}
+
 static void wait_configured(struct wl_display *display, struct session_globals *client) {
     int spins = 0;
     while (!client->configured && spins++ < 256) {
@@ -258,7 +297,7 @@ static int parse_nth_view_id(const char *text, int nth) {
 
 int main(int argc, char **argv) {
     assert(argc == 3);
-    alarm(40);
+    alarm(45);
     char directory[] = "/tmp/hikaru-session-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -266,9 +305,20 @@ int main(int argc, char **argv) {
     assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);
     assert(setenv("WLR_BACKENDS", "headless", 1) == 0);
     assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
-    assert(setenv("WLR_HEADLESS_OUTPUTS", "1", 1) == 0);
+    assert(setenv("WLR_HEADLESS_OUTPUTS", "2", 1) == 0);
     assert(unsetenv("WAYLAND_SOCKET") == 0);
     unsetenv("WAYLAND_DISPLAY");
+
+    char conf_dir[256];
+    char conf_path[256];
+    assert(snprintf(conf_dir, sizeof(conf_dir), "%s/hikaru", directory) > 0);
+    assert(mkdir(conf_dir, 0700) == 0);
+    assert(snprintf(conf_path, sizeof(conf_path), "%s/hikaru.conf", conf_dir) > 0);
+    FILE *conf = fopen(conf_path, "w");
+    assert(conf != NULL);
+    assert(fputs("layout split\nsheets 9\nworkspace default\nworkspace development\n"
+        "workspace research\nworkspace communication\n", conf) >= 0);
+    assert(fclose(conf) == 0);
 
     int ready_pipe[2];
     assert(pipe(ready_pipe) == 0);
@@ -306,6 +356,9 @@ int main(int argc, char **argv) {
     char *security = run_ctl(argv[2], "security");
     assert(strstr(security, "sandbox_filter=1") != NULL);
     assert(strstr(security, "capture_advertised=0") != NULL);
+    assert(strstr(security, "xwayland=starting") != NULL ||
+        strstr(security, "xwayland=ready") != NULL ||
+        strstr(security, "xwayland=disabled") != NULL);
     free(security);
 
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
@@ -340,6 +393,93 @@ int main(int argc, char **argv) {
     char *surfaces = wait_ctl(argv[2], "surfaces", "role=toplevel");
     assert(strstr(surfaces, "phase=mapped") != NULL);
     free(surfaces);
+
+    char *outputs = wait_ctl(argv[2], "outputs", "enabled=1");
+    assert(count_needle(outputs, "output id=") == 2);
+    assert(count_needle(outputs, "enabled=1") == 2);
+    const int output_a = parse_nth_output_id(outputs, 0);
+    const int output_b = parse_nth_output_id(outputs, 1);
+    assert(output_a >= 0 && output_b >= 0 && output_a != output_b);
+    assert(output_line_field(outputs, output_a, "workspace=") != output_line_field(outputs, output_b, "workspace="));
+    free(outputs);
+    focus = wait_ctl(argv[2], "focus", "output=");
+    const int origin_output = field_int(focus, "output=");
+    const int origin_workspace = field_int(focus, "workspace=");
+    free(focus);
+    assert(origin_output == output_a || origin_output == output_b);
+
+    char *applied = wait_ctl(argv[2], "action move-output-next", "OK action=move-output-next");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    focus = wait_ctl(argv[2], "focus", "output=");
+    const int moved_output = field_int(focus, "output=");
+    const int moved_workspace = field_int(focus, "workspace=");
+    const int moved_view = field_int(focus, "view=");
+    free(focus);
+    assert(moved_output != origin_output);
+    assert(moved_workspace != origin_workspace);
+    assert(moved_view >= 0);
+    views = wait_ctl(argv[2], "views", "mapped=1");
+    assert(strstr(views, "visible=1") != NULL);
+    free(views);
+
+    char output_cmd[64];
+    assert(snprintf(output_cmd, sizeof(output_cmd), "output-disable %d", origin_output) > 0);
+    applied = wait_ctl(argv[2], output_cmd, "OK output-disable");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    outputs = wait_ctl(argv[2], "outputs", "enabled=0");
+    assert(count_needle(outputs, "output id=") == 2);
+    assert(count_needle(outputs, "enabled=1") == 1);
+    assert(count_needle(outputs, "enabled=0") == 1);
+    free(outputs);
+    views = wait_ctl(argv[2], "views", "mapped=1");
+    assert(strstr(views, "title=session-client") != NULL);
+    assert(strstr(views, "visible=1") != NULL);
+    free(views);
+    focus = wait_ctl(argv[2], "focus", "output=");
+    assert(field_int(focus, "output=") == moved_output);
+    assert(field_int(focus, "view=") == moved_view);
+    free(focus);
+
+    assert(snprintf(output_cmd, sizeof(output_cmd), "output-enable %d", origin_output) > 0);
+    applied = wait_ctl(argv[2], output_cmd, "OK output-enable");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    outputs = wait_ctl(argv[2], "outputs", "enabled=1");
+    assert(count_needle(outputs, "enabled=1") == 2);
+    assert(output_line_field(outputs, output_a, "workspace=") != output_line_field(outputs, output_b, "workspace="));
+    free(outputs);
+
+    assert(snprintf(output_cmd, sizeof(output_cmd), "output-disable %d", moved_output) > 0);
+    applied = wait_ctl(argv[2], output_cmd, "OK output-disable");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    views = wait_ctl(argv[2], "views", "mapped=1");
+    assert(strstr(views, "visible=1") != NULL);
+    free(views);
+    focus = wait_ctl(argv[2], "focus", "output=");
+    assert(field_int(focus, "output=") == origin_output);
+    assert(field_int(focus, "view=") >= 0);
+    free(focus);
+    outputs = wait_ctl(argv[2], "outputs", "enabled=0");
+    assert(count_needle(outputs, "enabled=1") == 1);
+    free(outputs);
+
+    assert(snprintf(output_cmd, sizeof(output_cmd), "output-enable %d", moved_output) > 0);
+    applied = wait_ctl(argv[2], output_cmd, "OK output-enable");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    outputs = wait_ctl(argv[2], "outputs", "enabled=1");
+    assert(count_needle(outputs, "enabled=1") == 2);
+    assert(output_line_field(outputs, output_a, "workspace=") != output_line_field(outputs, output_b, "workspace="));
+    free(outputs);
+    applied = wait_ctl(argv[2], "action move-output-previous", "OK action=move-output-previous");
+    free(applied);
+    assert(wl_display_roundtrip(display) >= 0);
+    focus = wait_ctl(argv[2], "focus", "output=");
+    assert(field_int(focus, "view=") >= 0);
+    free(focus);
 
     (void)poll(NULL, 0, 150);
     char *renderer1 = run_ctl(argv[2], "renderer");
@@ -378,7 +518,7 @@ int main(int argc, char **argv) {
 
     char action[64];
     assert(snprintf(action, sizeof(action), "action focus-view %d", view0) > 0);
-    char *applied = wait_ctl(argv[2], action, "OK action=focus-view");
+    applied = wait_ctl(argv[2], action, "OK action=focus-view");
     free(applied);
     assert(wl_display_roundtrip(display) >= 0);
     focus = wait_ctl(argv[2], "focus", "view=");
@@ -449,12 +589,7 @@ int main(int argc, char **argv) {
     applied = wait_ctl_status(argv[2], "action unknown-verb", "ERR unknown-action", 1);
     free(applied);
 
-    char conf_dir[256];
-    char conf_path[256];
-    assert(snprintf(conf_dir, sizeof(conf_dir), "%s/hikaru", directory) > 0);
-    assert(mkdir(conf_dir, 0700) == 0);
-    assert(snprintf(conf_path, sizeof(conf_path), "%s/hikaru.conf", conf_dir) > 0);
-    FILE *conf = fopen(conf_path, "w");
+    conf = fopen(conf_path, "w");
     assert(conf != NULL);
     assert(fputs("layout stack\nsheets 3\nworkspace coding\n", conf) >= 0);
     assert(fclose(conf) == 0);
@@ -602,7 +737,7 @@ int main(int argc, char **argv) {
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     unlink(sandbox_path);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
-    puts("Session diagnostics, content-type, minimize, idle frames, security-context filter, hikaructl Core actions, and configuration reload exercised.");
+    puts("Session diagnostics, two-output mapped-view migration, content-type, minimize, idle frames, security-context filter, hikaructl Core actions, and configuration reload exercised.");
     alarm(0);
     return 0;
 }

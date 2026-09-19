@@ -31,12 +31,12 @@ This baseline records the current repository after runtime and output integratio
 
 ## What Is Partial
 
-- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, and `zwlr_output_manager_v1`. Physical DRM modesets, physical hotplug, nested operation, and application migration are unvalidated.
-- xdg-shell toplevels, popups, transients, clipboard, lock, IPC (inspect and
-  allowlisted Core actions), configuration, and IME relay exist and have
-  headless tests. Ghostty interactive use, Firefox, physical outputs,
-  suspend/resume, and battery measurements are not recorded.
-- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. No X11 application was run.
+- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, `zwlr_output_manager_v1`, and mapped-client disable/re-enable plus move-output. Physical DRM modesets, physical hotplug, nested operation, and Ghostty-on-hardware migration are unvalidated.
+- xdg-shell toplevels, popups, transients, clipboard, primary selection, lock,
+  IPC (inspect and allowlisted Core actions), configuration, and IME relay
+  exist and have headless tests. Ghostty interactive use, Firefox, physical
+  outputs, suspend/resume, and battery measurements are not recorded.
+- Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present. xclip clipboard/primary UTF-8 is bridged when an XWayland surface is focused. weston-fullscreen, weston-subsurfaces, and weston-simple-egl mapped headlessly.
 
 ## What Is Broken or Absent
 
@@ -47,7 +47,7 @@ Missing or unvalidated product functionality:
 - session lock on a real locker plus suspend/resume
 - performance and battery measurements
 - GPU/backend recovery that continues the session
-- X11 application compatibility evidence
+- X11 application compatibility beyond headless xeyes/xterm map/teardown
 
 Known model debt: legacy per-view focus flags remain as a checked cache of the
 focus record. Fixed-capacity storage is bounded but not yet configurable. New
@@ -105,7 +105,7 @@ meson test -C build/sanitize --print-errorlogs
 meson compile -C build/analyzer
 ```
 
-Result: sixteen tests passed in Clang debug, GCC release werror, and GCC
+Result: twenty tests passed in Clang debug, GCC release werror, and GCC
 ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
 and Ghostty/Firefox/physical hardware are not claimed by this baseline.
 
@@ -160,7 +160,6 @@ with security mechanisms in SEC and reconfiguration mechanics in TDR.
 
 ## Must Change Next
 
-Next: session/process and protocol integration, bounded/terminal-safe diagnostics,
-then application/hardware acceptance. E19 passes 18 suites in debug and ASan/UBSan
-CI; earlier local toolchain/socket restrictions still apply locally.
-Headless protocol coverage is not daily-driver certification.
+Next: Ghostty/Firefox interactive acceptance, physical outputs, remaining
+video/scanout work, and interactive X11/GTK beyond map/teardown. Headless IME
+and XWayland map/teardown coverage is not daily-driver certification.

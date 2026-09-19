@@ -34,6 +34,20 @@ test_runtime = executable(
   session_lock_client_header, session_lock_protocol_code,
   xdg_client_header,
   xdg_protocol_code,
+  shortcuts_inhibit_client_header,
+  shortcuts_inhibit_protocol_code,
+  pointer_constraints_client_header,
+  pointer_constraints_protocol_code,
+  relative_pointer_client_header,
+  relative_pointer_protocol_code,
+  pointer_gestures_client_header,
+  pointer_gestures_protocol_code,
+  input_method_client_header,
+  input_method_protocol_code,
+  primary_selection_client_header,
+  primary_selection_protocol_code,
+  session_lock_client_header,
+  session_lock_protocol_code,
   include_directories: hikaru_inc,
   dependencies: [dependency('wayland-client', version: '>=1.22'), xkb_dep],
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
@@ -94,7 +108,7 @@ test_session = executable('test_session', 'test_session.c',
   security_context_client_header, security_context_protocol_code,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
-test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 45)
+test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 50)
 
 test_protocols = executable('test_protocols', 'test_protocols.c',
   xdg_client_header, xdg_protocol_code,
@@ -104,6 +118,11 @@ test_protocols = executable('test_protocols', 'test_protocols.c',
   text_input_client_header, text_input_protocol_code,
   idle_notify_client_header, idle_notify_protocol_code,
   viewporter_client_header, viewporter_protocol_code,
+  idle_inhibit_client_header, idle_inhibit_protocol_code,
+  shortcuts_inhibit_client_header, shortcuts_inhibit_protocol_code,
+  activation_client_header, activation_protocol_code,
+  input_method_client_header, input_method_protocol_code,
+  session_lock_client_header, session_lock_protocol_code,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)
@@ -121,4 +140,51 @@ weston_terminal = find_program('weston-terminal', required: false)
 if weston_terminal.found()
   test('weston-terminal application lifecycle', test_application,
     args: [hikaru_runtime, '0', weston_terminal.full_path()], timeout: 30)
+endif
+weston_fullscreen = find_program('weston-fullscreen', required: false)
+if weston_fullscreen.found()
+  test('weston-fullscreen application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_fullscreen.full_path()], timeout: 40)
+endif
+weston_subsurfaces = find_program('weston-subsurfaces', required: false)
+if weston_subsurfaces.found()
+  test('weston-subsurfaces application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_subsurfaces.full_path()], timeout: 40)
+endif
+weston_simple_egl = find_program('weston-simple-egl', required: false)
+if weston_simple_egl.found()
+  test('weston-simple-egl application lifecycle', test_application,
+    args: [hikaru_runtime, '0', weston_simple_egl.full_path()], timeout: 40)
+endif
+mousepad = find_program('mousepad', required: false)
+if mousepad.found()
+  test('mousepad application lifecycle', test_application,
+    args: [hikaru_runtime, '0', mousepad.full_path()], timeout: 40)
+endif
+xfce4_terminal = find_program('xfce4-terminal', required: false)
+if xfce4_terminal.found()
+  test('xfce4-terminal application lifecycle', test_application,
+    args: [hikaru_runtime, '0', xfce4_terminal.full_path(), '--disable-server'], timeout: 40)
+endif
+xwayland = find_program('Xwayland', required: false)
+xeyes = find_program('xeyes', required: false)
+# Distribution wlroots/libxcb leak on Xwayland teardown; keep ASan/UB except leak abort.
+x11_env = ['LSAN_OPTIONS=detect_leaks=0']
+if xwayland.found() and xeyes.found()
+  test('xeyes xwayland lifecycle', test_application,
+    args: ['--x11', hikaru_runtime, '0', xeyes.full_path()], timeout: 40, env: x11_env)
+endif
+xterm = find_program('xterm', required: false)
+if xwayland.found() and xterm.found()
+  test('xterm xwayland lifecycle', test_application,
+    args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
+endif
+xclip = find_program('xclip', required: false)
+if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
+  test_x11_clipboard = executable('test_x11_clipboard', 'test_x11_clipboard.c',
+    xdg_client_header, xdg_protocol_code,
+    primary_selection_client_header, primary_selection_protocol_code,
+    dependencies: [hikaru_input_dep, dependency('wayland-client', version: '>=1.22')],
+    c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+  test('xwayland clipboard bridge', test_x11_clipboard, timeout: 40, env: x11_env)
 endif

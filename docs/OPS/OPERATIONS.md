@@ -42,6 +42,7 @@ XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
 ```text
 hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
          clients|surfaces|input|renderer|damage|security|lock|reload
+         output-disable ID|output-enable ID
          action ACTION [ARG]
 ```
 
@@ -51,8 +52,14 @@ file is rejected (`ERR reload-rejected`) and keeps the running session.
 `action` mutates Core through the same action types as key bindings (sheets,
 workspaces, marks, groups, layout, focus, fullscreen, minimize, and so on).
 It does not run a shell. `action terminal` launches the configured terminal
-name; `action stop` terminates the session. hikaructl exits 1 when the
-compositor replies `ERR`.
+name; `action stop` terminates the session. `output-disable ID` and
+`output-enable ID` toggle a Core output through the same transaction path as
+wlr-output-management apply. `input` includes `shortcut_inhibit=` when the
+focused surface has an active keyboard-shortcuts inhibitor, `ime=` when
+an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
+keyboard grab. `security` reports `xwayland=` (`disabled`, `unavailable`,
+`starting`, or `ready`). hikaructl exits 1
+when the compositor replies `ERR`.
 
 ## Failure
 
@@ -60,7 +67,8 @@ compositor replies `ERR`.
 - Renderer or backend loss terminates the process; GPU recovery is not
   implemented.
 - Lock-client death while LOCKED keeps the session locked with contents hidden.
-- Missing `Xwayland` is non-fatal for native Wayland clients.
+- Missing `Xwayland` is non-fatal for native Wayland clients. Inherited
+  `DISPLAY` is cleared; XWayland publishes its reserved display when created.
 
 ## Logs
 

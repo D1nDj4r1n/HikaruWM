@@ -60,6 +60,10 @@ struct hikaru_runtime {
     int exit_status;
 };
 
+static void spawn_named(const char *command) {
+    hikaru_spawn_unqualified(command);
+}
+
 static void runtime_reload_void(void *data);
 static bool runtime_reload(void *data) {
     struct hikaru_runtime *runtime = data;
@@ -208,6 +212,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Hikaru: XDG_RUNTIME_DIR must be an absolute, private directory owned by this user\n");
         return EXIT_FAILURE;
     }
+    /* Inherited DISPLAY would leak hikaru-spawned clients onto a parent X server. */
+    unsetenv("DISPLAY");
 
     wlr_log_init(WLR_INFO, NULL);
     struct hikaru_runtime runtime = { .phase = HIKARU_RUNTIME_STARTING };

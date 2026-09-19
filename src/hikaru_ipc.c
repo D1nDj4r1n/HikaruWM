@@ -198,27 +198,34 @@ static const char *surface_phase_name(enum hikaru_surface_phase phase) {
     return "unknown";
 }
 
-/* Every variable string is a single reversible ASCII token. Escape whitespace,
- * delimiters, terminal controls, non-ASCII bytes and '%' itself. Never decode
- * these tokens before printing them to a terminal. */
-static const char *ipc_token(char *encoded, const char *value, size_t capacity, bool redact) {
-    if (redact) {
-        return "[redacted]";
+static bool ipc_set_output_enabled(hikaru_state *core, struct hikaru_output_adapter *outputs,
+        int output_id, bool enabled) {
+    const int index = hikaru_state_output_index_from_id(core, output_id);
+    if (index < 0) {
+        return false;
     }
-    static const char hex[] = "0123456789ABCDEF";
-    size_t used = 0;
-    for (size_t index = 0; index < capacity && value[index] != '\0'; ++index) {
-        const unsigned char ch = (unsigned char)value[index];
-        if (ch > ' ' && ch < 0x7f && ch != '%' && ch != '=' && ch != '\\') {
-            encoded[used++] = (char)ch;
-        } else {
-            encoded[used++] = '%';
-            encoded[used++] = hex[ch >> 4];
-            encoded[used++] = hex[ch & 15];
-        }
+    struct hikaru_output_config config = {
+        .width = core->outputs[index].width,
+        .height = core->outputs[index].height,
+        .refresh_mhz = core->outputs[index].refresh_mhz,
+        .scale = core->outputs[index].scale,
+        .transform = core->outputs[index].transform,
+        .enabled = enabled,
+        .x = core->outputs[index].layout_x,
+        .y = core->outputs[index].layout_y,
+        .custom_position = core->outputs[index].layout_explicit
+    };
+    struct hikaru_change_set changes;
+    if (!hikaru_state_prepare_output(core, output_id, &config, &changes)) {
+        return false;
     }
-    encoded[used] = '\0';
-    return encoded;
+    if (changes.flags == 0) {
+        return true;
+    }
+    if (outputs != NULL) {
+        return hikaru_output_reconcile(outputs, &changes);
+    }
+    return hikaru_state_finish_output(core, &changes, true);
 }
 
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
@@ -262,10 +269,10 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     scanout = binding->scanout_frames;
                 }
             }
-            APPEND("output id=%d name=%s state=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
+            APPEND("output id=%d name=%s state=%d enabled=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
                 "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
-                output->id, ipc_token(token, output->name, sizeof(output->name), redact),
-                output->state, output->width, output->height, (double)output->scale,
+                output->id, output->name, output->state,
+                output->state == HIKARU_OUTPUT_ACTIVE, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
@@ -343,11 +350,14 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         }
         APPEND("OK\n");
     } else if (strcmp(command, "input") == 0) {
-        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d\nOK\n",
+        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d shortcut_inhibit=%d ime=%d ime_grab=%d\nOK\n",
             core->input.keyboard_count, core->input.pointer_count, core->input.touch_count,
             (int)core->input.pointer_x,
             (int)core->input.pointer_y, core->input.pointer_surface_id, core->input.pressed_key_count,
-            mode_name(core->mode), core->input.grab_view_id);
+            mode_name(core->mode), core->input.grab_view_id,
+            hikaru_shell_shortcuts_inhibited(shell),
+            hikaru_shell_input_method_bound(shell),
+            hikaru_shell_im_keyboard_grab(shell) != NULL);
     } else if (strcmp(command, "renderer") == 0 || strcmp(command, "damage") == 0) {
         uint64_t submitted = 0, presented = 0, scanout = 0;
         if (outputs != NULL) {
@@ -365,8 +375,6 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("lock=%s contents_exposed=%d capture_advertised=%d socket_private=1 sandbox_filter=1 xwayland=%s\nOK\n",
             lock_name(core->lock), core->security.session_contents_exposed, core->security.capture_advertised,
             hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL));
-    } else if (redact) {
-        APPEND("ERR redacted-inspection-only\n");
     } else if (strcmp(command, "lock") == 0) {
         APPEND("OK locker-requested\n");
         return (int)used | HIKARU_IPC_FLAG_LOCKER;
@@ -409,6 +417,25 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     return (int)used | flags;
                 }
             }
+        }
+    } else if (strncmp(command, "output-disable", 14) == 0 || strncmp(command, "output-enable", 13) == 0) {
+        const bool enable = strncmp(command, "output-enable", 13) == 0;
+        const char *rest = command + (enable ? 13 : 14);
+        while (*rest == ' ') {
+            rest += 1;
+        }
+        char identity[64];
+        char extra[8];
+        int output_id = -1;
+        const int matched = sscanf(rest, "%63s %7s", identity, extra);
+        if (matched != 1 || !ipc_parse_count(identity, 0, INT_MAX - 1, &output_id)) {
+            APPEND("ERR unknown-output\n");
+        } else if (core->lock != HIKARU_LOCK_NORMAL) {
+            APPEND("ERR action-rejected\n");
+        } else if (!ipc_set_output_enabled(core, outputs, output_id, enable)) {
+            APPEND("ERR output-rejected\n");
+        } else {
+            APPEND("OK output-%s id=%d\n", enable ? "enable" : "disable", output_id);
         }
     } else {
         APPEND("ERR unknown-command\n");

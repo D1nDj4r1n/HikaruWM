@@ -32,10 +32,14 @@ static void test_ipc_commands(void) {
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "security", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "capture_advertised=0") != NULL);
     assert(strstr(reply, "sandbox_filter=1") != NULL);
+    assert(strstr(reply, "xwayland=") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "views", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "scanout_candidate=0") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "input", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "touches=") != NULL);
+    assert(strstr(reply, "shortcut_inhibit=0") != NULL);
+    assert(strstr(reply, "ime=0") != NULL);
+    assert(strstr(reply, "ime_grab=0") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "renderer", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "scanout=0") != NULL);
     assert(hikaru_state_connect_client(&state) >= 0);
@@ -114,10 +118,32 @@ static void test_ipc_commands(void) {
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action sheet 2 extra", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
 
+    assert(hikaru_state_add_output(&state, "HEADLESS-2", 1024, 768));
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "outputs", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "enabled=1") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable 1", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK output-disable id=1") != NULL);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "outputs", reply, sizeof(reply));
+    assert(strstr(reply, "enabled=0") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-enable 1", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK output-enable id=1") != NULL);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR unknown-output") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable 99", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR output-rejected") != NULL);
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "action move-output-next", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK action=move-output-next") != NULL);
+    assert(state.focus.output_id == 1);
+
     struct hikaru_change_set changes;
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action layout-cycle", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable 1", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
 }
 

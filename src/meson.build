@@ -74,6 +74,30 @@ pointer_constraints_header = custom_target('pointer-constraints server header',
   input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
   output: 'pointer-constraints-unstable-v1-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+pointer_constraints_client_header = custom_target('pointer-constraints client header',
+  input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+  output: 'pointer-constraints-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+pointer_constraints_protocol_code = custom_target('pointer-constraints protocol code',
+  input: protocols_dir / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml',
+  output: 'pointer-constraints-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+relative_pointer_client_header = custom_target('relative-pointer client header',
+  input: protocols_dir / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml',
+  output: 'relative-pointer-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+relative_pointer_protocol_code = custom_target('relative-pointer protocol code',
+  input: protocols_dir / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml',
+  output: 'relative-pointer-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+pointer_gestures_client_header = custom_target('pointer-gestures client header',
+  input: protocols_dir / 'unstable/pointer-gestures/pointer-gestures-unstable-v1.xml',
+  output: 'pointer-gestures-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+pointer_gestures_protocol_code = custom_target('pointer-gestures protocol code',
+  input: protocols_dir / 'unstable/pointer-gestures/pointer-gestures-unstable-v1.xml',
+  output: 'pointer-gestures-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 cursor_shape_header = custom_target('cursor-shape server header',
   input: protocols_dir / 'staging/cursor-shape/cursor-shape-v1.xml',
   output: 'cursor-shape-v1-protocol.h',
@@ -161,6 +185,46 @@ security_context_client_header = custom_target('security-context client header',
 security_context_protocol_code = custom_target('security-context protocol code',
   input: protocols_dir / 'staging/security-context/security-context-v1.xml',
   output: 'security-context-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+idle_inhibit_client_header = custom_target('idle-inhibit client header',
+  input: protocols_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml',
+  output: 'idle-inhibit-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+idle_inhibit_protocol_code = custom_target('idle-inhibit protocol code',
+  input: protocols_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml',
+  output: 'idle-inhibit-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+shortcuts_inhibit_client_header = custom_target('shortcuts-inhibit client header',
+  input: protocols_dir / 'unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml',
+  output: 'keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+shortcuts_inhibit_protocol_code = custom_target('shortcuts-inhibit protocol code',
+  input: protocols_dir / 'unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml',
+  output: 'keyboard-shortcuts-inhibit-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+activation_client_header = custom_target('xdg-activation client header',
+  input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
+  output: 'xdg-activation-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+activation_protocol_code = custom_target('xdg-activation protocol code',
+  input: protocols_dir / 'staging/xdg-activation/xdg-activation-v1.xml',
+  output: 'xdg-activation-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+primary_selection_client_header = custom_target('primary-selection client header',
+  input: protocols_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
+  output: 'primary-selection-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+primary_selection_protocol_code = custom_target('primary-selection protocol code',
+  input: protocols_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
+  output: 'primary-selection-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+# wlroots 0.17 implements input-method-v2; wayland-protocols only ships v1.
+input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_client_header = custom_target('input-method client header',
+  input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+input_method_protocol_code = custom_target('input-method protocol code',
+  input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 # wlroots 0.17 implements input-method-v2; wayland-protocols ships only v1.

@@ -74,6 +74,8 @@ struct hikaru_shell_adapter {
     struct wl_listener input_method_popup;
     struct wl_listener input_method_destroy;
     struct wl_signal changed;
+    bool applying_selection;
+    bool applying_primary;
 };
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
@@ -90,5 +92,7 @@ int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_sur
 struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);
+bool hikaru_shell_shortcuts_inhibited(const struct hikaru_shell_adapter *adapter);
+bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter);
 
 #endif

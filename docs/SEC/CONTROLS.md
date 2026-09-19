@@ -7,21 +7,27 @@ certification.
 ## Threat model (in-tree)
 
 Untrusted Wayland clients, malformed IPC, invalid configuration, lock-client
-failure, optional XWayland, and accidental capture exposure.
+failure, inherited X11 `DISPLAY`, optional XWayland, and accidental capture
+exposure.
 
 ## Implemented controls
 
 | Control | Mechanism | Limit |
 | --- | --- | --- |
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
-| Control socket | Mode 0600, `SO_PEERCRED` uid match, bounded nonblocking connections; inspect and allowlisted Core actions only | Same-user local process only; no shell; mutations refused while locked; diagnostics/handler limits remain below |
-| Configuration | Data-only keys, strict numbers, bounded regular files; Core staged before publication; changed XKB settings rejected on reload | Commands are unqualified PATH names; XKB changes require restart; filesystem reads remain synchronous (see TDR) |
-| Session lock | Ordinary content subtree disabled; per-output protected presentation required before `locked` | Headless proof tested; physical GPU/cursor planes and suspend remain unvalidated |
-| Zero-output lock | Require at least one active output with protected presentation | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
-| Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Not a substitute for seat isolation |
+| Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus `SO_PEERCRED` uid match; inspect, allowlisted Core actions, and typed output enable/disable by ID | Same-user local process only; no shell; mutations refused while locked |
+| Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Invalid reload keeps the session |
+| Spawned commands | Unqualified PATH names; double-fork so grandchildren are not compositor children | No shell; SIGCHLD is not `waitpid(-1)` |
+| Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
+| Session lock | `ext-session-lock-v1`; contents unexposed while not NORMAL | Hardware/suspend unvalidated; fail-closed death stays blank until a new locker |
+| Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
+| Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
 | Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
-| XWayland | Optional, lazy, fail-soft; arrangement/move/resize refused while locked | No X11 application evidence in this tree |
+| Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
+| Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
+| xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
+| XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
 | Memory | ASan/UBSan and GCC `-fanalyzer` used in development | Distribution wlroots/Wayland are not instrumented |
 
 ## Explicit non-goals

@@ -128,7 +128,6 @@ int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group
 
 static int hikaru_unused_enabled_workspace(const struct hikaru_state *state, int skip_index) {
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
-        if (hikaru_first_sheet(state, workspace) < 0) continue;
         bool used = false;
         for (int index = 0; index < state->output_count; ++index) {
             if (index == skip_index || !hikaru_output_current_config(&state->outputs[index]).enabled) {
@@ -898,6 +897,29 @@ bool hikaru_state_request_primary_selection(struct hikaru_state *state, int clie
     state->primary_selection_client_id = has_source ? client_id : -1;
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_PRIMARY };
     return true;
+}
+
+static bool hikaru_state_bridge_owner(struct hikaru_state *state, int client_id, bool has_source,
+        int *owner, enum hikaru_change_flag flag, struct hikaru_change_set *changes) {
+    if (state == NULL || owner == NULL || changes == NULL || state->lock != HIKARU_LOCK_NORMAL ||
+        hikaru_state_client_index_from_id(state, client_id) < 0) {
+        return false;
+    }
+    *owner = has_source ? client_id : -1;
+    *changes = (struct hikaru_change_set){ .flags = flag };
+    return true;
+}
+
+bool hikaru_state_bridge_selection(struct hikaru_state *state, int client_id, bool has_source,
+        struct hikaru_change_set *changes) {
+    return hikaru_state_bridge_owner(state, client_id, has_source, &state->selection_client_id,
+        HIKARU_CHANGE_SELECTION, changes);
+}
+
+bool hikaru_state_bridge_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
+        struct hikaru_change_set *changes) {
+    return hikaru_state_bridge_owner(state, client_id, has_source, &state->primary_selection_client_id,
+        HIKARU_CHANGE_PRIMARY, changes);
 }
 
 void hikaru_state_clear_primary_selection(struct hikaru_state *state) {
@@ -2062,7 +2084,7 @@ bool hikaru_state_finish_output(struct hikaru_state *state,
             output->layout_y = output->pending.y;
             output->layout_explicit = true;
         }
-        if (output->state == HIKARU_OUTPUT_ACTIVE && output->previous_state != HIKARU_OUTPUT_ACTIVE) {
+        if (output->state == HIKARU_OUTPUT_ACTIVE) {
             hikaru_claim_unique_enabled_workspace(state, index);
         }
     } else {
