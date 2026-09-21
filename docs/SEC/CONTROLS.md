@@ -1,6 +1,6 @@
 # Security Controls
 
-Date: 2026-09-17
+Date: 2026-09-21
 Status: Current controls. This is not a security audit or daily-driver lock
 certification.
 
@@ -17,13 +17,13 @@ exposure.
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
 | Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus `SO_PEERCRED` uid match; inspect, allowlisted Core actions, and typed output enable/disable by ID | Same-user local process only; no shell; mutations refused while locked |
 | Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Invalid reload keeps the session |
-| Spawned commands | Unqualified PATH names; double-fork so grandchildren are not compositor children | No shell; SIGCHLD is not `waitpid(-1)` |
+| Spawned commands | `posix_spawnp` / `posix_spawn` for unqualified argv or one absolute path; Hikaru tracks only those PIDs and reaps them with `waitpid` on that PID | No shell, no `system()`, no command substitution. IPC cannot run `exec`. A missing executable is reported and is not replaced with another launcher |
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
 | Session lock | `ext-session-lock-v1`; contents unexposed while not NORMAL | Hardware/suspend unvalidated; fail-closed death stays blank until a new locker |
 | Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
-| Capture | No screencopy/export global; Core rejects `capture_advertised` | Portals are out of process by design |
-| Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, or nested security-context | Not a full sandbox; ordinary application globals remain |
+| Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; `capture_advertised` stays false; sandboxed clients cannot bind it | Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
+| Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
@@ -113,7 +113,8 @@ completion/error marker. Do not silently truncate a supposedly complete dump.
 Security-context filtering covers marked sandbox clients only. Unmarked
 same-user clients are not isolated by this filter. Locker replacement and IME
 access need a documented privileged-client policy; PATH command names and app
-IDs are not trustworthy process identities. Any future capture interface must
-authorize the actual peer and revoke access on lock. Review activation token
+IDs are not trustworthy process identities. The owned screencopy global fails
+copies while lock is not NORMAL and is hidden from security-context clients.
+It does not authorize Firefox screen sharing and it is not a portal. Review activation token
 provenance/serial policy with the pinned wlroots implementation before claiming
 focus-stealing prevention.

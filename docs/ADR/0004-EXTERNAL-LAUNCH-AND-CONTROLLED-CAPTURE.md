@@ -1,0 +1,72 @@
+# External Launch and Controlled Capture
+
+Date: 2026-09-21
+Status: Accepted for the current implementation, not a release certification.
+
+## Context
+
+The daily session needs a launcher, a browser, screenshots, a wallpaper, and
+notifications. Those programs are external. Terminal applications are started
+from the terminal. Hikaru does not special-case them.
+Hikaru must start them from trusted local configuration without turning IPC
+or the configuration file into a shell.
+
+wlroots 0.17 provides `wlr_screencopy_manager_v1_create` and
+`wlr_output_power_manager_v1_create`. The screencopy manager copies frames
+with no authorization hook, so advertising it would let any same-user client
+capture, including while the session is locked. Output power can blank a panel
+without destroying its workspace, which is distinct from `output-disable`.
+
+An earlier spawn path double-forked the terminal and locker so the grandchild
+was reparented. That path is unused once every launch goes through the tracked
+process table. Leaving both paths in the input adapter made the reaping rule
+ambiguous.
+
+## Decision
+
+- One spawn implementation owns compositor-started children. `posix_spawnp`
+  searches `PATH` for an unqualified basename and a bounded argv.
+  `posix_spawn` executes one absolute path with no `..` segment; the kernel
+  applies a shebang. Hikaru records at most 64 of those PIDs and reaps each
+  with `waitpid` on that PID. It does not call `waitpid(-1)`, `system()`, or
+  `/bin/sh`.
+- Configuration stores named commands (`exec NAME argv...`). A binding selects
+  a name. The input adapter resolves the stored argv. IPC may request the
+  configured terminal or locker through the existing dedicated commands. IPC
+  `action` cannot select `exec` and cannot pass an arbitrary command string.
+- A missing executable is logged as `Hikaru: cannot launch %s (%s)` and is not
+  replaced with another launcher.
+- Autostart runs once, after `WAYLAND_DISPLAY` is exported. Reload does not
+  start it again. Compiled defaults leave it empty. The sample file comments
+  the line out.
+- Layer shell version 4 is the wlroots global. Layer trees sit under the
+  ordinary content tree so lock disables them with other client content.
+- Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3, SHM
+  only. Copies fail immediately when lock is not NORMAL. Core
+  `capture_advertised` stays false. Security-context clients cannot bind it.
+  The cursor is not composited. This is not a portal and not DMA-BUF capture.
+- Output power uses the wlroots manager. `set_mode` and `hikaructl output-power`
+  go through Core enable and are allowed while locked. `output-disable` stays
+  refused while locked.
+- Idle timeouts and suspend stay in external `swayidle` and `hikaru-suspend`.
+  Suspend runs only after `hikaructl security` reports `lock=locked`. Spawning
+  `swaylock` is not that report. Hikaru does not take a logind delay inhibitor
+  and does not handle the lid switch itself.
+- Compiled defaults keep border width and gaps at 0 so existing geometry tests
+  stay valid. The sample configuration sets Catppuccin Mocha colors, a 2 px
+  border, 8 px inner gaps, and 4 px outer gaps. Keyboard layout remains
+  startup-only; the compiled default stays `us` and the sample requests `eu`.
+
+## Consequences
+
+- wmenu, fuzzel, mako, swaybg, and grim can be ordinary Wayland clients.
+  Headless tests cover layer configure, an unlocked SHM copy, and a locked
+  copy failure. They do not certify those programs on a GPU.
+- Firefox screen sharing still needs a portal outside Hikaru. Advertising
+  screencopy does not provide that portal.
+- `hikaru-suspend` can refuse suspend when the locker never reaches LOCKED.
+  That refusal is intentional. Lid close, real suspend/resume, and battery
+  comparisons remain untested.
+- Sheet shortcuts follow keysyms. A layout other than `us` can move the
+  shifted symbols; the sample's `eu` layout must be installed or startup
+  keymap creation fails.

@@ -27,9 +27,10 @@ XWayland fork before `xserver_handle_ready` could wait on that pid
   trigger lazy start. Log `Hikaru: XWayland DISPLAY=`. Log
   `Hikaru: XWayland ready on DISPLAY=` when the ready signal fires.
 - Keep XWayland lazy. Native Wayland does not depend on the `Xwayland` binary.
-- Do not install a SIGCHLD `waitpid(-1)` reaper. Named terminal/locker
-  commands double-fork so the grandchild is reparented and the intermediate
-  is waited by pid.
+- Do not install a SIGCHLD `waitpid(-1)` reaper. Compositor-owned children
+  are recorded and reaped by that PID. The earlier double-fork helper was
+  removed; current launch rules are in
+  [external launch and controlled capture](0004-EXTERNAL-LAUNCH-AND-CONTROLLED-CAPTURE.md).
 - `hikaructl security` reports `xwayland=disabled|unavailable|starting|ready`.
 
 ## Consequences

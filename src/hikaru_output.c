@@ -12,6 +12,7 @@
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
 
 static const enum wl_output_transform transforms[] = {
     [HIKARU_TRANSFORM_NORMAL] = WL_OUTPUT_TRANSFORM_NORMAL,
@@ -107,6 +108,16 @@ static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
         wlr_scene_output_set_position(binding->scene_output, geometry.x, geometry.y);
         wlr_scene_node_set_position(&binding->background->node, geometry.x, geometry.y);
         wlr_scene_rect_set_size(binding->background, geometry.width, geometry.height);
+        {
+            const struct hikaru_color *source = &adapter->core->appearance.background;
+            float color[4] = {0.09f, 0.10f, 0.11f, 1.0f};
+            if (source->r != 0 || source->g != 0 || source->b != 0) {
+                color[0] = (float)source->r / 255.0f;
+                color[1] = (float)source->g / 255.0f;
+                color[2] = (float)source->b / 255.0f;
+            }
+            wlr_scene_rect_set_color(binding->background, color);
+        }
         wlr_scene_node_set_enabled(&binding->background->node, true);
     }
     wl_signal_emit_mutable(&adapter->changed, NULL);
@@ -686,6 +697,60 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     wl_list_init(&adapter->backend_destroy.link);
 }
 
+bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled) {
+    const int index = adapter == NULL ? -1 : hikaru_state_output_index_from_id(adapter->core, output_id);
+    struct hikaru_output_config config;
+    struct hikaru_change_set changes;
+    if (index < 0) {
+        return false;
+    }
+    config = (struct hikaru_output_config){
+        .width = adapter->core->outputs[index].width,
+        .height = adapter->core->outputs[index].height,
+        .refresh_mhz = adapter->core->outputs[index].refresh_mhz,
+        .scale = adapter->core->outputs[index].scale,
+        .transform = adapter->core->outputs[index].transform,
+        .enabled = enabled,
+        .x = adapter->core->outputs[index].layout_x,
+        .y = adapter->core->outputs[index].layout_y,
+        .custom_position = adapter->core->outputs[index].layout_explicit
+    };
+    if (!hikaru_state_prepare_output(adapter->core, output_id, &config, &changes)) {
+        return false;
+    }
+    if (changes.flags == 0) {
+        return true;
+    }
+    return hikaru_output_reconcile(adapter, &changes);
+}
+
+static void handle_power_set_mode(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, power_set_mode);
+    struct wlr_output_power_v1_set_mode_event *event = data;
+    struct hikaru_output_binding *binding;
+    if (event == NULL || event->output == NULL) {
+        return;
+    }
+    binding = hikaru_output_binding_from_wlr(adapter, event->output);
+    if (binding == NULL) {
+        return;
+    }
+    if (!hikaru_output_set_enabled(adapter, binding->output_id,
+            event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON)) {
+        fprintf(stderr, "Hikaru: output power request for %s was rejected\n", event->output->name);
+    }
+}
+
+static void handle_power_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, power_destroy);
+    (void)data;
+    wl_list_remove(&adapter->power_set_mode.link);
+    wl_list_init(&adapter->power_set_mode.link);
+    wl_list_remove(&adapter->power_destroy.link);
+    wl_list_init(&adapter->power_destroy.link);
+    adapter->power_manager = NULL;
+}
+
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
         hikaru_state *core, struct wl_display *display, struct wlr_backend *backend,
         struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
@@ -702,6 +767,8 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     wl_list_init(&adapter->output_apply.link);
     wl_list_init(&adapter->output_test.link);
     wl_list_init(&adapter->output_manager_destroy.link);
+    wl_list_init(&adapter->power_set_mode.link);
+    wl_list_init(&adapter->power_destroy.link);
     adapter->scene = wlr_scene_create();
     adapter->layout = wlr_output_layout_create();
     if (adapter->scene == NULL || adapter->layout == NULL) {
@@ -729,6 +796,15 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     wl_signal_add(&adapter->output_manager->events.apply, &adapter->output_apply);
     wl_signal_add(&adapter->output_manager->events.test, &adapter->output_test);
     wl_signal_add(&adapter->output_manager->events.destroy, &adapter->output_manager_destroy);
+    adapter->power_manager = wlr_output_power_manager_v1_create(display);
+    if (adapter->power_manager == NULL) {
+        hikaru_output_adapter_finish(adapter);
+        return false;
+    }
+    adapter->power_set_mode.notify = handle_power_set_mode;
+    adapter->power_destroy.notify = handle_power_destroy;
+    wl_signal_add(&adapter->power_manager->events.set_mode, &adapter->power_set_mode);
+    wl_signal_add(&adapter->power_manager->events.destroy, &adapter->power_destroy);
     return true;
 }
 
@@ -743,7 +819,12 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
     wl_list_init(&adapter->output_test.link);
     wl_list_remove(&adapter->output_manager_destroy.link);
     wl_list_init(&adapter->output_manager_destroy.link);
+    wl_list_remove(&adapter->power_set_mode.link);
+    wl_list_init(&adapter->power_set_mode.link);
+    wl_list_remove(&adapter->power_destroy.link);
+    wl_list_init(&adapter->power_destroy.link);
     adapter->output_manager = NULL;
+    adapter->power_manager = NULL;
     struct hikaru_output_binding *binding, *temporary;
     wl_list_for_each_safe(binding, temporary, &adapter->outputs, link) {
         release_binding(binding);

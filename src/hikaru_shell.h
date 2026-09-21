@@ -26,6 +26,7 @@ struct wl_global;
 struct wlr_security_context_manager_v1;
 struct wlr_tablet_manager_v2;
 struct hikaru_xwayland_adapter;
+struct wlr_layer_shell_v1;
 
 struct hikaru_shell_adapter {
     hikaru_state *core;
@@ -51,6 +52,12 @@ struct hikaru_shell_adapter {
     struct wlr_tablet_manager_v2 *tablet_manager;
     struct wl_global *content_types;
     struct wlr_security_context_manager_v1 *security_context;
+    struct wlr_layer_shell_v1 *layer_shell;
+    struct wlr_scene_tree *layer_trees[4];
+    struct wl_list layers;
+    struct wl_listener new_layer;
+    struct wl_global *screencopy;
+    bool arranging_layers;
     struct wl_list clients;
     struct wl_list surfaces;
     struct wl_listener new_client;
@@ -94,5 +101,14 @@ struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_shortcuts_inhibited(const struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter);
+bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
+void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
+void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter);
+void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter);
+struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter);
+bool hikaru_shell_is_layer_surface(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
+bool hikaru_shell_layer_wants_keyboard(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
+bool hikaru_screencopy_init(struct hikaru_shell_adapter *adapter);
+void hikaru_screencopy_finish(struct hikaru_shell_adapter *adapter);
 
 #endif

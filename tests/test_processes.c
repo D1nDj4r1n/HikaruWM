@@ -92,6 +92,17 @@ int main(int argc, char **argv) {
     assert(!hikaru_process_spawn(&processes, "true\targument"));
     assert(!hikaru_process_spawn(&processes, "hikaru-test-command-does-not-exist"));
     assert(processes.count == 0);
+    char *argv_ok[] = {"true", "literal-token", NULL};
+    char *argv_slash[] = {"true", "a/b", NULL};
+    char *argv_subst[] = {"true", "$(id)", NULL};
+    assert(!hikaru_process_spawn_argv(&processes, argv_slash));
+    assert(!hikaru_process_spawn_argv(&processes, argv_subst));
+    assert(!hikaru_process_spawn_path(&processes, "true"));
+    assert(!hikaru_process_spawn_path(&processes, "/tmp/../bin/true"));
+    assert(hikaru_process_spawn_argv(&processes, argv_ok));
+    assert(hikaru_process_spawn_path(&processes, "/bin/true"));
+    drain(loop, &processes);
+    assert(processes.count == 0);
     /* Parent dispositions and blocked signals must not leak into exec. */
     struct sigaction ignored = {.sa_handler = SIG_IGN}, old_int, old_pipe;
     sigemptyset(&ignored.sa_mask);

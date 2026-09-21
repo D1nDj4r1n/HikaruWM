@@ -1,6 +1,6 @@
 # Daily-driver scope and acceptance
 
-Assessment: 2026-09-17. Status: NOT READY FOR PRIMARY SESSION USE.
+Assessment: 2026-09-21. Status: NOT READY FOR PRIMARY SESSION USE.
 
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
@@ -112,12 +112,36 @@ Use the distro's existing session facilities; do not invent a parallel superviso
 If using systemd, verify user-service environment and teardown. Other session
 managers need equivalent lifecycle behavior, not a hard-coded systemd dependency.
 
-Screen sharing is part of the primary Firefox compatibility target and is
-currently unavailable: capture is not advertised. An external portal does not
-make absent compositor capture support appear. Design authorized sources,
+Screen sharing is part of the primary Firefox compatibility target. Hikaru now
+owns an SHM screencopy global for grim: copies fail while lock is not NORMAL,
+`capture_advertised` stays false, and security-context clients cannot bind it.
+That global is not a portal. An external portal does not appear by itself.
+Firefox screen sharing remains unimplemented. Design authorized sources,
 consent/revocation, lock-time denial, trusted backend identity, and PipeWire/portal
 integration before exposing capture. Do not implement a portal inside Hikaru.
 Optional XWayland must be validated independently and remain removable.
+
+## Sway workflow slice
+
+Implemented in this tree, and covered by the Clang debug suite recorded as E34:
+
+- Named `exec` commands and bindings for `wmenu-run`, Firefox, and
+  `hikaru-screenshot`, using `posix_spawnp` with no shell. IPC cannot run them.
+  Further commands are ordinary configuration. Hikaru has no file-manager binding.
+- Spatial focus and movement, sheet keys, floating toggle, and resize mode.
+  Tiled resize changes column spans only; vertical tiled resize returns false.
+- Layer shell v4, lock-gated SHM screencopy, and output power through Core.
+- Sample Catppuccin colors, 2 px borders, 8/4 gaps, touchpad-only libinput
+  defaults, and commented autostart. Compiled defaults keep gaps and borders at 0
+  and the keyboard layout at `us`.
+- External `hikaru-autostart` and `hikaru-suspend`. Suspend is refused unless
+  `hikaructl security` reports `lock=locked`.
+
+Still blocking primary use: Ghostty and Firefox on a real seat, nested use
+inside the owner's Sway session, monitor hotplug, lid close, suspend/resume,
+GPU presentation, and battery measurements. Those items are not marked passed.
+Spawning `swaylock` is still not a completed lock. Do not claim lower power
+than Sway.
 
 ## Ordered completion slices
 

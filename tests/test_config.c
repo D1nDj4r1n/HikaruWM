@@ -20,8 +20,24 @@ static void test_defaults_and_parse(void) {
     struct hikaru_action action = {0};
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
     assert(action.type == HIKARU_ACTION_TERMINAL);
-    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
+    assert(action.type == HIKARU_ACTION_LOCKER);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
+    assert(config.command_count == 3);
+    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_Print, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 2);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_r, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_RESIZE);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_h, &action));
+    assert(action.type == HIKARU_ACTION_FOCUS_DIR && action.target_id == HIKARU_DIR_LEFT);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_1, &action));
     assert(action.type == HIKARU_ACTION_MOVE_WORKSPACE && action.target_id == 0);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_bracketright, &action));
@@ -64,6 +80,33 @@ static void test_defaults_and_parse(void) {
 
     assert(!hikaru_config_parse(&config, "terminal /bin/sh\n"));
     assert(strstr(config.error, "unqualified") != NULL);
+    assert(!hikaru_config_parse(&config, "exec launcher wmenu-run;id\n"));
+    assert(!hikaru_config_parse(&config, "exec launcher $(wmenu-run)\n"));
+    assert(!hikaru_config_parse(&config, "exec launcher /usr/bin/wmenu-run\n"));
+    assert(!hikaru_config_parse(&config, "bind Super+a close\nbind Super+a close\n"));
+    assert(strstr(config.error, "duplicate") != NULL);
+    assert(hikaru_config_parse(&config,
+        "exec notes ghostty -e nvim\n"
+        "bind Super+e exec notes\n"));
+    {
+        int notes = -1;
+        for (int index = 0; index < config.command_count; ++index) {
+            if (strcmp(config.commands[index].name, "notes") == 0) {
+                notes = index;
+            }
+        }
+        assert(notes >= 0 && config.commands[notes].argc == 3);
+        assert(strcmp(config.commands[notes].argv[0], "ghostty") == 0);
+        assert(strcmp(config.commands[notes].argv[1], "-e") == 0);
+        assert(strcmp(config.commands[notes].argv[2], "nvim") == 0);
+        assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+        assert(action.type == HIKARU_ACTION_EXEC && action.target_id == notes);
+    }
+    assert(hikaru_config_parse(&config, "border 2\ngap-inner 8\ngap-outer 4\ncolor-focused #89b4fa\n"));
+    assert(config.appearance.border_px == 2 && config.appearance.gap_inner == 8);
+    assert(config.appearance.gap_outer == 4 && config.appearance.focused.r == 0x89);
+    assert(!hikaru_config_parse(&config, "border 33\n"));
+    assert(!hikaru_config_parse(&config, "font JetBrainsMono\n"));
     assert(!hikaru_config_parse(&config, "unknown-key value\n"));
     assert(!hikaru_config_parse(&config, "layout spiral\n"));
     const char *bad_numbers[] = {
@@ -178,11 +221,42 @@ static void test_load_rejects_present_invalid_file(void) {
     assert(unlink(path) == 0);
 }
 
-int main(void) {
+static void test_sample_configuration(const char *path) {
+    struct hikaru_config config;
+    struct hikaru_action action = {0};
+    hikaru_state state;
+    assert(hikaru_config_load_path(&config, path));
+    assert(strcmp(config.xkb_layout, "eu") == 0);
+    assert(config.appearance.border_px == 2);
+    assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
+    assert(config.appearance.background.r == 0x1e && config.appearance.focused.b == 0xfa);
+    assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);
+    assert(config.tap_to_click && config.natural_scroll && config.disable_while_typing && config.middle_emulation);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
+    assert(action.type == HIKARU_ACTION_TERMINAL);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
+    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_b, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 1);
+    assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
+    assert(action.type == HIKARU_ACTION_LOCKER);
+    assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
+    hikaru_state_init(&state);
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(hikaru_state_is_valid(&state));
+}
+
+int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_apply_and_reload_bounds();
     test_reload_scope();
     test_load_file_boundaries();
     test_load_rejects_present_invalid_file();
+    if (argc == 2) {
+        test_sample_configuration(argv[1]);
+    }
     return 0;
 }

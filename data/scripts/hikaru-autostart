@@ -1,0 +1,26 @@
+#!/bin/sh
+# Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
+# A configuration reload does not start it again. The compositor keeps running
+# if this script, swaybg, or mako is absent.
+set -eu
+
+wallpaper="${HIKARU_WALLPAPER:-/home/aiden/wallpaper/344070.jpg}"
+if [ -f "$wallpaper" ] && command -v swaybg >/dev/null 2>&1; then
+    swaybg -i "$wallpaper" -m fill >/dev/null 2>&1 &
+else
+    echo "Hikaru autostart: wallpaper not started (swaybg or image missing)" >&2
+fi
+
+if command -v mako >/dev/null 2>&1; then
+    mako >/dev/null 2>&1 &
+fi
+
+# Idle policy is external. hikaru-suspend refuses systemctl suspend unless
+# hikaructl security reports lock=locked. Spawning swaylock is not a lock.
+if command -v swayidle >/dev/null 2>&1 && command -v hikaructl >/dev/null 2>&1; then
+    swayidle -w \
+        timeout 600 'hikaructl lock' \
+        timeout 900 'hikaructl output-power off' \
+        resume 'hikaructl output-power on' \
+        timeout 1800 'hikaru-suspend' >/dev/null 2>&1 &
+fi

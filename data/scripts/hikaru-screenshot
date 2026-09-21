@@ -1,0 +1,21 @@
+#!/bin/sh
+# Capture the active Hikaru output with grim.
+# The compositor launches this file directly. It does not build the filename.
+set -eu
+
+if [ -n "${XDG_PICTURES_DIR:-}" ]; then
+    dest="${XDG_PICTURES_DIR}/Screenshots"
+else
+    dest="${HOME}/Pictures/Screenshots"
+fi
+mkdir -p "$dest"
+
+stamp=$(date +%Y%m%d-%H%M%S)
+ns=$(date +%N)
+file="${dest}/hikaru-${stamp}-${ns}-$$.png"
+
+if ! command -v grim >/dev/null 2>&1; then
+    echo "Hikaru: grim is not installed; screenshot not saved" >&2
+    exit 1
+fi
+exec grim "$file"

@@ -1,6 +1,6 @@
 # Operations
 
-Date: 2026-09-14
+Date: 2026-09-21
 
 ## Build
 
@@ -18,9 +18,33 @@ required for sanitizer linking on some toolchains.
 
 ## Install
 
-Meson installs `hikaru`, `hikaructl`, `hikaru.desktop` under
-`$datadir/wayland-sessions`, and `/etc/hikaru/hikaru.conf`. Distribution
-packaging beyond Meson is not provided.
+Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
+`hikaru-suspend`, `hikaru.desktop` under `$datadir/wayland-sessions`, and
+`/etc/hikaru/hikaru.conf`. The installed sample leaves `autostart` commented,
+so a system install does not start swayidle by itself. Distribution packaging
+beyond Meson is not provided.
+
+Ubuntu build packages used for the current tree are in the README. They include
+`libinput-dev` because the input adapter calls libinput directly. Arch Linux
+packages for a daily session, documented here and not installed by the build,
+are:
+
+Build dependencies are the development files for Wayland 1.22 or newer, wlroots
+0.17 (not 0.18 or later), pixman, libxkbcommon, and libinput, plus Meson and
+Ninja. Arch's wlroots package name follows that distribution's soname split;
+this tree rejects a 0.18 or 0.19 install even when the package is simply called
+`wlroots`.
+
+Session programs, installed by the user and not by `meson install`:
+
+```text
+ghostty firefox wmenu grim swaybg mako swaylock swayidle
+```
+
+`fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
+Nerd Font are optional and are configured outside Hikaru's font parser: the
+cursor theme is `cursor-theme`, and the font is a comment for Ghostty, wmenu,
+and fuzzel.
 
 ## Session
 
@@ -43,23 +67,28 @@ XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
 hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
          clients|surfaces|input|renderer|damage|security|lock|reload
          output-disable ID|output-enable ID
+         output-power off|on
          action ACTION [ARG]
 ```
 
-`lock` starts the configured locker process. `reload` reapplies a valid
-configuration file before the reply (`OK reload-applied`). A present invalid
-file is rejected (`ERR reload-rejected`) and keeps the running session.
-`action` mutates Core through the same action types as key bindings (sheets,
-workspaces, marks, groups, layout, focus, fullscreen, minimize, and so on).
-It does not run a shell. `action terminal` launches the configured terminal
-name; `action stop` terminates the session. `output-disable ID` and
-`output-enable ID` toggle a Core output through the same transaction path as
-wlr-output-management apply. `input` includes `shortcut_inhibit=` when the
-focused surface has an active keyboard-shortcuts inhibitor, `ime=` when
-an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
-keyboard grab. `security` reports `xwayland=` (`disabled`, `unavailable`,
-`starting`, or `ready`). hikaructl exits 1
-when the compositor replies `ERR`.
+`lock` starts the configured locker process and replies `locker-requested`.
+`reload` reapplies a valid configuration file before the reply
+(`OK reload-applied`). A present invalid file is rejected
+(`ERR reload-rejected`) and keeps the running session. `action` mutates Core
+through the same action types as key bindings (sheets, workspaces, marks,
+groups, layout, spatial focus and movement, fullscreen, minimize, and so on).
+It does not run a shell and it cannot select `exec`. `action terminal` launches
+the configured terminal name; `action stop` terminates the session.
+`output-disable ID` and `output-enable ID` toggle a Core output through the
+same transaction path as wlr-output-management apply and are refused while
+locked. `output-power off|on` enables or disables every output through that
+Core path and is allowed while locked. `input` includes `shortcut_inhibit=`
+when the focused surface has an active keyboard-shortcuts inhibitor, `ime=`
+when an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
+keyboard grab. `security` reports `lock=`, `contents_exposed=`,
+`capture_advertised=`, `screencopy=controlled`, and `xwayland=` (`disabled`,
+`unavailable`, `starting`, or `ready`). hikaructl exits 1 when the compositor
+replies `ERR`.
 
 ## Failure
 

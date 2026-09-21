@@ -145,6 +145,19 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable 1", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-power off", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK output-power off") != NULL);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_DISABLED);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);
+    assert(hikaru_state_is_valid(&state));
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-power on", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK output-power on") != NULL);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "action exec", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted output-power off", reply, sizeof(reply));
+    assert(strcmp(reply, "ERR redacted-inspection-only\n") == 0);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
 }
 
 static void check_complete(const char *reply, int length, const char *row, int count) {

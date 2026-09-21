@@ -31,21 +31,65 @@ static void add_binding(struct hikaru_config *config, uint32_t modifiers, xkb_ke
     };
 }
 
+static void set_color(struct hikaru_color *color, uint8_t red, uint8_t green, uint8_t blue) {
+    color->r = red;
+    color->g = green;
+    color->b = blue;
+}
+
+static bool add_exec(struct hikaru_config *config, const char *name, const char *const *argv, int argc) {
+    if (config->command_count >= HIKARU_MAX_COMMANDS || argc < 1 || argc > HIKARU_MAX_ARGV) {
+        return false;
+    }
+    struct hikaru_exec *command = &config->commands[config->command_count++];
+    memset(command, 0, sizeof(*command));
+    hikaru_copy(command->name, sizeof(command->name), name);
+    command->argc = argc;
+    for (int index = 0; index < argc; ++index) {
+        hikaru_copy(command->argv[index], sizeof(command->argv[index]), argv[index]);
+    }
+    return true;
+}
+
 void hikaru_config_defaults(struct hikaru_config *config) {
     memset(config, 0, sizeof(*config));
     hikaru_copy(config->terminal, sizeof(config->terminal), "ghostty");
+    hikaru_copy(config->locker, sizeof(config->locker), "swaylock");
     hikaru_copy(config->xkb_layout, sizeof(config->xkb_layout), "us");
+    config->cursor_size = 24;
     config->repeat_rate = 30;
     config->repeat_delay = 500;
     config->sheets_per_workspace = 9;
     config->layout = HIKARU_LAYOUT_SPLIT;
+    config->tap_to_click = true;
+    config->natural_scroll = true;
+    config->disable_while_typing = true;
+    config->middle_emulation = true;
+    /* Gaps and border stay 0 until a configuration file sets them. Colors are
+     * Catppuccin Mocha so a later border width has a defined palette. */
+    set_color(&config->appearance.background, 0x1e, 0x1e, 0x2e);
+    set_color(&config->appearance.focused, 0x89, 0xb4, 0xfa);
+    set_color(&config->appearance.inactive, 0x58, 0x5b, 0x70);
+    set_color(&config->appearance.unfocused, 0x31, 0x32, 0x44);
+    set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
+    const char *launcher[] = {"wmenu-run"};
+    const char *browser[] = {"firefox"};
+    const char *screenshot[] = {"hikaru-screenshot"};
+    add_exec(config, "launcher", launcher, 1);
+    add_exec(config, "browser", browser, 1);
+    add_exec(config, "screenshot", screenshot, 1);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
     hikaru_copy(config->workspaces[2], sizeof(config->workspaces[2]), "research");
     hikaru_copy(config->workspaces[3], sizeof(config->workspaces[3]), "communication");
     config->workspace_count = 4;
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_Return, HIKARU_ACTION_TERMINAL, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_d, HIKARU_ACTION_EXEC, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_b, HIKARU_ACTION_EXEC, 1);
+    add_binding(config, 0, XKB_KEY_Print, HIKARU_ACTION_EXEC, 2);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_Tab, HIKARU_ACTION_FOCUS_NEXT, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Tab, HIKARU_ACTION_FOCUS_PREVIOUS, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_ISO_Left_Tab, HIKARU_ACTION_FOCUS_PREVIOUS, 0);
@@ -54,29 +98,41 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_m, HIKARU_ACTION_MAXIMIZE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_n, HIKARU_ACTION_MINIMIZE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_s, HIKARU_ACTION_TOGGLE_FLOAT, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_space, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_c, HIKARU_ACTION_LAYOUT_CYCLE, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_space, HIKARU_ACTION_LAYOUT_CYCLE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_g, HIKARU_ACTION_GROUP_TOGGLE, 0);
-    hikaru_copy(config->locker, sizeof(config->locker), "swaylock");
-    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_o, HIKARU_ACTION_LOCKER, 0);
-    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_r, HIKARU_ACTION_RELOAD, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_m, HIKARU_ACTION_LOCKER, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_M, HIKARU_ACTION_LOCKER, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_c, HIKARU_ACTION_RELOAD, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_C, HIKARU_ACTION_RELOAD, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_r, HIKARU_ACTION_MODE, HIKARU_MODE_RESIZE);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_h, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_LEFT);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_j, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_DOWN);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_k, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_UP);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_l, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_RIGHT);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_h, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_LEFT);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_H, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_LEFT);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_j, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_DOWN);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_J, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_DOWN);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_k, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_UP);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_K, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_UP);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_l, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_RIGHT);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_L, HIKARU_ACTION_MOVE_DIR, HIKARU_DIR_RIGHT);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_quotedbl, HIKARU_ACTION_MODE, HIKARU_MODE_MARK);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_apostrophe, HIKARU_ACTION_MODE, HIKARU_MODE_MARK_JUMP);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_G, HIKARU_ACTION_MODE, HIKARU_MODE_GROUP);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_comma, HIKARU_ACTION_MODE, HIKARU_MODE_SHEET);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_period, HIKARU_ACTION_MODE, HIKARU_MODE_WORKSPACE);
+    static const xkb_keysym_t shifted_digits[9] = {
+        XKB_KEY_exclam, XKB_KEY_at, XKB_KEY_numbersign, XKB_KEY_dollar, XKB_KEY_percent,
+        XKB_KEY_asciicircum, XKB_KEY_ampersand, XKB_KEY_asterisk, XKB_KEY_parenleft
+    };
     for (int sheet = 0; sheet < 9; ++sheet) {
         add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_1 + sheet, HIKARU_ACTION_SHEET, sheet);
-        add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_exclam + sheet, HIKARU_ACTION_MOVE_SHEET, sheet);
+        add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_1 + sheet, HIKARU_ACTION_MOVE_SHEET, sheet);
+        add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, shifted_digits[sheet], HIKARU_ACTION_MOVE_SHEET, sheet);
     }
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_1, HIKARU_ACTION_MOVE_SHEET, 0);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_2, HIKARU_ACTION_MOVE_SHEET, 1);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_3, HIKARU_ACTION_MOVE_SHEET, 2);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_4, HIKARU_ACTION_MOVE_SHEET, 3);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_5, HIKARU_ACTION_MOVE_SHEET, 4);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_6, HIKARU_ACTION_MOVE_SHEET, 5);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_7, HIKARU_ACTION_MOVE_SHEET, 6);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_8, HIKARU_ACTION_MOVE_SHEET, 7);
-    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_9, HIKARU_ACTION_MOVE_SHEET, 8);
     for (int workspace = 0; workspace < 8; ++workspace) {
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_1 + workspace,
             HIKARU_ACTION_MOVE_WORKSPACE, workspace);
@@ -129,6 +185,129 @@ static bool parse_action(const char *name, enum hikaru_action_type *action, int 
     return true;
 }
 
+static bool token_ok(const char *token) {
+    if (token == NULL || token[0] == '\0' || strcmp(token, ".") == 0 || strcmp(token, "..") == 0 ||
+        strlen(token) >= HIKARU_ARGV_LEN) {
+        return false;
+    }
+    for (const unsigned char *letter = (const unsigned char *)token; *letter != '\0'; ++letter) {
+        if (*letter <= ' ' || *letter == '/' || *letter == 0x7f || *letter == '$' || *letter == '`' ||
+            *letter == ';' || *letter == '|' || *letter == '&' || *letter == '<' || *letter == '>' ||
+            *letter == '\\' || *letter == '\'' || *letter == '"' || *letter == '(' || *letter == ')') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool command_name_ok(const char *name) {
+    if (!token_ok(name) || strlen(name) >= HIKARU_NAME_LEN ||
+        !((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z'))) {
+        return false;
+    }
+    return true;
+}
+
+static int command_index(const struct hikaru_config *config, const char *name) {
+    for (int index = 0; index < config->command_count; ++index) {
+        if (strcmp(config->commands[index].name, name) == 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+static bool parse_color(const char *text, struct hikaru_color *color) {
+    if (text == NULL || text[0] != '#' || strlen(text) != 7) {
+        return false;
+    }
+    unsigned value = 0;
+    for (int index = 1; index < 7; ++index) {
+        const char letter = text[index];
+        unsigned digit;
+        if (letter >= '0' && letter <= '9') digit = (unsigned)(letter - '0');
+        else if (letter >= 'a' && letter <= 'f') digit = (unsigned)(letter - 'a' + 10);
+        else if (letter >= 'A' && letter <= 'F') digit = (unsigned)(letter - 'A' + 10);
+        else return false;
+        value = (value << 4) | digit;
+    }
+    color->r = (uint8_t)((value >> 16) & 0xffu);
+    color->g = (uint8_t)((value >> 8) & 0xffu);
+    color->b = (uint8_t)(value & 0xffu);
+    return true;
+}
+
+static bool parse_switch(const char *text, bool *value) {
+    if (strcmp(text, "on") == 0 || strcmp(text, "true") == 0 || strcmp(text, "yes") == 0) {
+        *value = true;
+        return true;
+    }
+    if (strcmp(text, "off") == 0 || strcmp(text, "false") == 0 || strcmp(text, "no") == 0) {
+        *value = false;
+        return true;
+    }
+    return false;
+}
+
+static bool autostart_ok(const char *text) {
+    if (text == NULL || text[0] == '\0' || strlen(text) >= HIKARU_AUTOSTART_LEN) {
+        return false;
+    }
+    if (text[0] != '/') {
+        return token_ok(text);
+    }
+    bool dotdot = false;
+    for (const unsigned char *letter = (const unsigned char *)text; *letter != '\0'; ++letter) {
+        if (*letter <= ' ' || *letter == 0x7f || *letter == '$' || *letter == '`' || *letter == ';' ||
+            *letter == '|' || *letter == '&' || *letter == '<' || *letter == '>' || *letter == '\\' ||
+            *letter == '\'' || *letter == '"') {
+            return false;
+        }
+        if (*letter == '.' && letter[1] == '.' && (letter == (const unsigned char *)text || letter[-1] == '/') &&
+            (letter[2] == '/' || letter[2] == '\0')) {
+            dotdot = true;
+        }
+    }
+    return !dotdot;
+}
+
+static xkb_keysym_t shifted_symbol(xkb_keysym_t symbol) {
+    if (symbol >= XKB_KEY_a && symbol <= XKB_KEY_z) {
+        return XKB_KEY_A + (symbol - XKB_KEY_a);
+    }
+    static const xkb_keysym_t digits[10] = {
+        XKB_KEY_parenright, XKB_KEY_exclam, XKB_KEY_at, XKB_KEY_numbersign, XKB_KEY_dollar,
+        XKB_KEY_percent, XKB_KEY_asciicircum, XKB_KEY_ampersand, XKB_KEY_asterisk, XKB_KEY_parenleft
+    };
+    if (symbol >= XKB_KEY_0 && symbol <= XKB_KEY_9) {
+        return digits[symbol - XKB_KEY_0];
+    }
+    return XKB_KEY_NoSymbol;
+}
+
+static bool binding_exists(const struct hikaru_config *config, uint32_t modifiers, xkb_keysym_t symbol) {
+    for (int index = 0; index < config->binding_count; ++index) {
+        if (config->bindings[index].modifiers == modifiers && config->bindings[index].symbol == symbol) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool push_binding(struct hikaru_config *config, uint32_t modifiers, xkb_keysym_t symbol,
+        enum hikaru_action_type action, int target) {
+    if (binding_exists(config, modifiers, symbol)) {
+        return fail_parse(config, "duplicate binding");
+    }
+    if (config->binding_count >= HIKARU_MAX_BINDINGS) {
+        return fail_parse(config, "too many bindings");
+    }
+    config->bindings[config->binding_count++] = (struct hikaru_binding){
+        .modifiers = modifiers, .symbol = symbol, .action = action, .target_id = target
+    };
+    return true;
+}
+
 static bool parse_bind(struct hikaru_config *config, char *spec, const char *action_name) {
     uint32_t modifiers = 0;
     char *save = NULL;
@@ -159,15 +338,30 @@ static bool parse_bind(struct hikaru_config *config, char *spec, const char *act
     }
     enum hikaru_action_type action;
     int target = 0;
-    if (!parse_action(action_name, &action, &target)) {
+    if (strncmp(action_name, "exec ", 5) == 0) {
+        const char *name = action_name + 5;
+        while (isspace((unsigned char)*name)) {
+            name += 1;
+        }
+        const int index = command_index(config, name);
+        if (*name == '\0' || strchr(name, ' ') != NULL || index < 0) {
+            return fail_parse(config, "unknown exec command");
+        }
+        action = HIKARU_ACTION_EXEC;
+        target = index;
+    } else if (!parse_action(action_name, &action, &target)) {
         return fail_parse(config, "unknown bind action");
     }
-    if (config->binding_count >= HIKARU_MAX_BINDINGS) {
-        return fail_parse(config, "too many bindings");
+    if (!push_binding(config, modifiers, symbol, action, target)) {
+        return false;
     }
-    config->bindings[config->binding_count++] = (struct hikaru_binding){
-        .modifiers = modifiers, .symbol = symbol, .action = action, .target_id = target
-    };
+    if ((modifiers & HIKARU_MOD_SHIFT) != 0) {
+        const xkb_keysym_t alias = shifted_symbol(symbol);
+        if (alias != XKB_KEY_NoSymbol && alias != symbol &&
+            !push_binding(config, modifiers, alias, action, target)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -178,7 +372,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
     if (text == NULL) {
         return fail_parse(config, "missing configuration text");
     }
-    char line[256];
+    char line[512];
     const char *cursor = text;
     while (*cursor != '\0') {
         size_t length = 0;
@@ -213,13 +407,124 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             *--end = '\0';
         }
         if (strcmp(start, "terminal") == 0 || strcmp(start, "locker") == 0) {
-            if (argument[0] == '\0' || strchr(argument, '/') != NULL || strchr(argument, ' ') != NULL) {
+            if (!token_ok(argument)) {
                 return fail_parse(config, "command must be an unqualified name");
             }
             if (strcmp(start, "terminal") == 0) {
                 hikaru_copy(config->terminal, sizeof(config->terminal), argument);
             } else {
                 hikaru_copy(config->locker, sizeof(config->locker), argument);
+            }
+        } else if (strcmp(start, "exec") == 0) {
+            char *cursor = argument;
+            char *name = cursor;
+            while (*cursor != '\0' && !isspace((unsigned char)*cursor)) {
+                cursor += 1;
+            }
+            if (*cursor != '\0') {
+                *cursor++ = '\0';
+                while (isspace((unsigned char)*cursor)) {
+                    cursor += 1;
+                }
+            }
+            if (!command_name_ok(name) || cursor[0] == '\0') {
+                return fail_parse(config, "invalid exec command");
+            }
+            char *tokens[HIKARU_MAX_ARGV];
+            int argc = 0;
+            while (*cursor != '\0') {
+                if (argc >= HIKARU_MAX_ARGV) {
+                    return fail_parse(config, "invalid exec command");
+                }
+                tokens[argc++] = cursor;
+                while (*cursor != '\0' && !isspace((unsigned char)*cursor)) {
+                    cursor += 1;
+                }
+                if (*cursor != '\0') {
+                    *cursor++ = '\0';
+                    while (isspace((unsigned char)*cursor)) {
+                        cursor += 1;
+                    }
+                }
+                if (!token_ok(tokens[argc - 1])) {
+                    return fail_parse(config, "invalid exec command");
+                }
+            }
+            int index = command_index(config, name);
+            if (index < 0) {
+                if (config->command_count >= HIKARU_MAX_COMMANDS) {
+                    return fail_parse(config, "too many exec commands");
+                }
+                index = config->command_count++;
+                memset(&config->commands[index], 0, sizeof(config->commands[index]));
+                hikaru_copy(config->commands[index].name, sizeof(config->commands[index].name), name);
+            }
+            config->commands[index].argc = argc;
+            for (int token = 0; token < argc; ++token) {
+                hikaru_copy(config->commands[index].argv[token], HIKARU_ARGV_LEN, tokens[token]);
+            }
+        } else if (strcmp(start, "autostart") == 0) {
+            if (!autostart_ok(argument)) {
+                return fail_parse(config, "invalid autostart command");
+            }
+            hikaru_copy(config->autostart, sizeof(config->autostart), argument);
+        } else if (strcmp(start, "cursor-theme") == 0) {
+            if (argument[0] == '\0' || strlen(argument) >= sizeof(config->cursor_theme) ||
+                strchr(argument, '/') != NULL || strchr(argument, ' ') != NULL) {
+                return fail_parse(config, "invalid cursor theme");
+            }
+            hikaru_copy(config->cursor_theme, sizeof(config->cursor_theme), argument);
+        } else if (strcmp(start, "cursor-size") == 0) {
+            if (!parse_number(argument, 1, 128, &config->cursor_size)) {
+                return fail_parse(config, "cursor-size out of range");
+            }
+        } else if (strcmp(start, "border") == 0) {
+            if (!parse_number(argument, 0, 32, &config->appearance.border_px)) {
+                return fail_parse(config, "border out of range");
+            }
+        } else if (strcmp(start, "gap-inner") == 0) {
+            if (!parse_number(argument, 0, 256, &config->appearance.gap_inner)) {
+                return fail_parse(config, "gap-inner out of range");
+            }
+        } else if (strcmp(start, "gap-outer") == 0) {
+            if (!parse_number(argument, 0, 256, &config->appearance.gap_outer)) {
+                return fail_parse(config, "gap-outer out of range");
+            }
+        } else if (strcmp(start, "color-background") == 0) {
+            if (!parse_color(argument, &config->appearance.background)) {
+                return fail_parse(config, "invalid color");
+            }
+        } else if (strcmp(start, "color-focused") == 0) {
+            if (!parse_color(argument, &config->appearance.focused)) {
+                return fail_parse(config, "invalid color");
+            }
+        } else if (strcmp(start, "color-inactive") == 0) {
+            if (!parse_color(argument, &config->appearance.inactive)) {
+                return fail_parse(config, "invalid color");
+            }
+        } else if (strcmp(start, "color-unfocused") == 0) {
+            if (!parse_color(argument, &config->appearance.unfocused)) {
+                return fail_parse(config, "invalid color");
+            }
+        } else if (strcmp(start, "color-urgent") == 0) {
+            if (!parse_color(argument, &config->appearance.urgent)) {
+                return fail_parse(config, "invalid color");
+            }
+        } else if (strcmp(start, "tap-to-click") == 0) {
+            if (!parse_switch(argument, &config->tap_to_click)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "natural-scroll") == 0) {
+            if (!parse_switch(argument, &config->natural_scroll)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "disable-while-typing") == 0) {
+            if (!parse_switch(argument, &config->disable_while_typing)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "middle-emulation") == 0) {
+            if (!parse_switch(argument, &config->middle_emulation)) {
+                return fail_parse(config, "expected on or off");
             }
         } else if (strcmp(start, "xkb-layout") == 0) {
             hikaru_copy(config->xkb_layout, sizeof(config->xkb_layout), argument);
@@ -348,10 +653,14 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     if (config == NULL || state == NULL || !hikaru_state_is_valid(state) ||
         config->workspace_count < 1 || config->workspace_count > HIKARU_MAX_WORKSPACES ||
         config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9 ||
-        config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_FULL) {
+        config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_FULL ||
+        config->appearance.border_px < 0 || config->appearance.border_px > 32 ||
+        config->appearance.gap_inner < 0 || config->appearance.gap_inner > 256 ||
+        config->appearance.gap_outer < 0 || config->appearance.gap_outer > 256) {
         return false;
     }
     hikaru_state next = *state;
+    next.appearance = config->appearance;
     for (int index = 0; index < config->workspace_count; ++index) {
         if (index == 0) {
             hikaru_copy(next.workspaces[0].name, sizeof(next.workspaces[0].name), config->workspaces[0]);

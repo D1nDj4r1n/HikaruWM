@@ -52,6 +52,7 @@ struct hikaru_runtime {
     bool xwayland_initialized;
     struct hikaru_ipc ipc;
     bool ipc_initialized;
+    bool autostart_spawned;
     struct wlr_seat *seat;
     struct wl_event_source *interrupt;
     struct wl_event_source *terminate;
@@ -59,10 +60,6 @@ struct hikaru_runtime {
     struct wl_listener renderer_lost;
     int exit_status;
 };
-
-static void spawn_named(const char *command) {
-    hikaru_spawn_unqualified(command);
-}
 
 static void runtime_reload_void(void *data);
 static bool runtime_reload(void *data) {
@@ -83,6 +80,8 @@ static bool runtime_reload(void *data) {
     runtime->config = next;
     runtime->input.config = &runtime->config;
     hikaru_input_apply_repeat(&runtime->input);
+    hikaru_input_apply_pointer(&runtime->input);
+    hikaru_input_apply_cursor(&runtime->input);
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
     fprintf(stderr, "Hikaru: configuration reloaded\n");
@@ -324,6 +323,14 @@ int main(int argc, char **argv) {
     if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0 || unsetenv("WAYLAND_SOCKET") != 0) goto fail;
     setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
+    if (!runtime.autostart_spawned && runtime.config.autostart[0] != '\0') {
+        if (runtime.config.autostart[0] == '/') {
+            hikaru_process_spawn_path(&runtime.processes, runtime.config.autostart);
+        } else {
+            hikaru_process_spawn(&runtime.processes, runtime.config.autostart);
+        }
+        runtime.autostart_spawned = true;
+    }
     failure = "creating control socket";
     if (!hikaru_ipc_init(&runtime.ipc, &runtime.core, &runtime.outputs, &runtime.shell,
             runtime.display, socket_name)) {

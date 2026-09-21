@@ -3,13 +3,13 @@
 
 #include <linux/input-event-codes.h>
 #include <math.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <wlr/backend.h>
+#include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
@@ -39,6 +39,8 @@ struct hikaru_input_binding {
     size_t button_count;
 };
 
+static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_input_device *device);
+
 static void reset_listener(struct wl_listener *listener) {
     wl_list_remove(&listener->link);
     wl_list_init(&listener->link);
@@ -50,45 +52,6 @@ static uint32_t event_time(void) {
         return 0;
     }
     return (uint32_t)((uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000);
-}
-
-void hikaru_spawn_unqualified(const char *command) {
-    if (command == NULL || command[0] == '\0' || strchr(command, '/') != NULL || strchr(command, ' ') != NULL) {
-        fprintf(stderr, "Hikaru: refused to launch an unsafe command\n");
-        return;
-    }
-    pid_t child = fork();
-    if (child < 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (fork failed)\n", command);
-        return;
-    }
-    if (child == 0) {
-        pid_t grandchild = fork();
-        if (grandchild < 0) {
-            _exit(127);
-        }
-        if (grandchild == 0) {
-            sigset_t empty;
-            sigemptyset(&empty);
-            sigprocmask(SIG_SETMASK, &empty, NULL);
-            signal(SIGINT, SIG_DFL);
-            signal(SIGTERM, SIG_DFL);
-            signal(SIGHUP, SIG_DFL);
-            signal(SIGPIPE, SIG_DFL);
-            signal(SIGCHLD, SIG_DFL);
-            char *arguments[] = { (char *)command, NULL };
-            execvp(command, arguments);
-            _exit(127);
-        }
-        _exit(0);
-    }
-    if (waitpid(child, NULL, 0) < 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (wait failed)\n", command);
-    }
-}
-
-static void spawn_command(const char *command) {
-    hikaru_spawn_unqualified(command);
 }
 
 static void notify_idle(struct hikaru_input_adapter *adapter) {
@@ -164,6 +127,25 @@ static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surf
     wlr_pointer_constraint_v1_send_activated(next);
 }
 
+static void spawn_configured(struct hikaru_input_adapter *adapter, int command_index) {
+    char *argv[HIKARU_MAX_ARGV + 1];
+    const struct hikaru_exec *command;
+    if (adapter->config == NULL || command_index < 0 || command_index >= adapter->config->command_count) {
+        fprintf(stderr, "Hikaru: unknown configured command\n");
+        return;
+    }
+    command = &adapter->config->commands[command_index];
+    if (command->argc < 1 || command->argc > HIKARU_MAX_ARGV) {
+        fprintf(stderr, "Hikaru: configured command %s has no executable\n", command->name);
+        return;
+    }
+    for (int index = 0; index < command->argc; ++index) {
+        argv[index] = (char *)command->argv[index];
+    }
+    argv[command->argc] = NULL;
+    hikaru_process_spawn_argv(adapter->processes, argv);
+}
+
 static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
     struct hikaru_change_set changes;
     if (!hikaru_state_apply_action(adapter->shell->core, action, &changes)) {
@@ -176,6 +158,9 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
         hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->locker : "swaylock");
+    }
+    if (changes.flags & HIKARU_CHANGE_EXEC) {
+        spawn_configured(adapter, changes.command_index);
     }
     if ((changes.flags & HIKARU_CHANGE_RELOAD) && adapter->on_reload != NULL) {
         adapter->on_reload(adapter->on_reload_data);
@@ -392,10 +377,16 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
             }
         }
     }
+    const bool layer_surface = surface != NULL && hikaru_shell_is_layer_surface(adapter->shell, surface);
     struct hikaru_action pointed = {
         .type = HIKARU_ACTION_POINTER_SURFACE, .target_id = hikaru_shell_surface_id(adapter->shell, surface)
     };
-    if (core->lock == HIKARU_LOCK_NORMAL && !apply_action(adapter, &pointed)) surface = NULL;
+    if (core->lock == HIKARU_LOCK_NORMAL && layer_surface) {
+        pointed.target_id = -1;
+        apply_action(adapter, &pointed);
+    } else if (core->lock == HIKARU_LOCK_NORMAL && !apply_action(adapter, &pointed)) {
+        surface = NULL;
+    }
     adapter->last_sx = surface_x;
     adapter->last_sy = surface_y;
     set_constraint(adapter, surface);
@@ -489,10 +480,22 @@ static void handle_button(struct wl_listener *listener, void *data) {
         return;
     }
     if (event->state == WLR_BUTTON_PRESSED && !wlr_seat_pointer_has_grab(adapter->shell->seat)) {
-        struct hikaru_surface_tree tree;
-        if (hikaru_state_surface_tree(adapter->shell->core, adapter->shell->core->input.pointer_surface_id, &tree)) {
-            const struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = tree.view_id };
-            apply_action(adapter, &action);
+        struct wlr_surface *under = adapter->shell->seat->pointer_state.focused_surface;
+        if (hikaru_shell_is_layer_surface(adapter->shell, under)) {
+            if (hikaru_shell_layer_wants_keyboard(adapter->shell, under) &&
+                hikaru_shell_layer_keyboard(adapter->shell) == NULL) {
+                struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->shell->seat);
+                struct wlr_keyboard_modifiers modifiers = {0};
+                wlr_seat_keyboard_notify_enter(adapter->shell->seat, under,
+                    adapter->shell->core->input.pressed_keys, adapter->shell->core->input.pressed_key_count,
+                    keyboard != NULL ? &keyboard->modifiers : &modifiers);
+            }
+        } else {
+            struct hikaru_surface_tree tree;
+            if (hikaru_state_surface_tree(adapter->shell->core, adapter->shell->core->input.pointer_surface_id, &tree)) {
+                const struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = tree.view_id };
+                apply_action(adapter, &action);
+            }
         }
     }
     wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec, event->button, event->state);
@@ -807,6 +810,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
             adapter->config != NULL ? adapter->config->repeat_delay : 500);
     } else {
         wlr_cursor_attach_input_device(adapter->cursor, device);
+        apply_touchpad(adapter, device);
     }
     binding->destroy.notify = handle_device_destroy;
     wl_signal_add(&device->events.destroy, &binding->destroy);
@@ -819,6 +823,82 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     (void)data;
     reset_listener(&adapter->new_input);
     reset_listener(&adapter->backend_destroy);
+}
+
+static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_input_device *device) {
+    struct libinput_device *libinput_device;
+    if (adapter == NULL || adapter->config == NULL || device == NULL ||
+        !wlr_input_device_is_libinput(device)) {
+        return;
+    }
+    libinput_device = wlr_libinput_get_device_handle(device);
+    /* Mice report no tap fingers. Leave their scroll and button settings alone. */
+    if (libinput_device == NULL || libinput_device_config_tap_get_finger_count(libinput_device) <= 0) {
+        return;
+    }
+    libinput_device_config_tap_set_enabled(libinput_device, adapter->config->tap_to_click ?
+        LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+    if (libinput_device_config_scroll_has_natural_scroll(libinput_device)) {
+        libinput_device_config_scroll_set_natural_scroll_enabled(libinput_device,
+            adapter->config->natural_scroll ? 1 : 0);
+    }
+    if (libinput_device_config_dwt_is_available(libinput_device)) {
+        libinput_device_config_dwt_set_enabled(libinput_device, adapter->config->disable_while_typing ?
+            LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
+    }
+    if (libinput_device_config_middle_emulation_is_available(libinput_device)) {
+        libinput_device_config_middle_emulation_set_enabled(libinput_device,
+            adapter->config->middle_emulation ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED :
+            LIBINPUT_CONFIG_MIDDLE_EMULATION_DISABLED);
+    }
+}
+
+void hikaru_input_apply_pointer(struct hikaru_input_adapter *adapter) {
+    struct hikaru_input_binding *binding;
+    if (adapter == NULL) {
+        return;
+    }
+    wl_list_for_each(binding, &adapter->devices, link) {
+        apply_touchpad(adapter, binding->device);
+    }
+}
+
+static bool load_cursor_theme(struct hikaru_input_adapter *adapter, bool required) {
+    const char *theme = adapter->config != NULL && adapter->config->cursor_theme[0] != '\0' ?
+        adapter->config->cursor_theme : NULL;
+    const uint32_t size = adapter->config != NULL && adapter->config->cursor_size > 0 ?
+        (uint32_t)adapter->config->cursor_size : 24;
+    struct wlr_xcursor_manager *manager = wlr_xcursor_manager_create(theme, size);
+    if (manager == NULL) {
+        return !required && adapter->cursor_manager != NULL;
+    }
+    if (!wlr_xcursor_manager_load(manager, 1) && theme != NULL) {
+        fprintf(stderr, "Hikaru: cursor theme %s is unavailable; using the default theme\n", theme);
+        wlr_xcursor_manager_destroy(manager);
+        manager = wlr_xcursor_manager_create(NULL, size);
+    }
+    if (manager == NULL || !wlr_xcursor_manager_load(manager, 1)) {
+        if (manager != NULL) {
+            wlr_xcursor_manager_destroy(manager);
+        }
+        if (!required && adapter->cursor_manager != NULL) {
+            return true;
+        }
+        fprintf(stderr, "Hikaru: default cursor theme is unavailable\n");
+        return false;
+    }
+    if (adapter->cursor_manager != NULL) {
+        wlr_xcursor_manager_destroy(adapter->cursor_manager);
+    }
+    adapter->cursor_manager = manager;
+    return true;
+}
+
+void hikaru_input_apply_cursor(struct hikaru_input_adapter *adapter) {
+    if (adapter == NULL) {
+        return;
+    }
+    (void)load_cursor_theme(adapter, false);
 }
 
 void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter) {
@@ -886,10 +966,8 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     for (size_t index = 0; index < sizeof(listeners) / sizeof(listeners[0]); ++index) wl_list_init(&listeners[index]->link);
     adapter->keyboards = wlr_keyboard_group_create();
     adapter->cursor = wlr_cursor_create();
-    adapter->cursor_manager = wlr_xcursor_manager_create(NULL, 24);
-    if (adapter->keyboards == NULL || adapter->cursor == NULL || adapter->cursor_manager == NULL ||
-        !initialize_keymap(adapter) ||
-        !wlr_xcursor_manager_load(adapter->cursor_manager, 1)) {
+    if (adapter->keyboards == NULL || adapter->cursor == NULL ||
+        !initialize_keymap(adapter) || !load_cursor_theme(adapter, true)) {
         hikaru_input_finish(adapter);
         return false;
     }

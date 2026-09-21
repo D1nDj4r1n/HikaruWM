@@ -279,6 +279,11 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
     if (state->security.capture_advertised) {
         return false;
     }
+    if (state->appearance.border_px < 0 || state->appearance.border_px > 32 ||
+        state->appearance.gap_inner < 0 || state->appearance.gap_inner > 256 ||
+        state->appearance.gap_outer < 0 || state->appearance.gap_outer > 256) {
+        return false;
+    }
     if ((state->lock == HIKARU_LOCK_NORMAL) != state->security.session_contents_exposed) {
         return false;
     }
@@ -970,6 +975,89 @@ static void hikaru_collect_tiled(const struct hikaru_state *state, int workspace
         }
         indices[(*count)++] = index;
     }
+    for (int slot = 1; slot < *count; ++slot) {
+        const int current = indices[slot];
+        int insert = slot;
+        while (insert > 0 &&
+            (state->views[indices[insert - 1]].tile_order > state->views[current].tile_order ||
+             (state->views[indices[insert - 1]].tile_order == state->views[current].tile_order &&
+              indices[insert - 1] > current))) {
+            indices[insert] = indices[insert - 1];
+            insert -= 1;
+        }
+        indices[insert] = current;
+    }
+}
+
+static struct hikaru_box hikaru_usable_area(const struct hikaru_state *state, struct hikaru_box output,
+        int output_index) {
+    const struct hikaru_output *head = &state->outputs[output_index];
+    const int left = state->appearance.gap_outer + head->inset_left;
+    const int right = state->appearance.gap_outer + head->inset_right;
+    const int top = state->appearance.gap_outer + head->inset_top;
+    const int bottom = state->appearance.gap_outer + head->inset_bottom;
+    struct hikaru_box area = output;
+    if (left + right < output.width && top + bottom < output.height) {
+        area.x += left;
+        area.y += top;
+        area.width -= left + right;
+        area.height -= top + bottom;
+    }
+    return area;
+}
+
+static void hikaru_split_widths(const struct hikaru_state *state, const int *tiled, int tiled_count,
+        int available, int *widths) {
+    int custom = 0;
+    int sum = 0;
+    for (int position = 0; position < tiled_count; ++position) {
+        const int span = state->views[tiled[position]].tile_span;
+        if (span > 0) {
+            custom += 1;
+            sum += span;
+        }
+    }
+    const int gaps = tiled_count > 1 ? state->appearance.gap_inner * (tiled_count - 1) : 0;
+    int content = available - gaps;
+    if (content < tiled_count) {
+        content = available;
+    }
+    if (custom == 0 || sum <= 0) {
+        const int base = content / tiled_count;
+        for (int position = 0; position < tiled_count; ++position) {
+            widths[position] = base;
+        }
+        widths[tiled_count - 1] = content - base * (tiled_count - 1);
+        return;
+    }
+    if (sum > content) {
+        for (int position = 0; position < tiled_count; ++position) {
+            int span = state->views[tiled[position]].tile_span;
+            if (span <= 0) {
+                span = content / tiled_count;
+            }
+            widths[position] = span * content / sum;
+            if (widths[position] < 1) {
+                widths[position] = 1;
+            }
+        }
+    } else {
+        const int autos = tiled_count - custom;
+        const int remain = content - sum;
+        const int auto_width = autos > 0 ? remain / autos : 0;
+        for (int position = 0; position < tiled_count; ++position) {
+            const int span = state->views[tiled[position]].tile_span;
+            widths[position] = span > 0 ? span : auto_width;
+        }
+    }
+    int used = 0;
+    for (int position = 0; position < tiled_count - 1; ++position) {
+        used += widths[position];
+    }
+    widths[tiled_count - 1] = content - used;
+    if (widths[tiled_count - 1] < 1) {
+        widths[tiled_count - 1] = 1;
+    }
 }
 
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
@@ -1056,27 +1144,30 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
     }
 
     if (view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0) {
+        const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
         int width = view->width > 0 ? view->width : 640;
         int height = view->height > 0 ? view->height : 480;
-        if (width > output_geometry.width) {
-            width = output_geometry.width;
+        if (width > usable.width) {
+            width = usable.width;
         }
-        if (height > output_geometry.height) {
-            height = output_geometry.height;
+        if (height > usable.height) {
+            height = usable.height;
         }
+        const int origin_x = usable.x - output_geometry.x;
+        const int origin_y = usable.y - output_geometry.y;
         int x = view->floating_x;
         int y = view->floating_y;
-        if (x < 0) {
-            x = 0;
+        if (x < origin_x) {
+            x = origin_x;
         }
-        if (y < 0) {
-            y = 0;
+        if (y < origin_y) {
+            y = origin_y;
         }
-        if (x + width > output_geometry.width) {
-            x = output_geometry.width - width;
+        if (x + width > origin_x + usable.width) {
+            x = origin_x + usable.width - width;
         }
-        if (y + height > output_geometry.height) {
-            y = output_geometry.height - height;
+        if (y + height > origin_y + usable.height) {
+            y = origin_y + usable.height - height;
         }
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
@@ -1126,13 +1217,22 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
-    const int column_width = output_geometry.width / tiled_count;
-    const int x = output_geometry.x + slot * column_width;
-    const int width = slot + 1 == tiled_count ? output_geometry.x + output_geometry.width - x : column_width;
+    const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
+    int widths[HIKARU_MAX_VIEWS];
+    hikaru_split_widths(state, tiled, tiled_count, usable.width, widths);
+    const int gap_total = tiled_count > 1 ? state->appearance.gap_inner * (tiled_count - 1) : 0;
+    const bool separate = gap_total > 0 && usable.width - gap_total >= tiled_count;
+    int x = usable.x;
+    for (int position = 0; position < slot; ++position) {
+        x += widths[position];
+        if (separate) {
+            x += state->appearance.gap_inner;
+        }
+    }
     presentation->visible = true;
     presentation->activated = state->focus.view_index == index;
     presentation->geometry = (struct hikaru_box){
-        .x = x, .y = output_geometry.y, .width = width, .height = output_geometry.height
+        .x = x, .y = usable.y, .width = widths[slot], .height = usable.height
     };
     presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM;
     if (slot > 0) {
@@ -1250,6 +1350,180 @@ static void hikaru_begin_grab(struct hikaru_state *state, struct hikaru_view *vi
     }
 }
 
+static int hikaru_box_center_x(struct hikaru_box box) {
+    return box.x + box.width / 2;
+}
+
+static int hikaru_box_center_y(struct hikaru_box box) {
+    return box.y + box.height / 2;
+}
+
+static bool hikaru_direction_delta(enum hikaru_direction direction, int dx, int dy,
+        int *primary, int *secondary) {
+    switch (direction) {
+    case HIKARU_DIR_LEFT:
+        if (dx >= 0) return false;
+        *primary = -dx;
+        *secondary = dy < 0 ? -dy : dy;
+        return true;
+    case HIKARU_DIR_RIGHT:
+        if (dx <= 0) return false;
+        *primary = dx;
+        *secondary = dy < 0 ? -dy : dy;
+        return true;
+    case HIKARU_DIR_UP:
+        if (dy >= 0) return false;
+        *primary = -dy;
+        *secondary = dx < 0 ? -dx : dx;
+        return true;
+    case HIKARU_DIR_DOWN:
+        if (dy <= 0) return false;
+        *primary = dy;
+        *secondary = dx < 0 ? -dx : dx;
+        return true;
+    }
+    return false;
+}
+
+static int hikaru_spatial_neighbor(const struct hikaru_state *state, int origin,
+        enum hikaru_direction direction, bool tiled_only) {
+    struct hikaru_view_presentation from;
+    if (origin < 0 || origin >= state->view_count ||
+        !hikaru_state_view_presentation(state, state->views[origin].id, &from) || !from.visible) {
+        return -1;
+    }
+    int best = -1;
+    int best_primary = 0;
+    int best_secondary = 0;
+    const int from_x = hikaru_box_center_x(from.geometry);
+    const int from_y = hikaru_box_center_y(from.geometry);
+    for (int index = 0; index < state->view_count; ++index) {
+        struct hikaru_view_presentation presentation;
+        int primary = 0;
+        int secondary = 0;
+        if (index == origin || state->views[index].workspace_index != state->views[origin].workspace_index) {
+            continue;
+        }
+        if (tiled_only && state->views[index].arrangement != HIKARU_ARRANGE_TILED) {
+            continue;
+        }
+        if (!hikaru_state_view_presentation(state, state->views[index].id, &presentation) ||
+            !presentation.visible) {
+            continue;
+        }
+        if (!hikaru_direction_delta(direction,
+                hikaru_box_center_x(presentation.geometry) - from_x,
+                hikaru_box_center_y(presentation.geometry) - from_y, &primary, &secondary)) {
+            continue;
+        }
+        if (best < 0 || primary < best_primary || (primary == best_primary && secondary < best_secondary)) {
+            best = index;
+            best_primary = primary;
+            best_secondary = secondary;
+        }
+    }
+    return best;
+}
+
+static void hikaru_clamp_floating(struct hikaru_state *state, struct hikaru_view *view) {
+    const int output_index = hikaru_output_for_workspace(state, view->workspace_index, state->focus.output_id);
+    struct hikaru_box output;
+    if (output_index < 0 || !hikaru_state_output_geometry(state, state->outputs[output_index].id, &output)) {
+        return;
+    }
+    const struct hikaru_box usable = hikaru_usable_area(state, output, output_index);
+    int width = view->width > 0 ? view->width : 640;
+    int height = view->height > 0 ? view->height : 480;
+    if (width > usable.width) {
+        width = usable.width;
+    }
+    if (height > usable.height) {
+        height = usable.height;
+    }
+    const int origin_x = usable.x - output.x;
+    const int origin_y = usable.y - output.y;
+    if (view->floating_x < origin_x) {
+        view->floating_x = origin_x;
+    }
+    if (view->floating_y < origin_y) {
+        view->floating_y = origin_y;
+    }
+    if (view->floating_x + width > origin_x + usable.width) {
+        view->floating_x = origin_x + usable.width - width;
+    }
+    if (view->floating_y + height > origin_y + usable.height) {
+        view->floating_y = origin_y + usable.height - height;
+    }
+    view->width = width;
+    view->height = height;
+}
+
+static bool hikaru_resize_split_width(struct hikaru_state *state, int view_index, bool grow) {
+    struct hikaru_view *view = &state->views[view_index];
+    if (view->arrangement != HIKARU_ARRANGE_TILED ||
+        state->sheets[view->sheet_index].layout != HIKARU_LAYOUT_SPLIT) {
+        return false;
+    }
+    int tiled[HIKARU_MAX_VIEWS];
+    int tiled_count = 0;
+    hikaru_collect_tiled(state, view->workspace_index, view->sheet_index, tiled, &tiled_count);
+    int slot = -1;
+    for (int position = 0; position < tiled_count; ++position) {
+        if (tiled[position] == view_index) {
+            slot = position;
+            break;
+        }
+    }
+    if (tiled_count < 2 || slot < 0) {
+        return false;
+    }
+    const int output_index = hikaru_output_for_workspace(state, view->workspace_index, state->focus.output_id);
+    struct hikaru_box output;
+    if (output_index < 0 || !hikaru_state_output_geometry(state, state->outputs[output_index].id, &output)) {
+        return false;
+    }
+    const struct hikaru_box usable = hikaru_usable_area(state, output, output_index);
+    int widths[HIKARU_MAX_VIEWS];
+    hikaru_split_widths(state, tiled, tiled_count, usable.width, widths);
+    for (int position = 0; position < tiled_count; ++position) {
+        if (state->views[tiled[position]].tile_span <= 0) {
+            state->views[tiled[position]].tile_span = widths[position];
+        }
+    }
+    const int neighbor = grow ? (slot + 1 < tiled_count ? slot + 1 : slot - 1) :
+        (slot > 0 ? slot - 1 : slot + 1);
+    if (neighbor == slot) {
+        return false;
+    }
+    struct hikaru_view *other = &state->views[tiled[neighbor]];
+    const int delta = grow ? 10 : -10;
+    const int self_span = view->tile_span + delta;
+    const int other_span = other->tile_span - delta;
+    if (self_span < 64 || other_span < 64) {
+        return false;
+    }
+    view->tile_span = self_span;
+    other->tile_span = other_span;
+    return true;
+}
+
+static bool hikaru_resize_floating(struct hikaru_state *state, struct hikaru_view *view, char symbol) {
+    int width = view->width > 0 ? view->width : 640;
+    int height = view->height > 0 ? view->height : 480;
+    if (symbol == 'h') width -= 10;
+    else if (symbol == 'l') width += 10;
+    else if (symbol == 'j') height += 10;
+    else if (symbol == 'k') height -= 10;
+    else return false;
+    if (width < 64 || height < 64) {
+        return false;
+    }
+    view->width = width;
+    view->height = height;
+    hikaru_clamp_floating(state, view);
+    return view->width >= 64 && view->height >= 64;
+}
+
 static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, struct hikaru_change_set *changes) {
     char name[2] = { symbol, '\0' };
     if (state->mode == HIKARU_MODE_MARK && state->focus.view_index >= 0) {
@@ -1294,6 +1568,27 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         const int workspace = symbol >= '1' && symbol <= '8' ? symbol - '1' : -1;
         hikaru_state_set_mode(state, HIKARU_MODE_NORMAL, changes);
         return hikaru_switch_workspace(state, workspace, changes);
+    }
+    if (state->mode == HIKARU_MODE_RESIZE) {
+        if (state->focus.view_index < 0 ||
+            (symbol != 'h' && symbol != 'j' && symbol != 'k' && symbol != 'l')) {
+            return false;
+        }
+        struct hikaru_view *view = &state->views[state->focus.view_index];
+        if (view->arrangement == HIKARU_ARRANGE_FULLSCREEN || view->arrangement == HIKARU_ARRANGE_MAXIMIZED) {
+            return false;
+        }
+        bool ok = false;
+        if (view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0) {
+            ok = hikaru_resize_floating(state, view, symbol);
+        } else if (symbol == 'h' || symbol == 'l') {
+            ok = hikaru_resize_split_width(state, state->focus.view_index, symbol == 'l');
+        }
+        if (!ok) {
+            return false;
+        }
+        changes->flags |= HIKARU_CHANGE_VIEWS;
+        return true;
     }
     return false;
 }
@@ -1349,6 +1644,33 @@ bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
     } else if (strcmp(name, "move-output-previous") == 0) {
         action->type = HIKARU_ACTION_MOVE_OUTPUT;
         action->target_id = -2;
+    } else if (strcmp(name, "focus-left") == 0) {
+        action->type = HIKARU_ACTION_FOCUS_DIR;
+        action->target_id = HIKARU_DIR_LEFT;
+    } else if (strcmp(name, "focus-down") == 0) {
+        action->type = HIKARU_ACTION_FOCUS_DIR;
+        action->target_id = HIKARU_DIR_DOWN;
+    } else if (strcmp(name, "focus-up") == 0) {
+        action->type = HIKARU_ACTION_FOCUS_DIR;
+        action->target_id = HIKARU_DIR_UP;
+    } else if (strcmp(name, "focus-right") == 0) {
+        action->type = HIKARU_ACTION_FOCUS_DIR;
+        action->target_id = HIKARU_DIR_RIGHT;
+    } else if (strcmp(name, "move-left") == 0) {
+        action->type = HIKARU_ACTION_MOVE_DIR;
+        action->target_id = HIKARU_DIR_LEFT;
+    } else if (strcmp(name, "move-down") == 0) {
+        action->type = HIKARU_ACTION_MOVE_DIR;
+        action->target_id = HIKARU_DIR_DOWN;
+    } else if (strcmp(name, "move-up") == 0) {
+        action->type = HIKARU_ACTION_MOVE_DIR;
+        action->target_id = HIKARU_DIR_UP;
+    } else if (strcmp(name, "move-right") == 0) {
+        action->type = HIKARU_ACTION_MOVE_DIR;
+        action->target_id = HIKARU_DIR_RIGHT;
+    } else if (strcmp(name, "mode-resize") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_RESIZE;
     } else {
         return false;
     }
@@ -1519,6 +1841,14 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     }
     if (action->type == HIKARU_ACTION_TERMINAL) {
         changes->flags = HIKARU_CHANGE_TERMINAL;
+        return true;
+    }
+    if (action->type == HIKARU_ACTION_EXEC) {
+        if (action->target_id < 0) {
+            return false;
+        }
+        changes->flags = HIKARU_CHANGE_EXEC;
+        changes->command_index = action->target_id;
         return true;
     }
     if (action->type == HIKARU_ACTION_LOCKER) {
@@ -1723,6 +2053,48 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         struct hikaru_view *view = &state->views[state->focus.view_index];
         return hikaru_state_view_minimize(state, view->id, !view->minimized, changes);
     }
+    if (action->type == HIKARU_ACTION_FOCUS_DIR || action->type == HIKARU_ACTION_MOVE_DIR) {
+        if (state->focus.view_index < 0 || action->target_id < HIKARU_DIR_LEFT ||
+            action->target_id > HIKARU_DIR_RIGHT) {
+            return false;
+        }
+        const enum hikaru_direction direction = (enum hikaru_direction)action->target_id;
+        struct hikaru_view *view = &state->views[state->focus.view_index];
+        if (action->type == HIKARU_ACTION_FOCUS_DIR) {
+            const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, false);
+            if (neighbor < 0 || !hikaru_state_set_focus(state, state->views[neighbor].workspace_index,
+                    state->views[neighbor].sheet_index, neighbor)) {
+                return false;
+            }
+            changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
+            return true;
+        }
+        if (view->arrangement == HIKARU_ARRANGE_FULLSCREEN || view->arrangement == HIKARU_ARRANGE_MAXIMIZED) {
+            return false;
+        }
+        if (view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0) {
+            const int step = 24;
+            if (direction == HIKARU_DIR_LEFT) view->floating_x -= step;
+            else if (direction == HIKARU_DIR_RIGHT) view->floating_x += step;
+            else if (direction == HIKARU_DIR_UP) view->floating_y -= step;
+            else view->floating_y += step;
+            hikaru_clamp_floating(state, view);
+            changes->flags = HIKARU_CHANGE_VIEWS;
+            return true;
+        }
+        const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, true);
+        if (neighbor < 0 || state->views[neighbor].arrangement != HIKARU_ARRANGE_TILED) {
+            return false;
+        }
+        const int order = view->tile_order;
+        view->tile_order = state->views[neighbor].tile_order;
+        state->views[neighbor].tile_order = order;
+        if (view->tile_order == state->views[neighbor].tile_order) {
+            view->tile_order += direction == HIKARU_DIR_LEFT || direction == HIKARU_DIR_UP ? -1 : 1;
+        }
+        changes->flags = HIKARU_CHANGE_VIEWS;
+        return true;
+    }
     int view_index = -1;
     if (action->type == HIKARU_ACTION_FOCUS_VIEW) {
         view_index = hikaru_state_view_index_from_id(state, action->target_id);
@@ -1835,6 +2207,9 @@ bool hikaru_state_add_view(struct hikaru_state *state, const char *title, int wo
     view->focused = false;
     view->minimized = false;
     view->close_requested = false;
+    view->urgent = false;
+    view->tile_order = view->stack_rank;
+    view->tile_span = 0;
     state->view_count += 1;
     return true;
 }
@@ -1928,6 +2303,7 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
 
     if (view_index >= 0) {
         state->views[view_index].focused = true;
+        state->views[view_index].urgent = false;
         if (state->next_stack_rank < INT_MAX) {
             state->views[view_index].stack_rank = state->next_stack_rank++;
         }
@@ -2410,6 +2786,39 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
         }
     }
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_LOCK | HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS };
+    return true;
+}
+
+bool hikaru_state_set_output_insets(struct hikaru_state *state, int output_id,
+        int top, int right, int bottom, int left, struct hikaru_change_set *changes) {
+    const int index = hikaru_state_output_index_from_id(state, output_id);
+    if (index < 0 || changes == NULL || top < 0 || right < 0 || bottom < 0 || left < 0 ||
+        top > 4096 || right > 4096 || bottom > 4096 || left > 4096) {
+        return false;
+    }
+    struct hikaru_output *output = &state->outputs[index];
+    *changes = (struct hikaru_change_set){0};
+    if (output->inset_top == top && output->inset_right == right &&
+        output->inset_bottom == bottom && output->inset_left == left) {
+        return true;
+    }
+    output->inset_top = top;
+    output->inset_right = right;
+    output->inset_bottom = bottom;
+    output->inset_left = left;
+    changes->flags = HIKARU_CHANGE_VIEWS;
+    changes->output_id = output_id;
+    return true;
+}
+
+bool hikaru_state_view_set_urgent(struct hikaru_state *state, int view_id, bool urgent,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL) {
+        return false;
+    }
+    state->views[index].urgent = urgent && state->focus.view_index != index;
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS, .view_id = view_id };
     return true;
 }
 

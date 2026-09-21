@@ -6,14 +6,15 @@ terminal compatibility target, not a dependency or a special protocol client.
 
 ## Current status
 
-**Daily-driver readiness still needs session/protocol integration, complete
-diagnostics and application/hardware acceptance.** See [the review and acceptance plan](docs/DES/DAILY-DRIVER.md).
+**Daily-driver readiness still needs physical application and hardware
+acceptance.** See [the review and acceptance plan](docs/DES/DAILY-DRIVER.md).
 For isolated evaluation inside an existing Wayland session, follow
 [the session runbook](docs/RUN/SESSION.md#isolated-evaluation-inside-sway).
 `python3 scripts/hikaru-preflight.py --profile build` checks prerequisites only.
-The output-layout, CLI/IPC, staged reload, protected-lock presentation and
-output rollback fixes pass 18 CI suites in debug and ASan/UBSan builds;
-see the gate ledger for exact commits, fault injection and scope.
+The current tree adds named `exec` bindings, spatial focus and movement,
+resize mode, layer shell, a lock-gated SHM screencopy global, and output-power
+control. Clang 18 debug `meson test` passed 26/26 on this slice. GCC release,
+ASan/UBSan, and `-fanalyzer` were not rerun for it. See the gate ledger.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
@@ -28,15 +29,14 @@ provides it; native Wayland does not depend on the `Xwayland` binary.
 **This is not yet a certified daily-driver session.** Headless protocol tests
 (including idle-inhibit, shortcut-inhibit `active`, xdg-activation focus,
 text-input/IME pairing, IME lock deactivate, clipboard, primary-selection,
-and pointer drag-and-drop transfer), Core model
-tests, session diagnostics (`hikaructl` content-type, minimize, idle frames,
-security-context filter, two-window Core actions), foot/weston-terminal/
-mousepad/xfce4-terminal Wayland map/teardown, xeyes/xterm XWayland
-map/teardown, X11↔Wayland clipboard/primary bridging through xclip, and
-weston-fullscreen/subsurfaces/simple-egl map/teardown exist.
-Ghostty, Firefox, physical outputs, suspend/resume, and battery measurements
-are not claimed by this tree. Do not treat an unvalidated lock path as a
-security audit.
+pointer drag-and-drop transfer, layer-shell configure, and lock-gated SHM
+screencopy), Core model tests, session diagnostics (`hikaructl` content-type,
+minimize, idle frames, security-context filter, two-window Core actions),
+mousepad/xfce4-terminal Wayland map/teardown, and earlier xeyes/xterm and
+weston map/teardown evidence exist.
+Ghostty, Firefox, wmenu, fuzzel, physical outputs, lid close, suspend/resume,
+and battery measurements are not claimed by this tree. Do not treat an
+unvalidated lock path as a security audit.
 
 The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/STATUS/GATES.md), with the initial architecture and dependency baseline in [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md).
 
@@ -47,7 +47,7 @@ On Ubuntu 24.04, install the development packages (requires administrator access
 ```bash
 sudo apt-get update
 sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev \
-    libpixman-1-dev wayland-protocols libxkbcommon-dev
+    libpixman-1-dev wayland-protocols libxkbcommon-dev libinput-dev
 ```
 
 The runtime currently requires wlroots `>=0.17,<0.18` and Wayland `>=1.22`.
@@ -94,8 +94,11 @@ Files must be regular, NUL-free and at most 64 KiB. See
 [reload semantics](docs/TDR/RUNTIME.md#reload-transaction-gap).
 A present invalid file is not skipped for `/etc` or compiled defaults. Commands must be unqualified names.
 
-A sample file is installed as `/etc/hikaru/hikaru.conf`. A Wayland session file
-is installed as `hikaru.desktop`.
+A sample file is installed as `/etc/hikaru/hikaru.conf`. It sets the daily
+bindings, Catppuccin colors, gaps, and `xkb-layout eu`, and leaves `autostart`
+commented. A Wayland session file is installed as `hikaru.desktop`.
+`hikaru-screenshot`, `hikaru-autostart`, and `hikaru-suspend` install as
+executables. See [the session runbook](docs/RUN/SESSION.md).
 
 ## Validation Builds
 

@@ -35,18 +35,22 @@ bool hikaru_processes_init(struct hikaru_processes *processes, struct wl_event_l
     return processes->sigchld != NULL;
 }
 
-bool hikaru_process_spawn(struct hikaru_processes *processes, const char *command) {
-    if (processes == NULL || processes->sigchld == NULL || command == NULL || command[0] == '\0' ||
-        strcmp(command, ".") == 0 || strcmp(command, "..") == 0) {
+static bool token_is_basename(const char *token) {
+    if (token == NULL || token[0] == '\0' || strcmp(token, ".") == 0 || strcmp(token, "..") == 0) {
         return false;
     }
-    /* A single PATH basename, never arguments or an evaluated command string. */
-    for (const unsigned char *letter = (const unsigned char *)command; *letter != '\0'; ++letter) {
-        if (*letter <= ' ' || *letter == '/' || *letter == 0x7f) {
-            fprintf(stderr, "Hikaru: refused to launch an invalid command name\n");
+    for (const unsigned char *letter = (const unsigned char *)token; *letter != '\0'; ++letter) {
+        if (*letter <= ' ' || *letter == '/' || *letter == 0x7f || *letter == '$' || *letter == '`' ||
+            *letter == ';' || *letter == '|' || *letter == '&' || *letter == '<' || *letter == '>' ||
+            *letter == '\\' || *letter == '\'' || *letter == '"' || *letter == '(' || *letter == ')') {
             return false;
         }
     }
+    return true;
+}
+
+static bool spawn_recorded(struct hikaru_processes *processes, const char *file, char *const argv[],
+        bool search_path) {
     reap_owned(SIGCHLD, processes);
     if (processes->count == HIKARU_MAX_CHILDREN) {
         fprintf(stderr, "Hikaru: child process capacity reached\n");
@@ -66,16 +70,75 @@ bool hikaru_process_spawn(struct hikaru_processes *processes, const char *comman
     if (result == 0) result = posix_spawnattr_setsigdefault(&attributes, &defaults);
     if (result == 0) result = posix_spawnattr_setflags(&attributes,
         POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    char *arguments[] = {(char *)command, NULL};
     pid_t child = -1;
-    if (result == 0) result = posix_spawnp(&child, command, NULL, &attributes, arguments, environ);
+    if (result == 0) {
+        result = search_path ? posix_spawnp(&child, file, NULL, &attributes, argv, environ) :
+            posix_spawn(&child, file, NULL, &attributes, argv, environ);
+    }
     posix_spawnattr_destroy(&attributes);
     if (result != 0) {
-        fprintf(stderr, "Hikaru: cannot launch %s (error %d)\n", command, result);
+        fprintf(stderr, "Hikaru: cannot launch %s (%s)\n", file, strerror(result));
         return false;
     }
     processes->children[processes->count++] = child;
     return true;
+}
+
+bool hikaru_process_spawn(struct hikaru_processes *processes, const char *command) {
+    if (processes == NULL || processes->sigchld == NULL || !token_is_basename(command)) {
+        if (command != NULL && command[0] != '\0') {
+            fprintf(stderr, "Hikaru: refused to launch an invalid command name\n");
+        }
+        return false;
+    }
+    char *arguments[] = {(char *)command, NULL};
+    return spawn_recorded(processes, command, arguments, true);
+}
+
+bool hikaru_process_spawn_argv(struct hikaru_processes *processes, char *const argv[]) {
+    if (processes == NULL || processes->sigchld == NULL || argv == NULL || !token_is_basename(argv[0])) {
+        fprintf(stderr, "Hikaru: refused to launch an invalid command\n");
+        return false;
+    }
+    int argc = 0;
+    for (; argv[argc] != NULL; ++argc) {
+        if (argc >= 16 || !token_is_basename(argv[argc])) {
+            fprintf(stderr, "Hikaru: refused to launch an invalid command argument\n");
+            return false;
+        }
+    }
+    if (argc < 1) {
+        return false;
+    }
+    return spawn_recorded(processes, argv[0], argv, true);
+}
+
+static bool path_is_absolute_executable(const char *path) {
+    if (path == NULL || path[0] != '/') {
+        return false;
+    }
+    bool dotdot = false;
+    for (const unsigned char *letter = (const unsigned char *)path; *letter != '\0'; ++letter) {
+        if (*letter <= ' ' || *letter == 0x7f || *letter == '$' || *letter == '`' || *letter == ';' ||
+            *letter == '|' || *letter == '&' || *letter == '<' || *letter == '>' || *letter == '\\' ||
+            *letter == '\'' || *letter == '"') {
+            return false;
+        }
+        if (*letter == '.' && letter[1] == '.' && (letter == (const unsigned char *)path || letter[-1] == '/') &&
+            (letter[2] == '/' || letter[2] == '\0')) {
+            dotdot = true;
+        }
+    }
+    return !dotdot;
+}
+
+bool hikaru_process_spawn_path(struct hikaru_processes *processes, const char *path) {
+    if (processes == NULL || processes->sigchld == NULL || !path_is_absolute_executable(path)) {
+        fprintf(stderr, "Hikaru: refused to launch an invalid executable path\n");
+        return false;
+    }
+    char *arguments[] = {(char *)path, NULL};
+    return spawn_recorded(processes, path, arguments, false);
 }
 
 void hikaru_processes_finish(struct hikaru_processes *processes) {
