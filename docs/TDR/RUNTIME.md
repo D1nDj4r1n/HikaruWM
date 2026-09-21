@@ -141,7 +141,8 @@ The server transport contract below bounds its connection lifetime.
 scanout candidate. `input` reports `shortcut_inhibit=` when the focused
 surface has an active keyboard-shortcuts inhibitor, `ime=` when an
 `input-method-v2` client is bound, and `ime_grab=` when that IM holds a
-keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`.
+keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`,
+`capture_advertised=0`, and `screencopy=controlled`.
 `renderer`/`damage`/`outputs`
 include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headless).
 
@@ -150,10 +151,13 @@ include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headles
 Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
 `$DISPLAY` is set to the reserved server name immediately (lazy start still
 waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
-unset. Named terminal/locker commands double-fork; the compositor does not
-`waitpid(-1)` on SIGCHLD, which would reap wlroots' XWayland intermediate
-fork. See [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md)
-and [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
+unset. Terminal, locker, named `exec`, and autostart processes are started
+with `posix_spawnp` or `posix_spawn` and reaped by the specific PID Hikaru
+recorded. The compositor does not `waitpid(-1)` on SIGCHLD, which would reap
+wlroots' XWayland intermediate fork. See
+[session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md),
+[external launch](../ADR/0004-EXTERNAL-LAUNCH-AND-CONTROLLED-CAPTURE.md), and
+[XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 
 ## IPC transport
 
@@ -269,3 +273,79 @@ numeric input, test purity, late numeric rejection, unsupported adaptive sync,
 second-head commit failure, restored geometry, one-time Core/layout publication,
 position-only staging, disabled-output rollback/re-enable and terminal rollback
 failure. It does not emulate DRM resources or claim a wire-client/hardware test.
+
+## Named commands and autostart
+
+`exec NAME argv...` stores a bounded command: at most 16 names, 8 arguments,
+64 bytes each. `argv[0]` and later tokens must be unqualified basenames.
+Shell metacharacters, slashes, and command substitution are rejected at parse
+time. A `bind` of `exec NAME` stores the command index; the input adapter
+looks up that argv and calls `posix_spawnp`. IPC `action` cannot select
+`exec`. A missing executable logs `Hikaru: cannot launch %s (%s)` and is not
+replaced with another program.
+
+`terminal` and `locker` remain single unqualified names. `autostart` is either
+one absolute path with no `..` segment, executed with `posix_spawn` (the kernel
+honors a shebang), or one unqualified basename. It runs once, after
+`WAYLAND_DISPLAY` is exported. The flag is set even when spawn fails, so reload
+does not start it again. Compiled defaults leave autostart empty. The sample
+configuration comments the line out so installing `/etc/hikaru/hikaru.conf`
+does not start swayidle by itself.
+
+## Directional focus, movement, and resize
+
+Focus left/down/up/right chooses the visible view whose presentation center is
+in that direction. It is not focus-next or focus-previous. Tiled movement swaps
+`tile_order` with the spatial tiled neighbor. Floating movement shifts stored
+geometry by 24 logical pixels and clamps it to the usable area; a window already
+against an edge does not move further. Fullscreen and maximized movement
+return false. Up or down on a full-height tiled column returns false.
+
+`Super+r` enters resize mode and stays there. Escape returns to normal mode.
+`h`/`l` change width by 10 logical pixels and `j`/`k` change height by 10.
+Floating windows modify geometry, with a 64-pixel minimum, then clamp.
+Tiled windows in split layout adjust `tile_span` against the horizontal
+neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false: split
+layout is columns, and this slice does not invent row splits. Keyboard resize
+does not float the window. Pointer move and resize grabs still float it.
+Fullscreen and maximized views are not resized in this mode. New floating
+windows are not rearranged when another client maps.
+
+## Layer shell, screencopy, and output power
+
+Layer surfaces live in four scene trees under the ordinary content tree, so
+they are disabled with the rest of client content while locking or locked.
+NULL output is assigned to the focused output, otherwise the first output,
+before the layer surface is returned. Arrange runs on the initial commit or
+geometry state, on output changes, and on lock changes. Exclusive-zone insets
+are written into Core and subtracted from the usable area. An exclusive
+keyboard layer takes seat keyboard focus while it is mapped and lock is
+NORMAL. A click on a layer that wants keyboard focus enters that surface when
+no exclusive layer holds the keyboard.
+
+Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3. wlroots
+0.17's manager has no authorization hook, so that global is not created.
+Copies are SHM only. `capture_output` fails immediately when lock is not
+NORMAL, the output is disabled, or the output is unknown. `capture_advertised`
+stays false. Security-context clients cannot bind the global. `overlay_cursor`
+is accepted and the cursor is not composited. Frame flags are 0. Y-invert and
+DMA-BUF are not claimed. A headless Pixman client received `buffer` and
+`ready` while unlocked, and `failed` after lock, before a buffer.
+
+Output power uses `wlr_output_power_manager_v1`. `set_mode` and
+`hikaructl output-power off|on` call the same Core enable path as output
+configuration. They are allowed while locked. `output-disable` and
+`output-enable` stay refused while locked. Physical panel power is not
+certified by the headless unit test.
+
+## Idle and suspend helpers
+
+`hikaru-autostart`, `hikaru-screenshot`, and `hikaru-suspend` are external
+scripts installed to the bindir. They are not a second idle daemon. swayidle,
+when the user enables autostart, requests lock at 600 seconds, output power
+off at 900 seconds, output power on on resume, and `hikaru-suspend` at 1800
+seconds. `hikaru-suspend` runs `hikaructl lock` and then polls `hikaructl
+security` for `lock=locked`. It refuses `systemctl suspend` otherwise.
+Spawning swaylock is not a completed lock. Lid-close handling remains logind
+configuration and is a release blocker until a physical test records it.
+The compositor does not take a logind delay inhibitor.

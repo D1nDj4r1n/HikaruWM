@@ -13,7 +13,8 @@ test_config = executable(
   dependencies: hikaru_config_dep,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
 )
-test('configuration parser', test_config)
+test('configuration parser', test_config,
+  args: [meson.project_source_root() / 'data' / 'hikaru.conf'])
 
 test_ipc = executable(
   'test_ipc',
@@ -126,6 +127,21 @@ test_protocols = executable('test_protocols', 'test_protocols.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)
+
+test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
+  layer_shell_client_header, layer_shell_protocol_code,
+  screencopy_client_header, screencopy_protocol_code,
+  session_lock_client_header, session_lock_protocol_code,
+  xdg_protocol_code,
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('layer shell and controlled screencopy', test_desktop, args: [hikaru_runtime], timeout: 30)
+
+test('screenshot helper', find_program('sh'),
+  args: [files('test_screenshot.sh'), meson.project_source_root() / 'data/scripts/hikaru-screenshot'])
+test('suspend refuses an unlocked session', find_program('sh'),
+  args: [files('test_suspend.sh'), meson.project_source_root() / 'data/scripts/hikaru-suspend'],
+  timeout: 20)
 
 test_application = executable('test_application', 'test_application.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])

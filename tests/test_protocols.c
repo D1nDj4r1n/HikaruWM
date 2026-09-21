@@ -45,6 +45,9 @@ struct proto_client {
     bool has_content_type;
     bool has_security_context;
     bool has_single_pixel;
+    bool has_layer_shell;
+    bool has_screencopy;
+    bool has_output_power;
     uint32_t configure_serial;
     bool configured;
     bool activated;
@@ -558,6 +561,12 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->has_security_context = true;
     } else if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0) {
         client->has_single_pixel = true;
+    } else if (strcmp(interface, "zwlr_layer_shell_v1") == 0) {
+        client->has_layer_shell = true;
+    } else if (strcmp(interface, "zwlr_screencopy_manager_v1") == 0) {
+        client->has_screencopy = true;
+    } else if (strcmp(interface, "zwlr_output_power_manager_v1") == 0) {
+        client->has_output_power = true;
     }
 }
 
@@ -702,6 +711,7 @@ int main(int argc, char **argv) {
     assert(client.has_input_method && client.has_tablet && client.has_primary);
     assert(client.has_cursor_shape && client.has_content_type && client.has_security_context);
     assert(client.has_single_pixel);
+    assert(client.has_layer_shell && client.has_screencopy && client.has_output_power);
 
     client.surface = wl_compositor_create_surface(client.compositor);
     struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);

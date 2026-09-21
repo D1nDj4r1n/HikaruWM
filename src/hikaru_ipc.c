@@ -115,6 +115,8 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_FOCUS_VIEW:
     case HIKARU_ACTION_FOCUS_NEXT:
     case HIKARU_ACTION_FOCUS_PREVIOUS:
+    case HIKARU_ACTION_FOCUS_DIR:
+    case HIKARU_ACTION_MOVE_DIR:
     case HIKARU_ACTION_CLOSE:
     case HIKARU_ACTION_STOP:
     case HIKARU_ACTION_TERMINAL:
@@ -275,7 +277,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     } while (0)
     if (redact && (strcmp(command, "lock") == 0 || strcmp(command, "reload") == 0 ||
             (strncmp(command, "action", 6) == 0 && (command[6] == '\0' || command[6] == ' ')) ||
-            strncmp(command, "output-disable", 14) == 0 || strncmp(command, "output-enable", 13) == 0)) {
+            strncmp(command, "output-disable", 14) == 0 || strncmp(command, "output-enable", 13) == 0 ||
+            (strncmp(command, "output-power", 12) == 0 && (command[12] == '\0' || command[12] == ' ')))) {
         APPEND("ERR redacted-inspection-only\n");
         return (int)used;
     }
@@ -403,7 +406,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             (unsigned long long)submitted, (unsigned long long)presented,
             (unsigned long long)scanout, outputs != NULL && outputs->failed);
     } else if (strcmp(command, "security") == 0) {
-        APPEND("lock=%s contents_exposed=%d capture_advertised=%d socket_private=1 sandbox_filter=1 xwayland=%s\nOK\n",
+        APPEND("lock=%s contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s\nOK\n",
             lock_name(core->lock), core->security.session_contents_exposed, core->security.capture_advertised,
             hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL));
     } else if (strcmp(command, "lock") == 0) {
@@ -467,6 +470,32 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             APPEND("ERR output-rejected\n");
         } else {
             APPEND("OK output-%s id=%d\n", enable ? "enable" : "disable", output_id);
+        }
+    } else if (strncmp(command, "output-power", 12) == 0 && (command[12] == '\0' || command[12] == ' ')) {
+        const char *rest = command + 12;
+        char mode[16];
+        char extra[8];
+        while (*rest == ' ') {
+            rest += 1;
+        }
+        const int matched = sscanf(rest, "%15s %7s", mode, extra);
+        const bool enable = matched == 1 && strcmp(mode, "on") == 0;
+        const bool disable = matched == 1 && strcmp(mode, "off") == 0;
+        if (!enable && !disable) {
+            APPEND("ERR unknown-output-power\n");
+        } else {
+            bool accepted = true;
+            for (int index = 0; index < core->output_count; ++index) {
+                if (!ipc_set_output_enabled(core, outputs, core->outputs[index].id, enable)) {
+                    accepted = false;
+                    break;
+                }
+            }
+            if (!accepted || !hikaru_state_is_valid(core)) {
+                APPEND("ERR output-rejected\n");
+            } else {
+                APPEND("OK output-power %s count=%d\n", enable ? "on" : "off", core->output_count);
+            }
         }
     } else {
         APPEND("ERR unknown-command\n");

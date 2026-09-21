@@ -19,6 +19,41 @@ xkb_dep = dependency('xkbcommon')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
 
+wayland_scanner = find_program('wayland-scanner')
+hikaru_protocol_dir = meson.project_source_root() / 'protocol'
+layer_shell_header = custom_target('layer-shell server header',
+  input: hikaru_protocol_dir / 'wlr-layer-shell-unstable-v1.xml',
+  output: 'wlr-layer-shell-unstable-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+layer_shell_client_header = custom_target('layer-shell client header',
+  input: hikaru_protocol_dir / 'wlr-layer-shell-unstable-v1.xml',
+  output: 'wlr-layer-shell-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+layer_shell_protocol_code = custom_target('layer-shell protocol code',
+  input: hikaru_protocol_dir / 'wlr-layer-shell-unstable-v1.xml',
+  output: 'wlr-layer-shell-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+output_power_header = custom_target('output-power server header',
+  input: hikaru_protocol_dir / 'wlr-output-power-management-unstable-v1.xml',
+  output: 'wlr-output-power-management-unstable-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+output_power_client_header = custom_target('output-power client header',
+  input: hikaru_protocol_dir / 'wlr-output-power-management-unstable-v1.xml',
+  output: 'wlr-output-power-management-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+screencopy_header = custom_target('screencopy server header',
+  input: hikaru_protocol_dir / 'wlr-screencopy-unstable-v1.xml',
+  output: 'wlr-screencopy-unstable-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+screencopy_client_header = custom_target('screencopy client header',
+  input: hikaru_protocol_dir / 'wlr-screencopy-unstable-v1.xml',
+  output: 'wlr-screencopy-unstable-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+screencopy_protocol_code = custom_target('screencopy protocol code',
+  input: hikaru_protocol_dir / 'wlr-screencopy-unstable-v1.xml',
+  output: 'wlr-screencopy-unstable-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+
 xcb_dep = dependency('xcb', required: get_option('xwayland'))
 xcb_icccm_dep = dependency('xcb-icccm', required: get_option('xwayland'))
 xcb_ewmh_dep = dependency('xcb-ewmh', required: get_option('xwayland'))
@@ -37,6 +72,7 @@ endif
 hikaru_output = static_library(
   'hikaru_output',
   'hikaru_output.c',
+  output_power_header,
   dependencies: [hikaru_dep, wayland_server_dep, wlroots_dep, pixman_dep],
   c_args: hikaru_wlroots_args
 )
@@ -57,7 +93,6 @@ hikaru_config_dep = declare_dependency(
   dependencies: [hikaru_dep, xkb_dep]
 )
 
-wayland_scanner = find_program('wayland-scanner')
 wayland_protocols = dependency('wayland-protocols')
 xdg_xml = wayland_protocols.get_variable(pkgconfig: 'pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml'
 protocols_dir = wayland_protocols.get_variable(pkgconfig: 'pkgdatadir')
@@ -232,9 +267,11 @@ if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
 
-hikaru_shell = static_library('hikaru_shell', ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c'],
+hikaru_shell = static_library('hikaru_shell',
+  ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c', 'hikaru_screencopy.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
-  content_type_protocol_code, tablet_header,
+  content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
+  screencopy_protocol_code,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
@@ -255,11 +292,12 @@ hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
 hikaru_process_dep = declare_dependency(link_with: hikaru_process,
   include_directories: hikaru_inc, dependencies: wayland_server_dep)
 
+libinput_dep = dependency('libinput')
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
   cursor_shape_header, pointer_constraints_header, tablet_header,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep, libinput_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
-  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep])
+  dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep, libinput_dep])
 
 hikaru_runtime = executable(
   'hikaru',
@@ -283,4 +321,13 @@ install_data(
 install_data(
   meson.project_source_root() / 'data' / 'hikaru.conf',
   install_dir: get_option('sysconfdir') / 'hikaru'
+)
+install_data(
+  [
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-screenshot',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend'
+  ],
+  install_dir: get_option('bindir'),
+  install_mode: 'rwxr-xr-x'
 )

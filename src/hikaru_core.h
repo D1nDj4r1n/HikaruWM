@@ -37,6 +37,30 @@ enum hikaru_edge {
     HIKARU_EDGE_RIGHT = 1 << 3
 };
 
+enum hikaru_direction {
+    HIKARU_DIR_LEFT = 0,
+    HIKARU_DIR_DOWN,
+    HIKARU_DIR_UP,
+    HIKARU_DIR_RIGHT
+};
+
+struct hikaru_color {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+};
+
+struct hikaru_appearance {
+    int border_px;
+    int gap_inner;
+    int gap_outer;
+    struct hikaru_color background;
+    struct hikaru_color focused;
+    struct hikaru_color inactive;
+    struct hikaru_color unfocused;
+    struct hikaru_color urgent;
+};
+
 enum hikaru_input_mode {
     HIKARU_MODE_NORMAL = 0,
     HIKARU_MODE_MOVE,
@@ -139,6 +163,9 @@ struct hikaru_view {
     bool focused;
     bool minimized;
     bool close_requested;
+    bool urgent;
+    int tile_order;
+    int tile_span;
 };
 
 typedef enum hikaru_output_state {
@@ -204,13 +231,15 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_PRIMARY = 1 << 11,
     HIKARU_CHANGE_LOCKER = 1 << 12,
     HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
-    HIKARU_CHANGE_MARKS = 1 << 14
+    HIKARU_CHANGE_MARKS = 1 << 14,
+    HIKARU_CHANGE_EXEC = 1 << 15
 };
 
 struct hikaru_change_set {
     unsigned flags;
     int output_id;
     int view_id;
+    int command_index;
     uint64_t serial;
 };
 
@@ -226,6 +255,10 @@ struct hikaru_output {
     int layout_x;
     int layout_y;
     bool layout_explicit;
+    int inset_top;
+    int inset_right;
+    int inset_bottom;
+    int inset_left;
     hikaru_output_state state;
     hikaru_output_state previous_state;
     struct hikaru_output_config pending;
@@ -276,7 +309,10 @@ enum hikaru_action_type {
     HIKARU_ACTION_UNLOCK,
     HIKARU_ACTION_LOCKER,
     HIKARU_ACTION_RELOAD,
-    HIKARU_ACTION_RESIZE_EDGES
+    HIKARU_ACTION_RESIZE_EDGES,
+    HIKARU_ACTION_FOCUS_DIR,
+    HIKARU_ACTION_MOVE_DIR,
+    HIKARU_ACTION_EXEC
 };
 
 struct hikaru_action {
@@ -341,6 +377,7 @@ typedef struct hikaru_state {
     int mode_target;
     enum hikaru_lock_phase lock;
     struct hikaru_security_state security;
+    struct hikaru_appearance appearance;
     struct hikaru_focus focus;
     struct hikaru_input_state input;
 } hikaru_state;
@@ -431,6 +468,10 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
 bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase phase,
     struct hikaru_change_set *changes);
 bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mode,
+    struct hikaru_change_set *changes);
+bool hikaru_state_set_output_insets(struct hikaru_state *state, int output_id,
+    int top, int right, int bottom, int left, struct hikaru_change_set *changes);
+bool hikaru_state_view_set_urgent(struct hikaru_state *state, int view_id, bool urgent,
     struct hikaru_change_set *changes);
 
 #endif

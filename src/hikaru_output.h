@@ -10,6 +10,7 @@ struct wlr_backend;
 struct wlr_output;
 struct wlr_output_layout;
 struct wlr_output_manager_v1;
+struct wlr_output_power_manager_v1;
 struct wlr_renderer;
 struct wlr_scene;
 struct wlr_scene_output;
@@ -25,6 +26,9 @@ struct hikaru_output_adapter {
     struct wlr_scene *scene;
     struct wlr_scene_tree *content;
     struct wlr_output_manager_v1 *output_manager;
+    struct wlr_output_power_manager_v1 *power_manager;
+    struct wl_listener power_set_mode;
+    struct wl_listener power_destroy;
     struct wl_list outputs;
     struct wl_listener new_output;
     struct wl_listener backend_destroy;
@@ -73,5 +77,6 @@ bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
     const struct hikaru_change_set *changes);
 void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter);
 bool hikaru_output_is_protected(const struct hikaru_output_binding *binding);
+bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled);
 
 #endif

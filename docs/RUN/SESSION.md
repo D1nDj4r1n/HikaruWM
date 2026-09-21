@@ -1,6 +1,6 @@
 # Running a Hikaru Session
 
-Date: 2026-09-15
+Date: 2026-09-21
 
 ## What this session is
 
@@ -17,31 +17,135 @@ key to another unqualified command name.
 Search order: `HIKARU_CONFIG`, `$XDG_CONFIG_HOME/hikaru/hikaru.conf`,
 `~/.config/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.conf`, compiled defaults.
 
-Useful keys: `terminal`, `locker`, `xkb-layout`, `xkb-variant`, `xkb-options`,
-`repeat-rate`, `repeat-delay`, `sheets`, `layout`, `workspace`, `bind`.
+Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
+`xkb-variant`, `xkb-options`, `repeat-rate`, `repeat-delay`, `sheets`,
+`layout`, `workspace`, `bind`, `border`, `gap-inner`, `gap-outer`,
+`color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
+`color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
+`natural-scroll`, `disable-while-typing`, `middle-emulation`.
 
-Default bindings include sheet switch (`Super+1..9`), move to sheet
-(`Super+Shift+1..9`), workspace switch (`Super+Alt+1..8`), move to workspace
-(`Super+Ctrl+1..8`), minimize (`Super+n`), lock (`Super+o`), and reload
-(`Super+r`). Modal mark/group/sheet/workspace entry is documented in the
-sample file. The same user-model actions are available from `hikaructl action`
-for scripts and Neovim without a plugin framework. `hikaructl output-disable ID`
-and `output-enable ID` toggle outputs without a layout GUI.
+Commands are unqualified names plus literal arguments. A font line is not a
+configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
+layout, variant, and options apply at startup. A reload that changes them is
+rejected.
+
+The sample file [data/hikaru.conf](../../data/hikaru.conf) is the working
+daily configuration. Compiled defaults use the same bindings and Catppuccin
+colors, with border and gaps left at 0, layout `us`, and an empty cursor
+theme. Copy the sample to `~/.config/hikaru/hikaru.conf` before changing it.
+The sample sets `xkb-layout eu`. If that layout is not installed, keymap
+creation fails and Hikaru does not start; use `us` until `eu` is available.
+Sheet shortcuts follow keysyms, so a non-US layout can change shifted digits.
+
+Default bindings:
+
+| Keys | Action |
+| --- | --- |
+| Super+Return | Ghostty (`terminal`) |
+| Super+d | `wmenu-run` (`exec launcher`) |
+| Super+b | Firefox (`exec browser`) |
+| Super+e | `ghostty -e ranger` (`exec files`) |
+| Print | `hikaru-screenshot` |
+| Super+q, Super+Shift+q | Close the focused view |
+| Super+Shift+space, Super+s | Toggle floating |
+| Super+space, Super+c | Cycle layout |
+| Super+f | Fullscreen |
+| Super+h/j/k/l | Spatial focus left/down/up/right |
+| Super+Shift+h/j/k/l | Spatial move |
+| Super+1..9 | Sheets |
+| Super+Shift+1..9 | Move the focused view to that sheet |
+| Super+r | Resize mode |
+| Super+Shift+c | Reload configuration |
+| Super+Shift+m | Request the locker |
+| Super+Shift+Escape | Stop the compositor |
+
+Resize mode stays active. `h` shrinks width, `l` grows width, `j` grows
+height, and `k` shrinks height, each by 10 logical pixels. Escape returns to
+normal mode. Tiled split windows only change column width; `j` and `k` do
+nothing there. Floating windows change geometry. Groups, marks, maximize, and
+minimize remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
+
+`hikaructl action` exposes the same Core actions, including `focus-left` and
+`move-right`. It cannot run `exec`. `hikaructl output-disable ID` and
+`output-enable ID` toggle outputs and are refused while locked.
+`hikaructl output-power off|on` blanks or restores every output and is allowed
+while locked.
+
+Replace the launcher without recompiling:
+
+```text
+exec launcher fuzzel
+bind Super+d exec launcher
+```
+
+A missing executable is logged and is not replaced with another program.
 
 ## Locking
 
-`Super+o` or `hikaructl lock` spawn the configured locker (default `swaylock`).
-The compositor does not lock until an `ext-session-lock-v1` client connects.
-Core requests normal clients hidden and input withheld while locking/locked.
-The current acknowledgement does not wait for protected frames on every output;
-see [the release blocker](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Do not use this tree's lock-before-sleep as protection for the primary session.
+`Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
+`swaylock`) and reply `locker-requested`. The compositor does not lock until
+an `ext-session-lock-v1` client connects and protected presentation is
+established. Core hides normal clients and withholds their input while
+locking or locked. See
+[the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
+Spawning `swaylock` is not a completed lock. Do not use this tree's
+lock-before-sleep as protection for the primary session until a physical run
+records `lock=locked` before suspend.
+
+## External session programs
+
+Hikaru runs without a panel, a notification daemon, or a wallpaper process.
+Optional helpers live in [data/scripts](../../data/scripts) and install into
+the bindir:
+
+- `hikaru-screenshot` runs `grim` and writes
+  `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`. The filename
+  includes the time, nanoseconds, and process id. Hikaru does not build that
+  name and does not invoke a shell to do it.
+- `hikaru-autostart` starts `swaybg` when `HIKARU_WALLPAPER` or
+  `/home/aiden/wallpaper/344070.jpg` exists, then optional `mako` and
+  `swayidle`. Uncomment `autostart hikaru-autostart` to use it. It runs once
+  per session, after `WAYLAND_DISPLAY` exists, and not again on reload.
+- `hikaru-suspend` requests the locker, polls `hikaructl security` for
+  `lock=locked`, and only then runs `systemctl suspend`. Otherwise it exits
+  without suspending.
+
+Idle timeouts in the helper are 600 seconds to request lock, 900 seconds to
+power outputs off, restore on resume, and 1800 seconds to attempt suspend.
+Closing the laptop lid is logind policy, not a Hikaru binding, and has not
+been tested. Do not run `swaymsg` from these scripts.
+
+## Daily use
+
+1. Install the Arch packages listed in [operations](../OPS/OPERATIONS.md).
+2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
+3. Confirm `xkb-layout` matches an installed layout.
+4. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
+   login session for the first runs.
+5. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
+   with Super+b. Super+e opens Ranger inside Ghostty when both programs exist.
+6. Reload with Super+Shift+c. An invalid file keeps the running session.
+7. Leave Sway installed. Switch back by selecting the Sway session at the
+   greeter, or by returning to the TTY that is running Sway.
+
+## Recovery through a TTY
+
+Before changing the greeter default, confirm a text console works: Ctrl+Alt+F3
+(or another free VT), log in, and confirm `loginctl` and `systemctl` respond.
+From that console, `loginctl terminate-session` on the Hikaru session or
+`pkill -x hikaru` stops this compositor. It does not remove Sway. If the
+graphical session will not return, start Sway from that console with the
+existing Sway configuration. Do not edit the Sway configuration as part of
+trying Hikaru.
 
 ## Known session limits
 
-This tree has headless protocol and Core tests. It does not record Ghostty or
-Firefox interactive use, physical hotplug, suspend/resume, GPU scanout, or
-battery measurements. Do not treat it as a certified daily driver.
+Headless tests cover configuration, directional layout, resize, layer shell,
+SHM screencopy, output-power IPC, and the suspend helper's refusal while
+unlocked. They do not record Ghostty or Firefox interactive use, physical
+hotplug, lid close, suspend/resume, GPU scanout, or battery measurements.
+Tiled vertical resize is not implemented. Do not treat this tree as a
+certified daily driver, and do not claim it uses less power than Sway.
 
 ## Isolated evaluation inside Sway
 
@@ -67,8 +171,12 @@ Use the README's supported dependency version; it is not guaranteed to match
 the currently installed Arch or Void package.
 
 In an outer terminal, use the sample configuration without replacing the user's
-existing config. Preserve WAYLAND_DISPLAY so the nested backend can reach Sway;
-clear the parent X11 DISPLAY explicitly until the environment fix is integrated:
+existing config or the Sway configuration. Preserve WAYLAND_DISPLAY so the
+nested backend can reach Sway. Hikaru clears an inherited X11 `DISPLAY` itself;
+clearing it in the command as well keeps the parent X server out of the nested
+environment. The sample requests `xkb-layout eu`. If that layout is missing,
+copy the sample, set `xkb-layout us`, and point `HIKARU_CONFIG` at the copy.
+Do not uncomment `autostart` until swayidle and the locker are intended:
 
 ```sh
 env -u DISPLAY WLR_BACKENDS=wayland HIKARU_CONFIG="$PWD/data/hikaru.conf" \
