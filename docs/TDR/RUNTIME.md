@@ -282,7 +282,9 @@ Shell metacharacters, slashes, and command substitution are rejected at parse
 time. A `bind` of `exec NAME` stores the command index; the input adapter
 looks up that argv and calls `posix_spawnp`. IPC `action` cannot select
 `exec`. A missing executable logs `Hikaru: cannot launch %s (%s)` and is not
-replaced with another program.
+replaced with another program. Compiled defaults name `launcher`, `browser`,
+and `screenshot`. Additional names are ordinary configuration entries. Hikaru
+does not special-case any terminal application.
 
 `terminal` and `locker` remain single unqualified names. `autostart` is either
 one absolute path with no `..` segment, executed with `posix_spawn` (the kernel

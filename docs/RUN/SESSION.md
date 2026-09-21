@@ -44,7 +44,6 @@ Default bindings:
 | Super+Return | Ghostty (`terminal`) |
 | Super+d | `wmenu-run` (`exec launcher`) |
 | Super+b | Firefox (`exec browser`) |
-| Super+e | `ghostty -e ranger` (`exec files`) |
 | Print | `hikaru-screenshot` |
 | Super+q, Super+Shift+q | Close the focused view |
 | Super+Shift+space, Super+s | Toggle floating |
@@ -79,6 +78,10 @@ bind Super+d exec launcher
 ```
 
 A missing executable is logged and is not replaced with another program.
+Super+e is unbound. Add another `exec` name and `bind` in the configuration
+file when a further program should start from a key. Terminal programs,
+including Yazi, are started from Ghostty. Hikaru has no file-manager binding
+and no program-specific handling for them.
 
 ## Locking
 
@@ -123,7 +126,7 @@ been tested. Do not run `swaymsg` from these scripts.
 4. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
    login session for the first runs.
 5. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
-   with Super+b. Super+e opens Ranger inside Ghostty when both programs exist.
+   with Super+b. Start Yazi from that Ghostty session.
 6. Reload with Super+Shift+c. An invalid file keeps the running session.
 7. Leave Sway installed. Switch back by selecting the Sway session at the
    greeter, or by returning to the TTY that is running Sway.

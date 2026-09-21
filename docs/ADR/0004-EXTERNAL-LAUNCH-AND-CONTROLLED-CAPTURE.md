@@ -5,8 +5,9 @@ Status: Accepted for the current implementation, not a release certification.
 
 ## Context
 
-The daily session needs a launcher, a browser, a file view inside the terminal,
-screenshots, a wallpaper, and notifications. Those programs are external.
+The daily session needs a launcher, a browser, screenshots, a wallpaper, and
+notifications. Those programs are external. Terminal applications are started
+from the terminal. Hikaru does not special-case them.
 Hikaru must start them from trusted local configuration without turning IPC
 or the configuration file into a shell.
 

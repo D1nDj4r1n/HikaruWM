@@ -27,12 +27,13 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
+    assert(config.command_count == 3);
     assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
-    assert(strcmp(config.commands[2].argv[0], "ghostty") == 0);
-    assert(strcmp(config.commands[2].argv[1], "-e") == 0);
-    assert(strcmp(config.commands[2].argv[2], "ranger") == 0);
+    assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_Print, &action));
-    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 2);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_r, &action));
     assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_RESIZE);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_h, &action));
@@ -85,23 +86,21 @@ static void test_defaults_and_parse(void) {
     assert(!hikaru_config_parse(&config, "bind Super+a close\nbind Super+a close\n"));
     assert(strstr(config.error, "duplicate") != NULL);
     assert(hikaru_config_parse(&config,
-        "exec files ghostty -e ranger\n"
-        "bind Super+e exec files\n"));
-    assert(config.command_count >= 1);
-    assert(strcmp(config.commands[config.command_count - 1].name, "files") != 0 ||
-        config.commands[2].argc == 3);
+        "exec notes ghostty -e nvim\n"
+        "bind Super+e exec notes\n"));
     {
-        int files = -1;
+        int notes = -1;
         for (int index = 0; index < config.command_count; ++index) {
-            if (strcmp(config.commands[index].name, "files") == 0) {
-                files = index;
+            if (strcmp(config.commands[index].name, "notes") == 0) {
+                notes = index;
             }
         }
-        assert(files >= 0 && config.commands[files].argc == 3);
-        assert(strcmp(config.commands[files].argv[0], "ghostty") == 0);
-        assert(strcmp(config.commands[files].argv[2], "ranger") == 0);
+        assert(notes >= 0 && config.commands[notes].argc == 3);
+        assert(strcmp(config.commands[notes].argv[0], "ghostty") == 0);
+        assert(strcmp(config.commands[notes].argv[1], "-e") == 0);
+        assert(strcmp(config.commands[notes].argv[2], "nvim") == 0);
         assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
-        assert(action.type == HIKARU_ACTION_EXEC && action.target_id == files);
+        assert(action.type == HIKARU_ACTION_EXEC && action.target_id == notes);
     }
     assert(hikaru_config_parse(&config, "border 2\ngap-inner 8\ngap-outer 4\ncolor-focused #89b4fa\n"));
     assert(config.appearance.border_px == 2 && config.appearance.gap_inner == 8);
@@ -233,8 +232,15 @@ static void test_sample_configuration(const char *path) {
     assert(config.appearance.background.r == 0x1e && config.appearance.focused.b == 0xfa);
     assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);
     assert(config.tap_to_click && config.natural_scroll && config.disable_while_typing && config.middle_emulation);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
+    assert(action.type == HIKARU_ACTION_TERMINAL);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
-    assert(action.type == HIKARU_ACTION_EXEC);
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
+    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_b, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 1);
+    assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);

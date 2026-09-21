@@ -38,7 +38,7 @@ this tree rejects a 0.18 or 0.19 install even when the package is simply called
 Session programs, installed by the user and not by `meson install`:
 
 ```text
-ghostty firefox wmenu grim swaybg mako swaylock swayidle ranger
+ghostty firefox wmenu grim swaybg mako swaylock swayidle
 ```
 
 `fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono

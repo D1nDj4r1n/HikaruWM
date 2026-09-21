@@ -125,8 +125,9 @@ Optional XWayland must be validated independently and remain removable.
 
 Implemented in this tree, and covered by the Clang debug suite recorded as E34:
 
-- Named `exec` commands and bindings for `wmenu-run`, Firefox, `ghostty -e ranger`,
-  and `hikaru-screenshot`, using `posix_spawnp` with no shell. IPC cannot run them.
+- Named `exec` commands and bindings for `wmenu-run`, Firefox, and
+  `hikaru-screenshot`, using `posix_spawnp` with no shell. IPC cannot run them.
+  Further commands are ordinary configuration. Hikaru has no file-manager binding.
 - Spatial focus and movement, sheet keys, floating toggle, and resize mode.
   Tiled resize changes column spans only; vertical tiled resize returns false.
 - Layer shell v4, lock-gated SHM screencopy, and output power through Core.

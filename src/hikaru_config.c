@@ -74,11 +74,9 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
     const char *launcher[] = {"wmenu-run"};
     const char *browser[] = {"firefox"};
-    const char *files[] = {"ghostty", "-e", "ranger"};
     const char *screenshot[] = {"hikaru-screenshot"};
     add_exec(config, "launcher", launcher, 1);
     add_exec(config, "browser", browser, 1);
-    add_exec(config, "files", files, 3);
     add_exec(config, "screenshot", screenshot, 1);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
@@ -88,8 +86,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_Return, HIKARU_ACTION_TERMINAL, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_d, HIKARU_ACTION_EXEC, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_b, HIKARU_ACTION_EXEC, 1);
-    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_e, HIKARU_ACTION_EXEC, 2);
-    add_binding(config, 0, XKB_KEY_Print, HIKARU_ACTION_EXEC, 3);
+    add_binding(config, 0, XKB_KEY_Print, HIKARU_ACTION_EXEC, 2);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Q, HIKARU_ACTION_CLOSE, 0);
