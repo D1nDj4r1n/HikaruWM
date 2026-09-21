@@ -64,6 +64,31 @@ static bool ipc_token_is_safe(const char *token) {
     return true;
 }
 
+/* Percent-encodes a Core-owned, client-controlled string (title, app_id, name) so it
+ * fits as one space-delimited key=value token in the line-oriented IPC reply: every
+ * byte outside printable non-space ASCII, plus '%', '=' and '\\', becomes %XX. redact
+ * suppresses the content entirely for callers that only want structure, not values. */
+static const char *ipc_token(char *buffer, const char *source, size_t source_size, bool redact) {
+    if (redact) {
+        return "[redacted]";
+    }
+    static const char hex_digits[] = "0123456789ABCDEF";
+    const size_t length = strnlen(source, source_size);
+    size_t used = 0;
+    for (size_t index = 0; index < length; ++index) {
+        const unsigned char byte = (unsigned char)source[index];
+        if (byte > ' ' && byte < 0x7f && byte != '%' && byte != '=' && byte != '\\') {
+            buffer[used++] = (char)byte;
+        } else {
+            buffer[used++] = '%';
+            buffer[used++] = hex_digits[byte >> 4];
+            buffer[used++] = hex_digits[byte & 0x0f];
+        }
+    }
+    buffer[used] = '\0';
+    return buffer;
+}
+
 static bool ipc_parse_count(const char *text, int minimum, int maximum, int *value) {
     if (text == NULL || text[0] == '\0' || value == NULL) {
         return false;
@@ -248,6 +273,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         if (_n < 0 || (size_t)_n >= reply_size - used) return -1; \
         used += (size_t)_n; \
     } while (0)
+    if (redact && (strcmp(command, "lock") == 0 || strcmp(command, "reload") == 0 ||
+            (strncmp(command, "action", 6) == 0 && (command[6] == '\0' || command[6] == ' ')) ||
+            strncmp(command, "output-disable", 14) == 0 || strncmp(command, "output-enable", 13) == 0)) {
+        APPEND("ERR redacted-inspection-only\n");
+        return (int)used;
+    }
     if (strcmp(command, "state") == 0) {
         APPEND("name=Hikaru valid=%d lock=%s mode=%s clients=%d surfaces=%d views=%d "
             "outputs=%d workspaces=%d sheets=%d groups=%d marks=%d selection=%d primary=%d\nOK\n",
@@ -271,7 +302,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             }
             APPEND("output id=%d name=%s state=%d enabled=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
                 "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
-                output->id, output->name, output->state,
+                output->id, ipc_token(token, output->name, sizeof(output->name), redact), output->state,
                 output->state == HIKARU_OUTPUT_ACTIVE, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,

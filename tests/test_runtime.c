@@ -94,7 +94,6 @@ struct test_client {
     unsigned im_releases[768];
     bool pointer_locked;
     bool pointer_confined;
-    unsigned pointer_motions;
     double relative_dx;
     double relative_dy;
     unsigned swipe_begins;
@@ -212,8 +211,8 @@ static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time
     struct test_client *client = data;
     (void)pointer;
     (void)time;
-    (void)position_x;
-    (void)position_y;
+    client->pointer_x = wl_fixed_to_double(position_x);
+    client->pointer_y = wl_fixed_to_double(position_y);
     client->pointer_motions += 1;
 }
 

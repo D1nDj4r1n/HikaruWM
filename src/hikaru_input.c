@@ -382,6 +382,14 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
             surface = hikaru_lock_focus_surface(adapter->shell->lock);
             surface_x = 0;
             surface_y = 0;
+            if (surface != NULL) {
+                struct surface_location location = { .surface = surface };
+                wlr_scene_node_for_each_buffer(&adapter->shell->outputs->scene->tree.node, locate_surface, &location);
+                if (location.found) {
+                    surface_x = core->input.pointer_x - location.x;
+                    surface_y = core->input.pointer_y - location.y;
+                }
+            }
         }
     }
     struct hikaru_action pointed = {
