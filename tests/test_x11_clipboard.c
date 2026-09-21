@@ -805,7 +805,7 @@ int main(void) {
     runtime.shell.lock = &runtime.lock;
     assert(hikaru_xwayland_init(&runtime.xwayland, &runtime.shell));
     assert(runtime.xwayland.server != NULL);
-    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     wlr_keyboard_init(&runtime.keyboard, &keyboard_impl, "Hikaru clipboard test keyboard");

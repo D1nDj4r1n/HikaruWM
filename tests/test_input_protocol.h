@@ -14,7 +14,8 @@ enum test_input_command {
     TEST_INPUT_REMOVE_POINTER,
     TEST_INPUT_SWIPE,
     TEST_INPUT_PINCH,
-    TEST_INPUT_HOLD
+    TEST_INPUT_HOLD,
+    TEST_INPUT_OUTPUT_CONFIGURATION
 };
 
 struct test_input_request {

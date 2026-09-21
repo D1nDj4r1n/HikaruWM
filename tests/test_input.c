@@ -227,6 +227,40 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         wl_signal_emit_mutable(&runtime->input.cursor->events.hold_end, &end);
         break;
     }
+    case TEST_INPUT_OUTPUT_CONFIGURATION: {
+        struct hikaru_output *output = &runtime->core.outputs[0];
+        struct hikaru_output_config config = {
+            .refresh_mhz = output->refresh_mhz,
+            .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit
+        };
+        switch (request.code) {
+        case 0:
+        case 1:
+            /* Rotated 90 and scaled x2: 1200x800 physical becomes 400x600 logical,
+             * explicitly repositioned so local-coordinate translation is exercised too. */
+            config.width = 1200; config.height = 800;
+            config.scale = 2.0f; config.transform = HIKARU_TRANSFORM_90; config.enabled = true;
+            config.x = 200; config.y = 100; config.custom_position = true;
+            break;
+        case 2:
+            /* Disable without otherwise changing the pending mode/transform/scale. */
+            config.width = output->width; config.height = output->height;
+            config.scale = output->scale; config.transform = output->transform; config.enabled = false;
+            break;
+        case 3:
+            /* Back to the original single-output default: packed placement. */
+            config.width = 800; config.height = 600;
+            config.scale = 1.0f; config.transform = HIKARU_TRANSFORM_NORMAL; config.enabled = true;
+            config.x = 0; config.y = 0; config.custom_position = false;
+            break;
+        default:
+            assert(false);
+        }
+        struct hikaru_change_set changes;
+        assert(hikaru_state_prepare_output(&runtime->core, output->id, &config, &changes));
+        assert(hikaru_output_reconcile(&runtime->outputs, &changes));
+        break;
+    }
     }
     assert(hikaru_state_is_valid(&runtime->core));
     const int focus_index = runtime->core.focus.view_index;
@@ -280,7 +314,7 @@ int main(int argc, char **argv) {
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
     assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
     runtime.shell.lock = &runtime.lock;
-    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL));
+    assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {

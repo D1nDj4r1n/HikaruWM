@@ -115,19 +115,19 @@ static void input_lock_configure(void *data, struct ext_session_lock_surface_v1 
     state->configures += 1;
 }
 
-static void input_lock_locked(void *data, struct ext_session_lock_v1 *lock) {
+static void lock_input_locked(void *data, struct ext_session_lock_v1 *lock) {
     struct lock_input_state *state = data;
     (void)lock;
     state->locked = true;
 }
 
-static void input_lock_finished(void *data, struct ext_session_lock_v1 *lock) {
+static void lock_input_finished(void *data, struct ext_session_lock_v1 *lock) {
     (void)data; (void)lock;
     assert(false);
 }
 
 static const struct ext_session_lock_v1_listener lock_input_listener = {
-    .locked = input_lock_locked, .finished = input_lock_finished
+    .locked = lock_input_locked, .finished = lock_input_finished
 };
 static const struct ext_session_lock_surface_v1_listener lock_input_surface_listener = {
     .configure = input_lock_configure

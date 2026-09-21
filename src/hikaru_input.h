@@ -13,6 +13,7 @@ struct xkb_keymap;
 
 struct hikaru_input_adapter {
     struct hikaru_shell_adapter *shell;
+    struct hikaru_processes *processes;
     struct hikaru_config *config;
     struct hikaru_config owned_config;
     void (*on_reload)(void *data);
@@ -66,6 +67,7 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_config *config, struct hikaru_processes *processes);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
 bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
+void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 void hikaru_spawn_unqualified(const char *command);
 
 #endif
