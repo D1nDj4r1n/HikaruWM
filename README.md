@@ -15,11 +15,11 @@ The current tree adds named `exec` bindings, spatial focus and movement,
 resize mode, layer shell, a lock-gated SHM screencopy global, output-power
 control, and a logind adapter that publishes `LockedHint` only after Core
 LOCKED. Stasis is the idle manager. `hyprland-lock-notify-v1` is not advertised.
-Clang 18 debug `meson test` passed 27/27 on this slice. GCC 13.3 ASan/UBSan
-(`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) also passed 27/27,
-including session lock protocol and LeakSanitizer on the input and
-desktop-tool clients. GCC release and `-fanalyzer` were not rerun. See the
-gate ledger.
+Clang 18 debug `meson test` passed 28/28 on this slice. GCC 13.3 ASan/UBSan
+(`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) also passed 28/28,
+including session lock protocol, the logind adapter, and LeakSanitizer on the
+input and desktop-tool clients. GCC release and `-fanalyzer` were not rerun.
+See the gate ledger.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
