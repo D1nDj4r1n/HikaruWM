@@ -1,7 +1,9 @@
 # Session Idle and Power Stack
 
 Date: 2026-09-22
-Status: Accepted for the current implementation, not a hardware certification.
+Status: Superseded by [0006-STASIS-AND-LOGIND](0006-STASIS-AND-LOGIND.md) for
+idle-manager choice and lock-before-sleep signalling. Kept as the record of the
+hypridle / `hyprland-lock-notify-v1` slice.
 
 ## Context
 
@@ -13,7 +15,7 @@ helpers used swaylock, swaybg, and swayidle, and `hikaru-suspend` polled
 absent. `inhibit_sleep=1` releases the delay inhibitor when `before_sleep_cmd`
 is launched, which is not lock confirmation.
 
-## Decision
+## Decision (historical)
 
 - Keep waylock, wbg, hypridle, wlopm, TLP, systemd-logind, and PowerTOP outside
   Core. Do not add Sway session utilities or the Hyprland compositor.
@@ -38,13 +40,8 @@ is launched, which is not lock confirmation.
 - TLP and logind drop-ins are examples installed under `$datadir/hikaru/session`.
   meson install does not modify `/etc/systemd/logind.conf.d` or `/etc/tlp.d`.
 
-## Consequences
+## Consequences (historical)
 
-- Lock-before-suspend is race-free only when waylock, hypridle, and lock-notify
-  are present. If waylock never presents, logind may still sleep after
-  `InhibitDelayMaxSec` (commonly 5 s). That is a remaining host-level risk.
-- `loginctl lock-session` is handled by hypridle's Session.Lock listener, which
-  runs `lock_cmd`. Hikaru does not subscribe to logind D-Bus itself.
-- Headless tests cover lock-notify, sandbox hiding, helper arguments, and
-  suspend refusal. waylock, wbg, hypridle, wlopm, lid, resume, TLP, and battery
-  behavior remain unvalidated on hardware.
+- That lock-notify global existed only to support hypridle `inhibit_sleep=3`.
+- Stasis 1.6 uses foreground locker tracking and login1 `LockedHint` instead.
+  See ADR 0006.

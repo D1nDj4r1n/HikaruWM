@@ -1681,8 +1681,7 @@ static bool hikaru_global_filter(const struct wl_client *client, const struct wl
         strcmp(name, "zwp_input_method_manager_v2") != 0 &&
         strcmp(name, "wp_security_context_manager_v1") != 0 &&
         strcmp(name, "zwlr_screencopy_manager_v1") != 0 &&
-        strcmp(name, "zwlr_output_power_manager_v1") != 0 &&
-        strcmp(name, "hyprland_lock_notifier_v1") != 0;
+        strcmp(name, "zwlr_output_power_manager_v1") != 0;
 }
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,

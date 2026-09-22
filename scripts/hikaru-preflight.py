@@ -40,7 +40,7 @@ def main():
         for program in ("hikaru", "hikaructl"):
             path = args.build_dir / "src" / program
             check(path.is_file() and os.access(path, os.X_OK), f"built {path}")
-        for program in ("ghostty", "nvim", "firefox", "waylock", "hypridle", "wbg", "wlopm"):
+        for program in ("ghostty", "nvim", "firefox", "waylock", "stasis", "wbg", "wlopm", "brightnessctl"):
             check(shutil.which(program) is not None, f"daily-use target {program} available")
         runtime = os.environ.get("XDG_RUNTIME_DIR", "")
         try:

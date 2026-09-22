@@ -20,9 +20,10 @@ required for sanitizer linking on some toolchains.
 
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
 `hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
-`/etc/hikaru/hikaru.conf`, `/etc/hikaru/hypridle.conf`, and example session
+`/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`, and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
-not modify logind or TLP. Distribution packaging beyond Meson is not provided.
+not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
+provided.
 
 Ubuntu build packages used for the current tree are in the README. They include
 `libinput-dev` because the input adapter calls libinput directly. Arch Linux
@@ -40,19 +41,21 @@ Session programs, installed by the user and not by `meson install`:
 Ubuntu 24.04 packages that exist in noble:
 
 ```bash
-sudo apt-get install wlopm tlp powertop
+sudo apt-get install wlopm tlp powertop brightnessctl
 ```
 
-`waylock`, `wbg`, and `hypridle` are not in Ubuntu 24.04. Build them from
-upstream (waylock from ifreund, wbg from dnkl, hypridle from hyprwm) or install
-distribution packages on a release that ships them. Do not substitute swaylock,
-swaybg, or swayidle. Do not enable power-profiles-daemon, TuneD, or auto-cpufreq
-alongside TLP. This tree did not install those packages on the development host.
+`waylock`, `wbg`, `stasis`, `uwsm`, and `tuigreet` are not in Ubuntu 24.04.
+Build them from upstream (waylock from ifreund, wbg from dnkl, Stasis 1.6.x
+from saltnpepper97, uwsm from Vladimir-csp, tuigreet from tuigreet) or install
+distribution packages on a release that ships them. Do not substitute
+swaylock, swaybg, swayidle, hypridle, or hyprlock. Do not enable
+power-profiles-daemon, TuneD, auto-cpufreq, or system76-power alongside TLP.
+This tree did not install those packages on the development host.
 
 Arch Linux session packages, documented here and not installed by the build:
 
 ```text
-ghostty firefox wmenu grim wbg waylock hypridle wlopm tlp powertop
+ghostty firefox wmenu grim wbg waylock stasis wlopm tlp powertop brightnessctl
 ```
 
 `fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
@@ -113,18 +116,19 @@ replies `ERR`.
 - Lock-client death while LOCKED keeps the session locked with contents hidden.
 - Missing `Xwayland` is non-fatal for native Wayland clients. Inherited
   `DISPLAY` is cleared; XWayland publishes its reserved display when created.
-- Missing waylock, hypridle, wbg, wlopm, or TLP is non-fatal for the compositor.
-  Autostart logs the gap. Idle lock and lock-before-suspend are not secure
-  without waylock and hypridle.
+- Missing waylock, Stasis, wbg, wlopm, brightnessctl, or TLP is non-fatal for
+  the compositor. Autostart logs the gap. Idle lock and lock-before-suspend are
+  not secure without waylock and Stasis.
 
 ## Session and power monitoring
 
 | What | How it is detected | Consequence | Action |
 | --- | --- | --- | --- |
 | Session not locked | `hikaructl security` without `lock=locked` | Desktop remains visible; suspend helpers refuse | Start waylock / `hikaructl lock`; do not kill the compositor to "fix" lock |
-| waylock missing | Autostart and `hikaru-lock` stderr | Idle lock and lock-before-sleep will not complete | Install waylock; do not fall back to swaylock |
-| hypridle missing | Autostart stderr | No idle timers | Install hypridle and the Hikaru config path |
-| Duplicate hypridle | Two idle timers | Races, extra suspends | Disable the user unit or the autostart line, not both active |
+| waylock missing | Autostart and `hikaru-lock` stderr | Idle lock and lock-before-sleep will not complete | Install waylock; do not fall back to swaylock or hyprlock |
+| Stasis missing | Autostart stderr | No idle timers | Install Stasis 1.6.x and the Hikaru `stasis.rune` path |
+| Duplicate Stasis | Two idle timers | Races, extra suspends | Disable the user unit or the autostart line, not both active |
+| libsystemd / logind missing | Compositor stderr | No delay inhibit / LockedHint | Rebuild with libsystemd; lock still works, managed suspend may race |
 | Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Start a replacement locker; TTY terminate if recovery is required |
 | Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
 | logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep |

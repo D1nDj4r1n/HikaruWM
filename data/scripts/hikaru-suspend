@@ -1,7 +1,8 @@
 #!/bin/sh
 # Suspend only when the session-lock protocol already reports locked.
 # Do not poll, sleep, or treat a locker process as evidence.
-# Idle lock-before-suspend uses hypridle inhibit_sleep=3 and lock-notify.
+# Idle and lid lock-before-suspend use compositor login1 delay inhibit
+# plus LockedHint after protected presentation.
 set -eu
 
 if ! command -v hikaructl >/dev/null 2>&1; then

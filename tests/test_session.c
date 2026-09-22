@@ -32,7 +32,6 @@ struct session_globals {
     bool has_layer_shell;
     bool has_screencopy;
     bool has_output_power;
-    bool has_lock_notify;
     uint32_t configure_serial;
     bool configured;
 };
@@ -126,8 +125,6 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->has_screencopy = true;
     } else if (strcmp(interface, "zwlr_output_power_manager_v1") == 0) {
         client->has_output_power = true;
-    } else if (strcmp(interface, "hyprland_lock_notifier_v1") == 0) {
-        client->has_lock_notify = true;
     }
     (void)version;
 }
@@ -365,7 +362,6 @@ int main(int argc, char **argv) {
     assert(client.compositor && client.shm && client.wm_base && client.content && client.security);
     assert(client.has_layer_shell && client.has_screencopy && client.has_output_power);
     assert(client.has_lock && client.has_output_manager && client.has_input_method && client.has_security);
-    assert(client.has_lock_notify);
 
     char *security = run_ctl(argv[2], "security");
     assert(strstr(security, "sandbox_filter=1") != NULL);
@@ -716,7 +712,6 @@ int main(int argc, char **argv) {
     assert(!nested.has_lock && !nested.has_output_manager && !nested.has_input_method && !nested.has_security);
     assert(nested.has_layer_shell);
     assert(!nested.has_screencopy && !nested.has_output_power);
-    assert(!nested.has_lock_notify);
     assert(nested.security == NULL);
 
     if (nested.content != NULL) {

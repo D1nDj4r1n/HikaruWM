@@ -48,11 +48,12 @@ ambiguous.
 - Output power uses the wlroots manager. `set_mode` and `hikaructl output-power`
   go through Core enable and are allowed while locked. `output-disable` stays
   refused while locked.
-- Idle timeouts and suspend stay in external hypridle, wlopm, and logind.
+- Idle timeouts and suspend stay in external Stasis, wlopm, and logind.
   `hikaru-suspend` runs only after `hikaructl security` reports `lock=locked`.
-  Spawning waylock is not that report. Hikaru does not take a logind delay
-  inhibitor and does not handle the lid switch itself. hypridle does, using
-  lock-notify.
+  Spawning waylock is not that report. When libsystemd is present, Hikaru takes
+  a logind delay inhibitor while unlocked and publishes `LockedHint` only after
+  Core LOCKED. logind handles the lid switch. See
+  [ADR 0006](0006-STASIS-AND-LOGIND.md).
 - Compiled defaults keep border width and gaps at 0 so existing geometry tests
   stay valid. The sample configuration sets Catppuccin Mocha colors, a 2 px
   border, 8 px inner gaps, and 4 px outer gaps. Keyboard layout remains

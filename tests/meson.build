@@ -95,11 +95,13 @@ test('locked IME keyboard and pointer routing', test_input,
 test_lock = executable('test_lock', 'test_lock.c',
   session_lock_client_header,
   session_lock_protocol_code,
-  lock_notify_client_header,
-  lock_notify_protocol_code,
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
+
+test_logind = executable('test_logind', 'test_logind.c',
+  dependencies: hikaru_logind_dep, c_args: ['-UNDEBUG'])
+test('logind adapter lifecycle', test_logind, timeout: 10)
 
 test_lock_presentation = executable('test_lock_presentation', 'test_lock_presentation.c',
   dependencies: hikaru_shell_dep, c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG'])
@@ -149,7 +151,7 @@ test('session lock and idle helpers', find_program('sh'),
     files('test_session_helpers.sh'),
     meson.project_source_root() / 'data/scripts/hikaru-lock',
     meson.project_source_root() / 'data/scripts/hikaru-autostart',
-    meson.project_source_root() / 'data/hypridle.conf'
+    meson.project_source_root() / 'data/stasis.rune'
   ])
 
 test_application = executable('test_application', 'test_application.c',

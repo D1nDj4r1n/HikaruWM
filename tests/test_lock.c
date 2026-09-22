@@ -13,95 +13,6 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
-#include "hyprland-lock-notify-v1-client-protocol.h"
-
-struct notify_client {
-    struct wl_registry *registry;
-    struct hyprland_lock_notifier_v1 *notifier;
-    struct hyprland_lock_notification_v1 *notification;
-    int locked_count;
-    int unlocked_count;
-};
-
-static void notify_locked(void *data, struct hyprland_lock_notification_v1 *notification) {
-    struct notify_client *client = data;
-    (void)notification;
-    client->locked_count += 1;
-}
-
-static void notify_unlocked(void *data, struct hyprland_lock_notification_v1 *notification) {
-    struct notify_client *client = data;
-    (void)notification;
-    client->unlocked_count += 1;
-}
-
-static const struct hyprland_lock_notification_v1_listener notify_listener = {
-    .locked = notify_locked, .unlocked = notify_unlocked
-};
-
-static void notify_registry_global(void *data, struct wl_registry *registry, uint32_t name,
-        const char *interface, uint32_t version) {
-    struct notify_client *client = data;
-    (void)version;
-    if (strcmp(interface, hyprland_lock_notifier_v1_interface.name) == 0) {
-        client->notifier = wl_registry_bind(registry, name, &hyprland_lock_notifier_v1_interface, 1);
-    }
-}
-
-static void notify_registry_remove(void *data, struct wl_registry *registry, uint32_t name) {
-    (void)data;
-    (void)registry;
-    (void)name;
-}
-
-static const struct wl_registry_listener notify_registry_listener = {
-    .global = notify_registry_global, .global_remove = notify_registry_remove
-};
-
-static void connect_notify(struct notify_client *client, struct wl_display **display_out) {
-    struct wl_display *display = wl_display_connect(NULL);
-    assert(client != NULL);
-    memset(client, 0, sizeof(*client));
-    assert(display != NULL);
-    client->registry = wl_display_get_registry(display);
-    assert(wl_registry_add_listener(client->registry, &notify_registry_listener, client) == 0);
-    assert(wl_display_roundtrip(display) >= 0);
-    assert(client->notifier != NULL);
-    client->notification = hyprland_lock_notifier_v1_get_lock_notification(client->notifier);
-    assert(hyprland_lock_notification_v1_add_listener(client->notification, &notify_listener, client) == 0);
-    assert(wl_display_roundtrip(display) >= 0);
-    *display_out = display;
-}
-
-static void disconnect_notify(struct wl_display *display, struct notify_client *client) {
-    if (client->notification != NULL) {
-        hyprland_lock_notification_v1_destroy(client->notification);
-        client->notification = NULL;
-    }
-    if (client->notifier != NULL) {
-        hyprland_lock_notifier_v1_destroy(client->notifier);
-        client->notifier = NULL;
-    }
-    if (client->registry != NULL) {
-        wl_registry_destroy(client->registry);
-        client->registry = NULL;
-    }
-    if (display != NULL) {
-        wl_display_disconnect(display);
-    }
-}
-
-static void wait_notify_counts(struct wl_display *display, struct notify_client *client,
-        int locked, int unlocked) {
-    for (int attempt = 0; attempt < 80; ++attempt) {
-        if (client->locked_count == locked && client->unlocked_count == unlocked) {
-            return;
-        }
-        assert(wl_display_roundtrip(display) >= 0);
-    }
-    assert(client->locked_count == locked);
-    assert(client->unlocked_count == unlocked);
-}
 
 struct lock_output {
     struct wl_output *output;
@@ -398,20 +309,12 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     assert(wl_display_roundtrip(display) >= 0);
     assert(wl_display_roundtrip(display) >= 0);
     assert(client.manager != NULL && client.output_count == 0);
-    struct notify_client notify = {0};
-    notify.registry = wl_display_get_registry(display);
-    assert(wl_registry_add_listener(notify.registry, &notify_registry_listener, &notify) == 0);
-    assert(wl_display_roundtrip(display) >= 0);
-    assert(notify.notifier != NULL);
-    notify.notification = hyprland_lock_notifier_v1_get_lock_notification(notify.notifier);
-    assert(hyprland_lock_notification_v1_add_listener(notify.notification, &notify_listener, &notify) == 0);
     client.lock = ext_session_lock_manager_v1_lock(client.manager);
     assert(ext_session_lock_v1_add_listener(client.lock, &lock_listener, &client) == 0);
     for (int i = 0; i < 8; ++i) {
         wl_display_roundtrip(display);
     }
     assert(!client.locked && !client.finished);
-    assert(notify.locked_count == 0 && notify.unlocked_count == 0);
     char *security = run_ctl(hikaructl, "security");
     assert(strstr(security, "lock=locking") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
@@ -428,18 +331,6 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     }
     if (client.compositor != NULL) {
         wl_compositor_destroy(client.compositor);
-    }
-    if (notify.notification != NULL) {
-        hyprland_lock_notification_v1_destroy(notify.notification);
-        notify.notification = NULL;
-    }
-    if (notify.notifier != NULL) {
-        hyprland_lock_notifier_v1_destroy(notify.notifier);
-        notify.notifier = NULL;
-    }
-    if (notify.registry != NULL) {
-        wl_registry_destroy(notify.registry);
-        notify.registry = NULL;
     }
     wl_registry_destroy(registry);
     wl_display_disconnect(display);
@@ -502,11 +393,6 @@ int main(int argc, char **argv) {
     assert(setenv("WAYLAND_DISPLAY", line + 16, 1) == 0);
     fclose(ready);
 
-    struct wl_display *notify_display = NULL;
-    struct notify_client notify;
-    connect_notify(&notify, &notify_display);
-    wait_notify_counts(notify_display, &notify, 0, 0);
-
     char *state = run_ctl(argv[2], "state");
     assert(strstr(state, "name=Hikaru") != NULL);
     assert(strstr(state, "lock=normal") != NULL);
@@ -523,16 +409,6 @@ int main(int argc, char **argv) {
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
     free(security);
-    wait_notify_counts(notify_display, &notify, 1, 0);
-    {
-        struct hyprland_lock_notification_v1 *late =
-            hyprland_lock_notifier_v1_get_lock_notification(notify.notifier);
-        struct notify_client late_client = {0};
-        late_client.notifier = notify.notifier;
-        assert(hyprland_lock_notification_v1_add_listener(late, &notify_listener, &late_client) == 0);
-        wait_notify_counts(notify_display, &late_client, 1, 0);
-        hyprland_lock_notification_v1_destroy(late);
-    }
     release_locker(locker_wait);
     int locker_status;
     assert(waitpid(locker, &locker_status, 0) == locker);
@@ -541,7 +417,6 @@ int main(int argc, char **argv) {
     assert(strstr(security, "lock=normal") != NULL);
     assert(strstr(security, "contents_exposed=1") != NULL);
     free(security);
-    wait_notify_counts(notify_display, &notify, 1, 1);
 
     locker = start_locker(false, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
@@ -552,14 +427,12 @@ int main(int argc, char **argv) {
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
     free(security);
-    wait_notify_counts(notify_display, &notify, 2, 1);
 
     locker = start_locker(true, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=locked") != NULL);
     free(security);
-    wait_notify_counts(notify_display, &notify, 2, 1);
     release_locker(locker_wait);
     assert(waitpid(locker, &locker_status, 0) == locker);
     assert(WIFEXITED(locker_status) && WEXITSTATUS(locker_status) == 0);
@@ -567,9 +440,6 @@ int main(int argc, char **argv) {
     assert(strstr(security, "lock=normal") != NULL);
     assert(strstr(security, "contents_exposed=1") != NULL);
     free(security);
-    wait_notify_counts(notify_display, &notify, 2, 2);
-
-    disconnect_notify(notify_display, &notify);
 
     assert(kill(server, SIGTERM) == 0);
     int server_status;

@@ -13,7 +13,8 @@ For isolated evaluation inside an existing Wayland session, follow
 `python3 scripts/hikaru-preflight.py --profile build` checks prerequisites only.
 The current tree adds named `exec` bindings, spatial focus and movement,
 resize mode, layer shell, a lock-gated SHM screencopy global, output-power
-control, and a read-only `hyprland-lock-notify-v1` global for hypridle.
+control, and a logind adapter that publishes `LockedHint` only after Core
+LOCKED. Stasis is the idle manager. `hyprland-lock-notify-v1` is not advertised.
 Clang 18 debug `meson test` passed 27/27 on this slice. GCC 13.3 ASan/UBSan
 (`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) also passed 27/27,
 including session lock protocol and LeakSanitizer on the input and
@@ -51,7 +52,7 @@ On Ubuntu 24.04, install the development packages (requires administrator access
 ```bash
 sudo apt-get update
 sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev \
-    libpixman-1-dev wayland-protocols libxkbcommon-dev libinput-dev
+    libpixman-1-dev wayland-protocols libxkbcommon-dev libinput-dev libsystemd-dev
 ```
 
 The runtime currently requires wlroots `>=0.17,<0.18` and Wayland `>=1.22`.
@@ -100,7 +101,7 @@ A present invalid file is not skipped for `/etc` or compiled defaults. Commands 
 
 A sample file is installed as `/etc/hikaru/hikaru.conf`. It sets the daily
 bindings, Catppuccin colors, gaps, `xkb-layout eu`, `locker hikaru-lock`, and
-`autostart hikaru-autostart`. `hypridle.conf` installs beside it. A Wayland
+`autostart hikaru-autostart`. `stasis.rune` installs beside it. A Wayland
 session file is installed as `hikaru.desktop`.
 `hikaru-screenshot`, `hikaru-autostart`, `hikaru-lock`, and `hikaru-suspend`
 install as executables. See [the session runbook](docs/RUN/SESSION.md).

@@ -23,8 +23,8 @@ the greeter default.
 
 ## Idle
 
-Use production `hypridle.conf` on the laptop. Use `data/hypridle.test.conf` only
-in a nested session that must not suspend the host.
+Use production `data/stasis.rune` on the laptop. Use `data/stasis.test.rune`
+only in a nested session that must not suspend the host.
 
 - [ ] Five minutes idle: session locks
 - [ ] Ten minutes idle: panels power off
@@ -32,7 +32,9 @@ in a nested session that must not suspend the host.
 - [ ] Input one second before a timeout resets that timeout
 - [ ] Input after display-off restores panels and keeps the lock
 - [ ] Firefox fullscreen video with a valid idle inhibitor delays lock/display-off
-- [ ] Missing waylock or hypridle is visible in compositor/autostart logs
+- [ ] Missing waylock or Stasis is visible in compositor/autostart logs
+- [ ] `stasis info --json` and `stasis blame --json` report after idle
+- [ ] login1 idle inhibitor (for example a long build) blocks only suspend
 
 ## Power
 
@@ -51,7 +53,16 @@ in a nested session that must not suspend the host.
 - [ ] Workspace and sheet state match the pre-lock session after unlock
 - [ ] Output power off does not destroy workspaces
 - [ ] Hotplug after resume keeps Core output identities coherent
+- [ ] Brightness keys change the panel via brightnessctl
 - [ ] `hikaructl renderer` does not show a continuous submit stream with idle, locked, powered-off panels
+
+## Session startup
+
+- [ ] TTY `dbus-run-session hikaru` still starts
+- [ ] Optional: greetd + tuigreet starts `uwsm start -- hikaru.desktop` after review
+- [ ] wbg shows the local wallpaper or the compositor background if missing
+- [ ] Clean logout tears down Stasis and wbg
+- [ ] Failed compositor startup returns to TTY; greetd is not the only path
 
 ## PowerTOP
 

@@ -45,6 +45,7 @@ Default bindings:
 | Super+d | `wmenu-run` (`exec launcher`) |
 | Super+b | Firefox (`exec browser`) |
 | Print | `hikaru-screenshot` |
+| XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
 | Super+q, Super+Shift+q | Close the focused view |
 | Super+Shift+space, Super+s | Toggle floating |
 | Super+space, Super+c | Cycle layout |
@@ -93,9 +94,9 @@ The compositor does not lock until an `ext-session-lock-v1` client connects
 and protected presentation is established. Core hides normal clients and
 withholds their input while locking or locked. See
 [the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Spawning waylock is not a completed lock. hypridle `inhibit_sleep=3` waits for
-`hyprland-lock-notify-v1` `locked`, which Hikaru sends at the same moment as
-ext-session-lock `locked`.
+Spawning waylock is not a completed lock. Stasis tracks a foreground locker
+and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
+`ext-session-lock-v1` `locked` (Core LOCKED, protected presentation).
 
 ## External session programs
 
@@ -106,40 +107,46 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
 - `hikaru-autostart` starts `wbg` when `HIKARU_WALLPAPER` or
-  `~/.config/hikaru/wallpaper` exists, then `hypridle -c` with
-  `$HIKARU_HYPRIDLE_CONF`, `~/.config/hikaru/hypridle.conf`, or
-  `/etc/hikaru/hypridle.conf`. Missing tools are logged. The sample
-  configuration starts this once after `WAYLAND_DISPLAY` exists, and not
+  `~/.config/hikaru/wallpaper` exists, then `stasis -c` with
+  `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`, or
+  `/etc/hikaru/stasis.rune`. If systemd started Hikaru (`INVOCATION_ID`), it
+  runs `uwsm finalize` when uwsm is installed. Missing tools are logged. The
+  sample configuration starts this once after `WAYLAND_DISPLAY` exists, and not
   again on reload.
 - `hikaru-suspend` runs `systemctl suspend` only when `hikaructl security`
   already contains `lock=locked`. It does not poll or request the locker.
 
-Idle timeouts in `data/hypridle.conf` are 300 seconds to lock, 600 seconds to
-power outputs off, restore on activity, and 1800 seconds to request suspend.
-Closing the laptop lid is logind policy. Example drop-ins live in
+Idle timeouts in `data/stasis.rune` are sequential Stasis 1.6 steps: 300
+seconds to lock, 300 more to power outputs off, restore on activity, and 1200
+more to request suspend (cumulative 5 / 10 / 30 minutes). Closing the laptop
+lid is logind policy. Example drop-ins, greetd, and uwsm files live in
 [data/session](../../data/session) and are not applied by meson install.
-Do not run `swaymsg`, swayidle, swaylock, or swaybg from these scripts.
+Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
+these scripts.
 
 See [session and power requirements](../DES/SESSION-POWER.md) and
 [the hardware checklist](HARDWARE.md).
 
 ## Daily use
 
-1. Install compositor build packages from the README. On Ubuntu 24.04 also
-   install `wlopm`, `tlp`, and `powertop` if you want those host tools. Build or
-   otherwise obtain `waylock`, `wbg`, and `hypridle`; they are not in noble.
+1. Install compositor build packages from the README, including
+   `libsystemd-dev` if you want delay inhibit and `LockedHint`. On Ubuntu
+   24.04 also install `wlopm`, `tlp`, `powertop`, and `brightnessctl` if you
+   want those host tools. Build or otherwise obtain `waylock`, `wbg`, `stasis`,
+   `uwsm`, and `tuigreet`; they are not in noble.
 2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
-3. Copy `data/hypridle.conf` to `~/.config/hikaru/hypridle.conf` if you need
+3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` if you need
    local timeouts. Confirm `xkb-layout` matches an installed layout.
 4. Place a local wallpaper at `~/.config/hikaru/wallpaper` or set
    `HIKARU_WALLPAPER`. Missing images leave the compositor background.
-5. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
-   login session for the first runs.
+5. Start Hikaru from a spare TTY (`dbus-run-session hikaru`) or nested under
+   Sway. Do not replace the login session for the first runs. Optional greetd
+   and uwsm files are examples only.
 6. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
    with Super+b. Start Yazi from that Ghostty session.
 7. Reload with Super+Shift+c. An invalid file keeps the running session.
-8. Leave Sway installed. Switch back by selecting the Sway session at the
-   greeter, or by returning to the TTY that is running Sway.
+8. Leave the known-good session installed. Switch back by selecting it at the
+   greeter, or by returning to the TTY that is running it.
 
 Example logind and TLP fragments in `data/session/` are not applied by meson
 install. Review them, then copy from a spare TTY if you want those host
@@ -158,13 +165,13 @@ trying Hikaru.
 ## Known session limits
 
 Headless tests cover configuration, directional layout, resize, layer shell,
-SHM screencopy, output-power IPC, lock-notify, helper arguments, and the
-suspend helper's refusal while unlocked. They do not record Ghostty or Firefox
-interactive use, physical hotplug, lid close, suspend/resume, GPU scanout, or
-battery measurements. waylock, wbg, hypridle, and wlopm were not installed on
-the development host. Tiled vertical resize is not implemented. Do not treat
-this tree as a certified daily driver, and do not claim it uses less power than
-Sway.
+SHM screencopy, output-power IPC, helper arguments, logind adapter init, and
+the suspend helper's refusal while unlocked. They do not record Ghostty or
+Firefox interactive use, physical hotplug, lid close, suspend/resume, GPU
+scanout, or battery measurements. waylock, wbg, Stasis, and wlopm were not
+installed on the development host. Tiled vertical resize is not implemented.
+Do not treat this tree as a certified daily driver, and do not claim it uses
+less power than another compositor.
 
 ## Isolated evaluation inside Sway
 

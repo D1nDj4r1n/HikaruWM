@@ -302,6 +302,10 @@ int main(int argc, char **argv) {
     }
     runtime.lock_initialized = true;
     runtime.shell.lock = &runtime.lock;
+    if (!hikaru_logind_init(&runtime.lock.logind, runtime.display, runtime_lock, &runtime)) {
+        goto fail;
+    }
+    hikaru_logind_sync(&runtime.lock.logind, runtime.core.lock);
     failure = "initializing optional XWayland adapter";
     if (!hikaru_xwayland_init(&runtime.xwayland, &runtime.shell)) {
         goto fail;

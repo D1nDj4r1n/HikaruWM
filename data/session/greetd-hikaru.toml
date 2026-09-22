@@ -1,0 +1,14 @@
+# Example greetd configuration. Do not install this file automatically and
+# do not replace a working display manager until Hikaru has completed
+# physical daily-driver testing. TTY start remains valid:
+#   dbus-run-session hikaru
+#
+# Copy to /etc/greetd/config.toml only after review. tuigreet is not in
+# Ubuntu 24.04; install it from upstream, then keep a recovery TTY.
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --remember --cmd 'uwsm start -- hikaru.desktop'"
+user = "greeter"

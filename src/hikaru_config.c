@@ -75,9 +75,13 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     const char *launcher[] = {"wmenu-run"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
+    const char *brighter[] = {"brightnessctl", "set", "+5%"};
+    const char *dimmer[] = {"brightnessctl", "set", "5%-"};
     add_exec(config, "launcher", launcher, 1);
     add_exec(config, "browser", browser, 1);
     add_exec(config, "screenshot", screenshot, 1);
+    add_exec(config, "brighter", brighter, 3);
+    add_exec(config, "dimmer", dimmer, 3);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
     hikaru_copy(config->workspaces[2], sizeof(config->workspaces[2]), "research");
@@ -87,6 +91,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_d, HIKARU_ACTION_EXEC, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_b, HIKARU_ACTION_EXEC, 1);
     add_binding(config, 0, XKB_KEY_Print, HIKARU_ACTION_EXEC, 2);
+    add_binding(config, 0, XKB_KEY_XF86MonBrightnessUp, HIKARU_ACTION_EXEC, 3);
+    add_binding(config, 0, XKB_KEY_XF86MonBrightnessDown, HIKARU_ACTION_EXEC, 4);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Q, HIKARU_ACTION_CLOSE, 0);

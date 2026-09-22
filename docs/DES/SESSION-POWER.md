@@ -7,44 +7,48 @@ power requests, and hardware power policy stay in external programs.
 
 ## Compatibility matrix
 
-| Feature | Status | Notes |
-| --- | --- | --- |
-| `ext-session-lock-v1` | Present | Protected presentation before `locked`; fail-closed locker death; replacement locker while LOCKED |
-| `ext-idle-notify-v1` | Present | Activity from keyboard, pointer motion/buttons/axis, and touch down/motion/up |
-| `zwp_idle_inhibit_manager_v1` | Present | Mapped inhibitors pause `ext-idle-notify` only while lock is NORMAL |
-| `zwlr_output_power_manager_v1` | Present | Core enable path; allowed while locked; not output destruction |
-| `zwlr_layer_shell_v1` | Present | Background layer under ordinary content; hidden while locked |
-| `hyprland-lock-notify-v1` | Added | Read-only compatibility global for hypridle `inhibit_sleep=3` |
-| waylock | External | `hikaru-lock` wrapper; colors init/input/failure |
-| wbg | External | Optional wallpaper via autostart |
-| hypridle | External | `data/hypridle.conf`; 300/600/1800 s |
-| wlopm | External | Display power from hypridle |
-| TLP | Host | Example only; not applied by meson install |
-| systemd-logind | Host | Example drop-in only |
-| swayidle/swaylock/swaybg | Removed from session helpers | Do not restore them |
+| Feature | Existing implementation | Missing / limit | Required change | Verification |
+| --- | --- | --- | --- | --- |
+| `ext-session-lock-v1` | Protected presentation before `locked`; fail-closed locker death; replacement locker while LOCKED | Hardware locker, suspend/resume | None for protocol shape | Headless lock and presentation tests |
+| `ext-idle-notify-v1` | wlroots 0.17 v1; activity from key, pointer, touch | v2 inhibitor-independent idle | Do not fake v2 | Protocol client timeout 0 `idled` |
+| `zwp_idle_inhibit_manager_v1` | Mapped inhibitors pause idle-notify while lock is NORMAL | Firefox video on hardware | None | Protocol client inhibit/uninhibit |
+| `zwlr_output_power_manager_v1` | Core enable path; allowed while locked; does not destroy workspaces | Physical panel power | None | Unit test plus `hikaructl output-power` |
+| `zwlr_layer_shell_v1` | Background under content; hidden while locked; no exclusive keyboard on background | wbg on GPU | None | Headless layer-shell client |
+| `hyprland-lock-notify-v1` | Removed | — | Stasis uses `LockedHint` | Registry tests no longer see the global |
+| login1 delay inhibit / `LockedHint` | Optional libsystemd adapter | No session on some test hosts; `InhibitDelayMaxSec` | Present | `test_logind`; hardware lid/suspend |
+| waylock | `hikaru-lock` wrapper | Not in Ubuntu 24.04 | External install | Helper argument test; hardware auth |
+| wbg | Autostart when a local image exists | Not in Ubuntu 24.04 | External install | Helper argument test |
+| Stasis | `data/stasis.rune`; sequential 300/300/1200 s | Not in Ubuntu 24.04; no Hikaru app_id IPC | External install | Helper config tokens; hardware idle |
+| wlopm | Display power from Stasis | Physical DPMS | External install | Config tokens; hardware |
+| brightnessctl | `exec brighter` / `dimmer`; XF86 keys | Hardware min level | External install | Config parser; hardware keys |
+| TLP | Example only; TLP 1.6.1 keys | TLP 1.10 profile keys commented | Host review | `tlp-stat` on hardware |
+| systemd-logind | Example drop-in; IdleAction=ignore | Lid/docked unvalidated | Host review | Hardware lid |
+| uwsm / greetd+tuigreet | Example desktop and toml | Not applied by meson | Host review | Hardware login |
+| swayidle/swaylock/swaybg/hypridle | Removed from session helpers | Do not restore | None | Helper greps |
 
 ## Intended session
 
-Start Hikaru with `autostart hikaru-autostart`. After five minutes without
-input, hypridle starts `hikaru-lock`. After ten minutes, `wlopm --off '*'`.
-After thirty minutes, `systemctl suspend`. Activity restores displays through
-`wlopm --on '*'` and does not unlock. Closing the lid requests suspend; hypridle
-holds a logind delay inhibitor until Hikaru emits lock-notify `locked` after
-protected presentation.
+Start Hikaru with `autostart hikaru-autostart`, or optionally `uwsm start -- hikaru.desktop` after review. After five minutes without compositor-idle input, Stasis starts `hikaru-lock` in the foreground. After ten minutes, `wlopm --off '*'`. After thirty minutes, `hikaru-suspend` (refuses unless `lock=locked`). Activity restores displays through `wlopm --on '*'` and does not unlock. Closing the lid is logind policy (`HandleLidSwitch=suspend`); Hikaru holds a delay inhibitor until Core is LOCKED, then publishes `LockedHint=true`. Resume does not unlock. Stasis must not also suspend on lid.
 
 ## Idle inhibitors
 
 A mapped `zwp_idle_inhibitor_v1` on a visible surface, or on a layer surface,
-sets `wlr_idle_notifier_v1` inhibited while lock is NORMAL. That pauses every
-hypridle listener, including lock, display power, and the 30-minute suspend
+sets `wlr_idle_notifier_v1` inhibited while lock is NORMAL. That pauses Stasis
+idle-notify waits, including lock, display power, and the 30-minute suspend
 timer. It does not unlock, it does not disable session lock, and it does not
 stop logind lid or power-button handling. While the session is locking or
 locked, inhibitors are ignored so display-off and suspend can still proceed.
 
-Idle inhibition is visual/session idle, not a substitute for logind sleep
-inhibitors. Firefox fullscreen video is expected to create a mapped inhibitor;
-that path is implemented in the compositor and covered by the protocol client.
-Physical Firefox inhibition is unvalidated.
+Session D-Bus inhibitors and login1 blocking `idle` holds are Stasis policy.
+login1 idle holds are suspend-only in Stasis 1.6: lock and DPMS continue.
+`inhibit_apps` is empty. A browser or terminal existing in the process list is
+not treated as activity. Hikaru has no native app_id idle IPC. Firefox
+fullscreen video is expected to create a mapped Wayland inhibitor or a portal
+inhibit; the compositor path is tested. Physical Firefox inhibition is
+unvalidated.
+
+Manual `hikaructl lock` / Super+Shift+m remain available regardless of idle
+inhibition.
 
 ## Rendering while idle or powered off
 
@@ -55,7 +59,21 @@ unconditional render loop was added. This is not a battery measurement.
 
 ## Security-critical prerequisites
 
-waylock and hypridle are required for lock-before-suspend. If they are missing,
-`hikaru-autostart` logs that the session is not secure for idle lock or
-lock-before-sleep. The compositor still starts. Do not treat that log as a
-successful lock.
+waylock and Stasis are required for idle lock and lock-before-suspend. If they
+are missing, `hikaru-autostart` logs that the session is not secure for those
+paths. The compositor still starts. Do not treat that log as a successful lock.
+Killing waylock does not unlock. Killing Stasis stops idle timers; it does not
+unlock a LOCKED session.
+
+## Failure modes
+
+| Failure | Signal | Recovery |
+| --- | --- | --- |
+| Stasis not running / crash | Autostart stderr; no idle timers | Restart Stasis or the session; lock remains compositor state |
+| waylock missing | `hikaru-lock` and autostart stderr | Install waylock; do not use swaylock/hyprlock |
+| waylock crash while LOCKED | `lock client disappeared; session remains locked` | Start a replacement locker; TTY terminate if needed |
+| PAM failure | waylock failure color | Keep typing; session stays locked |
+| logind / D-Bus unavailable | Compositor stderr: lock-hint and delay inhibit off | Manual lock still works; managed suspend may race |
+| Display restore while locked | `wlopm --on` / Stasis resume | Lock surfaces remain; desktop stays hidden |
+| greetd/uwsm misconfigured | Session never becomes ready | TTY `dbus-run-session hikaru` |
+| Forced / emergency suspend | Host may sleep unlocked | Outside the managed guarantee; document as remaining risk |

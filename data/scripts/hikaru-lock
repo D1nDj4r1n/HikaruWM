@@ -1,7 +1,8 @@
 #!/bin/sh
 # Launch waylock with Hikaru lock colors. One instance only.
-# Do not use -fork-on-lock: Hikaru reaps the locker PID.
-# Process exit is not an unlock. The compositor stays locked if waylock dies.
+# Do not use -fork-on-lock: Stasis 1.6 tracks a foreground locker, and Hikaru
+# reaps compositor-spawned locker PIDs. Process exit is not an unlock.
+# The compositor stays locked if waylock dies.
 set -eu
 
 if ! command -v waylock >/dev/null 2>&1; then

@@ -37,7 +37,7 @@ This baseline records the current repository after runtime and output integratio
   exist and have headless tests. Ghostty interactive use, Firefox, physical
   outputs, suspend/resume, and battery measurements are not recorded.
 - Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present. xclip clipboard/primary UTF-8 is bridged when an XWayland surface is focused. weston-fullscreen, weston-subsurfaces, and weston-simple-egl mapped headlessly.
-- Named `exec` bindings, spatial focus and movement, resize mode, layer shell, lock-gated SHM screencopy, output power, and lock-notify exist and have headless tests. wmenu, grim, wbg, waylock, hypridle, and mako have not been run against this compositor on a GPU.
+- Named `exec` bindings, spatial focus and movement, resize mode, layer shell, lock-gated SHM screencopy, output power, and a logind lock-hint adapter exist and have headless tests. wmenu, grim, wbg, waylock, Stasis, and mako have not been run against this compositor on a GPU.
 
 ## What Is Broken or Absent
 

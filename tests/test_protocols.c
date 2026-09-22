@@ -48,7 +48,6 @@ struct proto_client {
     bool has_layer_shell;
     bool has_screencopy;
     bool has_output_power;
-    bool has_lock_notify;
     uint32_t configure_serial;
     bool configured;
     bool activated;
@@ -568,8 +567,6 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client->has_screencopy = true;
     } else if (strcmp(interface, "zwlr_output_power_manager_v1") == 0) {
         client->has_output_power = true;
-    } else if (strcmp(interface, "hyprland_lock_notifier_v1") == 0) {
-        client->has_lock_notify = true;
     }
 }
 
@@ -715,7 +712,6 @@ int main(int argc, char **argv) {
     assert(client.has_cursor_shape && client.has_content_type && client.has_security_context);
     assert(client.has_single_pixel);
     assert(client.has_layer_shell && client.has_screencopy && client.has_output_power);
-    assert(client.has_lock_notify);
 
     client.surface = wl_compositor_create_surface(client.compositor);
     struct xdg_surface *xdg = xdg_wm_base_get_xdg_surface(client.wm_base, client.surface);
