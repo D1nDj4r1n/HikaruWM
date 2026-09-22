@@ -1,0 +1,30 @@
+Hikaru session helpers
+======================
+
+Primary TTY startup is compositor autostart, not these units.
+
+1. Copy data/hikaru.conf to ~/.config/hikaru/hikaru.conf.
+2. Enable `autostart hikaru-autostart`.
+3. Copy data/stasis.rune to ~/.config/hikaru/stasis.rune if you need local timeouts.
+4. Set HIKARU_WALLPAPER to a local image, or place a file at ~/.config/hikaru/wallpaper.
+5. Start Hikaru. hikaru-autostart runs once after WAYLAND_DISPLAY exists.
+
+Do not enable the example systemd --user units if autostart is already starting
+Stasis and wbg. Duplicate instances race. hikaru-autostart skips wbg/stasis
+when those processes already exist.
+
+uwsm path (optional, not a replacement for TTY recovery):
+
+  uwsm start -- hikaru.desktop
+
+Or select `Hikaru (uwsm)` from greetd/tuigreet after reviewing
+greetd-hikaru.toml. Do not disable the current login manager automatically.
+
+The logind and TLP files are examples. They are not applied by meson install.
+Review them, then copy into /etc/systemd/logind.conf.d/ or /etc/tlp.d/ from a
+spare TTY if you want those host policies.
+
+wayland-sessions/hikaru.desktop starts only the compositor. Session environment
+comes from the compositor after the Wayland socket exists. If systemd started
+Hikaru (INVOCATION_ID is set), hikaru-autostart runs `uwsm finalize` when uwsm
+is installed.

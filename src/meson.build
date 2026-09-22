@@ -18,6 +18,19 @@ pixman_dep = dependency('pixman-1')
 xkb_dep = dependency('xkbcommon')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
+libsystemd_dep = dependency('libsystemd', required: false)
+hikaru_logind_args = ['-D_GNU_SOURCE']
+if libsystemd_dep.found()
+  hikaru_logind_args += ['-DHIKARU_HAS_LIBSYSTEMD']
+endif
+hikaru_logind = static_library('hikaru_logind', 'hikaru_logind.c',
+  dependencies: [hikaru_dep, wayland_server_dep] + (libsystemd_dep.found() ? [libsystemd_dep] : []),
+  c_args: hikaru_logind_args)
+hikaru_logind_dep = declare_dependency(
+  link_with: hikaru_logind,
+  include_directories: hikaru_inc,
+  dependencies: [hikaru_dep, wayland_server_dep] + (libsystemd_dep.found() ? [libsystemd_dep] : [])
+)
 
 wayland_scanner = find_program('wayland-scanner')
 hikaru_protocol_dir = meson.project_source_root() / 'protocol'
@@ -262,13 +275,14 @@ input_method_protocol_code = custom_target('input-method protocol code',
   input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-hikaru_shell_deps = [hikaru_output_dep]
+hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
 
 hikaru_shell = static_library('hikaru_shell',
-  ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c', 'hikaru_screencopy.c'],
+  ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c',
+   'hikaru_screencopy.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
   screencopy_protocol_code,
@@ -323,11 +337,28 @@ install_data(
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
+  meson.project_source_root() / 'data' / 'stasis.rune',
+  install_dir: get_option('sysconfdir') / 'hikaru'
+)
+install_data(
   [
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-screenshot',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
+)
+install_data(
+  [
+    meson.project_source_root() / 'data' / 'session' / 'README',
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-stasis.service',
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-wbg.service',
+    meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
+    meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf',
+    meson.project_source_root() / 'data' / 'session' / 'greetd-hikaru.toml',
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop'
+  ],
+  install_dir: get_option('datadir') / 'hikaru' / 'session'
 )

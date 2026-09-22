@@ -1,0 +1,75 @@
+@author "Hikaru"
+@description "Hikaru idle plan for Stasis 1.6.x. Timeouts are sequential."
+
+# Cumulative idle timeline from last verified compositor idle:
+#   300s lock, +300s display off (10 minutes), +1200s suspend (30 minutes).
+# Do not copy Hyprland or Sway session-utility examples into this file.
+# Stasis tracks lock via a foreground locker and login1 LockedHint.
+# Hikaru publishes LockedHint only after ext-session-lock-v1 locked.
+# Lid suspend is logind policy. Stasis must not also suspend on lid close.
+# Hikaru has no native app_id IPC. inhibit_apps stays empty; D-Bus and
+# Wayland inhibitors plus login1 idle holds are the supported paths.
+
+default:
+    enable_loginctl_integration true
+    enable_dbus_inhibit true
+    pre_suspend_command None
+    prepare_sleep_command "hikaru-lock"
+    monitor_media false
+    ignore_remote_media true
+    debounce_seconds 5
+    notify_on_unpause false
+    notify_before_action false
+    low_power_when_idle false
+    inhibit_apps [ ]
+    suspend_inhibit_apps [ ]
+    suspend_inhibit_media [ ]
+
+    lock_screen:
+        timeout 300
+        command "hikaru-lock"
+    end
+
+    dpms:
+        timeout 300
+        command "wlopm --off '*'"
+        resume_command "wlopm --on '*'"
+    end
+
+    suspend:
+        timeout 1200
+        command "hikaru-suspend"
+    end
+
+    ac:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+        suspend:
+            timeout 1200
+            command "hikaru-suspend"
+        end
+    end
+
+    battery:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+        suspend:
+            timeout 1200
+            command "hikaru-suspend"
+        end
+    end
+end

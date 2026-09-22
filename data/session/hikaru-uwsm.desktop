@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hikaru (uwsm)
+Comment=Hikaru Wayland compositor managed by uwsm
+Exec=uwsm start -- hikaru.desktop
+Type=Application
+DesktopNames=Hikaru

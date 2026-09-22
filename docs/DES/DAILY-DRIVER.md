@@ -99,11 +99,10 @@ basic feedback for keyboard operation, not decorative desktop scope.
 ## Minimal surrounding session
 
 Required: Hikaru, the user's terminal/editor/browser, and a real external locker.
-Add an external idle process only after lock acknowledgement is correct.
-[swayidle documents](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd)
-waiting for a before-sleep command; waiting is useful only if the compositor's
-lock acknowledgement is trustworthy. Do not equate `hikaructl lock` returning
-`locker-requested` with a protected session.
+Stasis is the idle manager. It waits on compositor idle-notify, a foreground
+locker, and login1 `LockedHint`. Hikaru publishes `LockedHint` only after Core
+LOCKED. Do not equate `hikaructl lock` returning `locker-requested` with a
+protected session.
 
 Output profile tooling may use wlr-output-management once transaction semantics
 are repaired and tested. Output power requires its own support. Audio, brightness,
@@ -125,22 +124,24 @@ Optional XWayland must be validated independently and remain removable.
 
 Implemented in this tree, and covered by the Clang debug suite recorded as E34:
 
-- Named `exec` commands and bindings for `wmenu-run`, Firefox, and
-  `hikaru-screenshot`, using `posix_spawnp` with no shell. IPC cannot run them.
-  Further commands are ordinary configuration. Hikaru has no file-manager binding.
+- Named `exec` commands and bindings for `wmenu-run`, Firefox,
+  `hikaru-screenshot`, and brightnessctl, using `posix_spawnp` with no shell.
+  IPC cannot run them. Further commands are ordinary configuration. Hikaru has
+  no file-manager binding.
 - Spatial focus and movement, sheet keys, floating toggle, and resize mode.
   Tiled resize changes column spans only; vertical tiled resize returns false.
 - Layer shell v4, lock-gated SHM screencopy, and output power through Core.
 - Sample Catppuccin colors, 2 px borders, 8/4 gaps, touchpad-only libinput
-  defaults, and commented autostart. Compiled defaults keep gaps and borders at 0
-  and the keyboard layout at `us`.
-- External `hikaru-autostart` and `hikaru-suspend`. Suspend is refused unless
-  `hikaructl security` reports `lock=locked`.
+  defaults, and `autostart hikaru-autostart`. Compiled defaults keep gaps and
+  borders at 0 and the keyboard layout at `us`.
+- External `hikaru-lock`, `hikaru-autostart`, and `hikaru-suspend`. Suspend is
+  refused unless `hikaructl security` reports `lock=locked`. Stasis uses
+  sequential idle steps and compositor `LockedHint` for lock-before-sleep.
 
 Still blocking primary use: Ghostty and Firefox on a real seat, nested use
 inside the owner's Sway session, monitor hotplug, lid close, suspend/resume,
 GPU presentation, and battery measurements. Those items are not marked passed.
-Spawning `swaylock` is still not a completed lock. Do not claim lower power
+Spawning waylock is still not a completed lock. Do not claim lower power
 than Sway.
 
 ## Ordered completion slices

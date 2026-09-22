@@ -1,6 +1,8 @@
 #!/bin/sh
-# Suspend only after the session-lock protocol reports locked.
-# A locker process by itself is not evidence that the session is locked.
+# Suspend only when the session-lock protocol already reports locked.
+# Do not poll, sleep, or treat a locker process as evidence.
+# Idle and lid lock-before-suspend use compositor login1 delay inhibit
+# plus LockedHint after protected presentation.
 set -eu
 
 if ! command -v hikaructl >/dev/null 2>&1; then
@@ -12,17 +14,11 @@ if ! command -v systemctl >/dev/null 2>&1; then
     exit 1
 fi
 
-hikaructl lock
-attempt=0
-while [ "$attempt" -lt 10 ]; do
-    security=$(hikaructl security) || exit 1
-    case "$security" in
-        *lock=locked*)
-            exec systemctl suspend
-            ;;
-    esac
-    attempt=$((attempt + 1))
-    sleep 0.2
-done
+security=$(hikaructl security) || exit 1
+case "$security" in
+    *lock=locked*)
+        exec systemctl suspend
+        ;;
+esac
 echo "Hikaru: session is not locked; refusing suspend" >&2
 exit 1

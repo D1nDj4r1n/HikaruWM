@@ -1,0 +1,120 @@
+#!/bin/sh
+set -eu
+lock_helper=$1
+autostart_helper=$2
+stasis_conf=$3
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+mkdir -p "$root/bin" "$root/config/hikaru"
+
+wait_for_file() {
+    path=$1
+    n=0
+    while [ "$n" -lt 100 ]; do
+        if [ -f "$path" ]; then
+            return 0
+        fi
+        n=$((n + 1))
+        sleep 0.02
+    done
+    echo "timeout waiting for $path" >&2
+    return 1
+}
+
+cat > "$root/bin/waylock" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_WAYLOCK_OUT"
+exit 0
+EOF
+cat > "$root/bin/pgrep" <<'EOF'
+#!/bin/sh
+for arg in "$@"; do
+    case " ${HIKARU_PGREP_MATCH:-} " in
+        *" $arg "*) exit 0 ;;
+    esac
+done
+exit 1
+EOF
+cat > "$root/bin/wbg" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_WBG_OUT"
+exit 0
+EOF
+cat > "$root/bin/stasis" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_STASIS_OUT"
+exit 0
+EOF
+cat > "$root/bin/uwsm" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_UWSM_OUT"
+exit 0
+EOF
+chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm"
+
+# Isolate from host/CI environment (GitHub runners may export INVOCATION_ID).
+unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_PGREP_MATCH INVOCATION_ID
+export PATH="$root/bin:$PATH"
+export HOME=$root
+export XDG_CONFIG_HOME=$root/config
+export HIKARU_WAYLOCK_OUT=$root/waylock-out
+test "$(command -v pgrep)" = "$root/bin/pgrep"
+test "$(command -v waylock)" = "$root/bin/waylock"
+test "$(command -v wbg)" = "$root/bin/wbg"
+test "$(command -v stasis)" = "$root/bin/stasis"
+test "$(command -v uwsm)" = "$root/bin/uwsm"
+
+"$lock_helper"
+test "$(cat "$root/waylock-out")" = "-init-color 0x000000 -input-color 0x202020 -fail-color 0x8b0000"
+
+export HIKARU_PGREP_MATCH="waylock"
+rm -f "$root/waylock-out"
+"$lock_helper"
+test ! -e "$root/waylock-out"
+
+PATH="/nonexistent" "$lock_helper" && exit 1
+
+unset HIKARU_PGREP_MATCH
+export WAYLAND_DISPLAY=wayland-test
+export HIKARU_WBG_OUT=$root/wbg-out
+export HIKARU_STASIS_OUT=$root/stasis-out
+export HIKARU_UWSM_OUT=$root/uwsm-out
+printf 'image\n' > "$root/config/hikaru/wallpaper"
+cp "$stasis_conf" "$root/config/hikaru/stasis.rune"
+INVOCATION_ID=test-session "$autostart_helper"
+wait_for_file "$root/wbg-out"
+wait_for_file "$root/stasis-out"
+wait_for_file "$root/uwsm-out"
+test "$(cat "$root/wbg-out")" = "$root/config/hikaru/wallpaper"
+test "$(cat "$root/stasis-out")" = "-c $root/config/hikaru/stasis.rune"
+test "$(cat "$root/uwsm-out")" = "finalize WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE"
+
+rm -f "$root/wbg-out" "$root/stasis-out" "$root/uwsm-out"
+rm -f "$root/config/hikaru/wallpaper"
+"$autostart_helper"
+wait_for_file "$root/stasis-out"
+test ! -e "$root/wbg-out"
+test "$(cat "$root/stasis-out")" = "-c $root/config/hikaru/stasis.rune"
+
+export HIKARU_PGREP_MATCH="wbg stasis"
+rm -f "$root/wbg-out" "$root/stasis-out"
+printf 'image\n' > "$root/config/hikaru/wallpaper"
+"$autostart_helper" 2>"$root/skip-err"
+grep -q 'wbg is already running' "$root/skip-err"
+grep -q 'stasis is already running' "$root/skip-err"
+test ! -e "$root/wbg-out"
+test ! -e "$root/stasis-out"
+
+grep -q 'timeout 300' "$stasis_conf"
+grep -q 'timeout 1200' "$stasis_conf"
+grep -q 'command "hikaru-lock"' "$stasis_conf"
+grep -q 'command "hikaru-suspend"' "$stasis_conf"
+grep -q "wlopm --off '*'" "$stasis_conf"
+grep -q 'prepare_sleep_command "hikaru-lock"' "$stasis_conf"
+grep -q 'inhibit_apps \[ \]' "$stasis_conf"
+grep -vq swayidle "$stasis_conf"
+grep -vq swaylock "$stasis_conf"
+grep -vq hypridle "$stasis_conf"
+grep -vq hyprlock "$stasis_conf"
+grep -vq hyprctl "$stasis_conf"
+grep -vq lid_close_action "$stasis_conf"

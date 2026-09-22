@@ -283,16 +283,16 @@ time. A `bind` of `exec NAME` stores the command index; the input adapter
 looks up that argv and calls `posix_spawnp`. IPC `action` cannot select
 `exec`. A missing executable logs `Hikaru: cannot launch %s (%s)` and is not
 replaced with another program. Compiled defaults name `launcher`, `browser`,
-and `screenshot`. Additional names are ordinary configuration entries. Hikaru
-does not special-case any terminal application.
+`screenshot`, `brighter`, and `dimmer`. Additional names are ordinary
+configuration entries. Hikaru does not special-case any terminal application.
 
 `terminal` and `locker` remain single unqualified names. `autostart` is either
 one absolute path with no `..` segment, executed with `posix_spawn` (the kernel
 honors a shebang), or one unqualified basename. It runs once, after
 `WAYLAND_DISPLAY` is exported. The flag is set even when spawn fails, so reload
 does not start it again. Compiled defaults leave autostart empty. The sample
-configuration comments the line out so installing `/etc/hikaru/hikaru.conf`
-does not start swayidle by itself.
+configuration starts `hikaru-autostart` so a copied daily config launches wbg
+and Stasis after the Wayland socket exists. Missing helpers are logged.
 
 ## Directional focus, movement, and resize
 
@@ -340,14 +340,23 @@ configuration. They are allowed while locked. `output-disable` and
 `output-enable` stay refused while locked. Physical panel power is not
 certified by the headless unit test.
 
-## Idle and suspend helpers
+## Idle, logind, and suspend helpers
 
-`hikaru-autostart`, `hikaru-screenshot`, and `hikaru-suspend` are external
-scripts installed to the bindir. They are not a second idle daemon. swayidle,
-when the user enables autostart, requests lock at 600 seconds, output power
-off at 900 seconds, output power on on resume, and `hikaru-suspend` at 1800
-seconds. `hikaru-suspend` runs `hikaructl lock` and then polls `hikaructl
-security` for `lock=locked`. It refuses `systemctl suspend` otherwise.
-Spawning swaylock is not a completed lock. Lid-close handling remains logind
-configuration and is a release blocker until a physical test records it.
-The compositor does not take a logind delay inhibitor.
+`hikaru-autostart`, `hikaru-screenshot`, `hikaru-lock`, and `hikaru-suspend`
+are external scripts installed to the bindir. They are not a second idle
+daemon. Stasis, when autostart runs, uses sequential timeouts: lock at 300
+seconds, display off 300 seconds later (10 minutes cumulative), and
+`hikaru-suspend` 1200 seconds after that (30 minutes cumulative).
+`hikaru-suspend` checks `hikaructl security` once and refuses unless
+`lock=locked`. Spawning waylock is not a completed lock.
+
+When libsystemd is present, `hikaru_logind` watches the system bus. While Core
+is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`
+requests the configured locker. `SetLockedHint(true)` runs only after Core
+LOCKED (protected presentation). Returning to NORMAL clears the hint and takes
+a new delay inhibitor. Locker death while LOCKED leaves the hint set. Without
+libsystemd the compositor logs that lock-hint and delay inhibit are off.
+
+Lid-close handling remains logind configuration (`HandleLidSwitch=suspend` in
+the example drop-in) and is a release blocker until a physical test records it.
+Stasis is not configured to suspend on lid.

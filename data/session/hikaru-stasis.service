@@ -1,0 +1,16 @@
+[Unit]
+Description=Hikaru idle manager (Stasis)
+Documentation=file:///usr/share/hikaru/session/README
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+ExecStart=stasis -c /etc/hikaru/stasis.rune
+Restart=on-failure
+RestartSec=2
+StartLimitBurst=3
+
+[Install]
+WantedBy=graphical-session.target

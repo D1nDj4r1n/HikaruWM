@@ -1673,6 +1673,7 @@ static int test_input_client(const char *socket, int control) {
     wl_data_offer_finish(second.drag_offer);
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(!drag_cancelled);
+    wl_data_source_destroy(drag_source);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -400, .y = 0 });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.pointer_surface == first_window.surface);
@@ -1698,6 +1699,7 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(locked_drag_cancelled);
     assert(!second.drag_entered && !second.drag_dropped);
+    wl_data_source_destroy(locked_drag_source);
     input_lock_session_end(&drag_lock);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
@@ -1718,6 +1720,7 @@ static int test_input_client(const char *socket, int control) {
     wl_data_device_start_drag(first.data_device, refused_drag_source, first_window.surface, NULL, refused_drag_serial);
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_get_error(first_display) == 0);
     assert(refused_drag_cancelled);
+    wl_data_source_destroy(refused_drag_source);
     input_lock_session_end(&refuse_lock);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });

@@ -99,6 +99,10 @@ test_lock = executable('test_lock', 'test_lock.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
 
+test_logind = executable('test_logind', 'test_logind.c',
+  dependencies: hikaru_logind_dep, c_args: ['-UNDEBUG'])
+test('logind adapter lifecycle', test_logind, timeout: 10)
+
 test_lock_presentation = executable('test_lock_presentation', 'test_lock_presentation.c',
   dependencies: hikaru_shell_dep, c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG'])
 test('protected lock presentation', test_lock_presentation, args: [test_lock], timeout: 15)
@@ -142,6 +146,19 @@ test('screenshot helper', find_program('sh'),
 test('suspend refuses an unlocked session', find_program('sh'),
   args: [files('test_suspend.sh'), meson.project_source_root() / 'data/scripts/hikaru-suspend'],
   timeout: 20)
+test('session lock and idle helpers', find_program('sh'),
+  args: [
+    files('test_session_helpers.sh'),
+    meson.project_source_root() / 'data/scripts/hikaru-lock',
+    meson.project_source_root() / 'data/scripts/hikaru-autostart',
+    meson.project_source_root() / 'data/stasis.rune'
+  ],
+  env: {
+    'INVOCATION_ID': '',
+    'HIKARU_WALLPAPER': '',
+    'HIKARU_STASIS_CONF': '',
+    'HIKARU_PGREP_MATCH': '',
+  })
 
 test_application = executable('test_application', 'test_application.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])

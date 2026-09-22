@@ -95,6 +95,7 @@ static void maybe_send_locked(struct hikaru_lock_adapter *adapter) {
         stop_fallback_timer(adapter);
         wlr_session_lock_v1_send_locked(adapter->lock);
         adapter->locked_event_sent = true;
+        hikaru_logind_sync(&adapter->logind, HIKARU_LOCK_LOCKED);
         hikaru_shell_reconcile(adapter->shell, &changes);
         fprintf(stderr, "Hikaru: session locked\n");
         return;
@@ -103,6 +104,7 @@ static void maybe_send_locked(struct hikaru_lock_adapter *adapter) {
         stop_fallback_timer(adapter);
         wlr_session_lock_v1_send_locked(adapter->lock);
         adapter->locked_event_sent = true;
+        hikaru_logind_sync(&adapter->logind, HIKARU_LOCK_LOCKED);
         hikaru_lock_reconcile(adapter);
         fprintf(stderr, "Hikaru: session lock client replaced\n");
     }
@@ -192,6 +194,7 @@ static void destroy_lock(struct hikaru_lock_adapter *adapter, bool unlocked) {
     } else if (core->lock == HIKARU_LOCK_LOCKED) {
         fprintf(stderr, "Hikaru: lock client disappeared; session remains locked\n");
     }
+    hikaru_logind_sync(&adapter->logind, core->lock);
 }
 
 static void handle_unlock(struct wl_listener *listener, void *data) {
@@ -258,8 +261,14 @@ static void handle_manager_destroy(struct wl_listener *listener, void *data) {
     adapter->manager = NULL;
 }
 
+bool hikaru_lock_allows_locker_spawn(const struct hikaru_lock_adapter *adapter) {
+    return adapter != NULL && adapter->shell != NULL && adapter->shell->core != NULL &&
+        adapter->shell->core->lock == HIKARU_LOCK_NORMAL;
+}
+
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell) {
     *adapter = (struct hikaru_lock_adapter){ .shell = shell };
+    adapter->logind.inhibit_fd = -1;
     wl_list_init(&adapter->surfaces);
     wl_list_init(&adapter->new_lock.link);
     wl_list_init(&adapter->manager_destroy.link);
@@ -324,6 +333,7 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter) {
         configure_surface(candidate);
     }
     maybe_send_locked(adapter);
+    hikaru_logind_sync(&adapter->logind, adapter->shell->core->lock);
     struct wlr_surface *surface = hikaru_lock_focus_surface(adapter);
     struct wlr_seat *seat = adapter->shell->seat;
     if (surface == NULL) {
@@ -346,6 +356,7 @@ void hikaru_lock_finish(struct hikaru_lock_adapter *adapter) {
     if (adapter->lock != NULL) {
         destroy_lock(adapter, adapter->shell->core->lock != HIKARU_LOCK_LOCKED);
     }
+    hikaru_logind_finish(&adapter->logind);
     reset_listener(&adapter->new_lock);
     reset_listener(&adapter->manager_destroy);
     if (adapter->tree != NULL) {

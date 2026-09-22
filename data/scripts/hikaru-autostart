@@ -1,26 +1,84 @@
 #!/bin/sh
 # Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
-# A configuration reload does not start it again. The compositor keeps running
-# if this script, swaybg, or mako is absent.
+# A configuration reload does not start it again. Missing wallpaper, wbg, stasis,
+# wlopm, TLP, or brightnessctl must not stop the compositor.
 set -eu
 
-wallpaper="${HIKARU_WALLPAPER:-/home/aiden/wallpaper/344070.jpg}"
-if [ -f "$wallpaper" ] && command -v swaybg >/dev/null 2>&1; then
-    swaybg -i "$wallpaper" -m fill >/dev/null 2>&1 &
+already_running() {
+    command -v pgrep >/dev/null 2>&1 && pgrep -x "$1" >/dev/null 2>&1
+}
+
+resolve_stasis_conf() {
+    if [ -n "${HIKARU_STASIS_CONF:-}" ] && [ -f "$HIKARU_STASIS_CONF" ]; then
+        printf '%s\n' "$HIKARU_STASIS_CONF"
+        return 0
+    fi
+    if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -f "$XDG_CONFIG_HOME/hikaru/stasis.rune" ]; then
+        printf '%s\n' "$XDG_CONFIG_HOME/hikaru/stasis.rune"
+        return 0
+    fi
+    if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/hikaru/stasis.rune" ]; then
+        printf '%s\n' "$HOME/.config/hikaru/stasis.rune"
+        return 0
+    fi
+    if [ -f /etc/hikaru/stasis.rune ]; then
+        printf '%s\n' /etc/hikaru/stasis.rune
+        return 0
+    fi
+    return 1
+}
+
+resolve_wallpaper() {
+    if [ -n "${HIKARU_WALLPAPER:-}" ]; then
+        printf '%s\n' "$HIKARU_WALLPAPER"
+        return 0
+    fi
+    if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -f "$XDG_CONFIG_HOME/hikaru/wallpaper" ]; then
+        printf '%s\n' "$XDG_CONFIG_HOME/hikaru/wallpaper"
+        return 0
+    fi
+    if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/hikaru/wallpaper" ]; then
+        printf '%s\n' "$HOME/.config/hikaru/wallpaper"
+        return 0
+    fi
+    return 1
+}
+
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    echo "Hikaru autostart: WAYLAND_DISPLAY is unset; not starting session helpers" >&2
+    exit 1
+fi
+
+if [ -n "${INVOCATION_ID:-}" ] && command -v uwsm >/dev/null 2>&1; then
+    uwsm finalize WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+        XCURSOR_THEME XCURSOR_SIZE >/dev/null 2>&1 || true
+fi
+
+if ! command -v waylock >/dev/null 2>&1; then
+    echo "Hikaru autostart: waylock is unavailable; idle lock and lock-before-suspend are not secure" >&2
+fi
+
+wallpaper=""
+if wallpaper=$(resolve_wallpaper) && [ -f "$wallpaper" ]; then
+    if already_running wbg; then
+        echo "Hikaru autostart: wbg is already running" >&2
+    elif command -v wbg >/dev/null 2>&1; then
+        wbg "$wallpaper" >/dev/null 2>&1 &
+    else
+        echo "Hikaru autostart: wallpaper not started (wbg is unavailable); using the compositor background" >&2
+    fi
 else
-    echo "Hikaru autostart: wallpaper not started (swaybg or image missing)" >&2
+    echo "Hikaru autostart: wallpaper not started (image missing); using the compositor background" >&2
 fi
 
-if command -v mako >/dev/null 2>&1; then
-    mako >/dev/null 2>&1 &
-fi
-
-# Idle policy is external. hikaru-suspend refuses systemctl suspend unless
-# hikaructl security reports lock=locked. Spawning swaylock is not a lock.
-if command -v swayidle >/dev/null 2>&1 && command -v hikaructl >/dev/null 2>&1; then
-    swayidle -w \
-        timeout 600 'hikaructl lock' \
-        timeout 900 'hikaructl output-power off' \
-        resume 'hikaructl output-power on' \
-        timeout 1800 'hikaru-suspend' >/dev/null 2>&1 &
+if already_running stasis; then
+    echo "Hikaru autostart: stasis is already running" >&2
+elif command -v stasis >/dev/null 2>&1; then
+    if conf=$(resolve_stasis_conf); then
+        stasis -c "$conf" >/dev/null 2>&1 &
+    else
+        echo "Hikaru autostart: stasis configuration is missing; idle lock is not running" >&2
+    fi
+else
+    echo "Hikaru autostart: stasis is unavailable; idle lock, display power, and suspend timers are not running" >&2
 fi

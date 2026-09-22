@@ -94,6 +94,10 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
+    if (!hikaru_lock_allows_locker_spawn(&runtime->lock)) {
+        fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
+        return;
+    }
     hikaru_process_spawn(&runtime->processes, runtime->config.locker);
 }
 
@@ -298,6 +302,10 @@ int main(int argc, char **argv) {
     }
     runtime.lock_initialized = true;
     runtime.shell.lock = &runtime.lock;
+    if (!hikaru_logind_init(&runtime.lock.logind, runtime.display, runtime_lock, &runtime)) {
+        goto fail;
+    }
+    hikaru_logind_sync(&runtime.lock.logind, runtime.core.lock);
     failure = "initializing optional XWayland adapter";
     if (!hikaru_xwayland_init(&runtime.xwayland, &runtime.shell)) {
         goto fail;

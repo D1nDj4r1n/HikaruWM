@@ -1,6 +1,6 @@
 # Running a Hikaru Session
 
-Date: 2026-09-21
+Date: 2026-09-22
 
 ## What this session is
 
@@ -45,6 +45,7 @@ Default bindings:
 | Super+d | `wmenu-run` (`exec launcher`) |
 | Super+b | Firefox (`exec browser`) |
 | Print | `hikaru-screenshot` |
+| XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
 | Super+q, Super+Shift+q | Close the focused view |
 | Super+Shift+space, Super+s | Toggle floating |
 | Super+space, Super+c | Cycle layout |
@@ -86,50 +87,70 @@ and no program-specific handling for them.
 ## Locking
 
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
-`swaylock`) and reply `locker-requested`. The compositor does not lock until
-an `ext-session-lock-v1` client connects and protected presentation is
-established. Core hides normal clients and withholds their input while
-locking or locked. See
+`hikaru-lock`) and reply `locker-requested` unless Core lock is already not
+NORMAL. `hikaru-lock` execs waylock with init `0x000000`, input `0x202020`,
+and failure `0x8b0000`. A second wrapper exits if `pgrep -x waylock` matches.
+The compositor does not lock until an `ext-session-lock-v1` client connects
+and protected presentation is established. Core hides normal clients and
+withholds their input while locking or locked. See
 [the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Spawning `swaylock` is not a completed lock. Do not use this tree's
-lock-before-sleep as protection for the primary session until a physical run
-records `lock=locked` before suspend.
+Spawning waylock is not a completed lock. Stasis tracks a foreground locker
+and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
+`ext-session-lock-v1` `locked` (Core LOCKED, protected presentation).
 
 ## External session programs
 
-Hikaru runs without a panel, a notification daemon, or a wallpaper process.
-Optional helpers live in [data/scripts](../../data/scripts) and install into
-the bindir:
+Hikaru runs without a panel, a notification daemon, or a wallpaper process
+until autostart starts optional helpers in [data/scripts](../../data/scripts):
 
 - `hikaru-screenshot` runs `grim` and writes
-  `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`. The filename
-  includes the time, nanoseconds, and process id. Hikaru does not build that
-  name and does not invoke a shell to do it.
-- `hikaru-autostart` starts `swaybg` when `HIKARU_WALLPAPER` or
-  `/home/aiden/wallpaper/344070.jpg` exists, then optional `mako` and
-  `swayidle`. Uncomment `autostart hikaru-autostart` to use it. It runs once
-  per session, after `WAYLAND_DISPLAY` exists, and not again on reload.
-- `hikaru-suspend` requests the locker, polls `hikaructl security` for
-  `lock=locked`, and only then runs `systemctl suspend`. Otherwise it exits
-  without suspending.
+  `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
+- `hikaru-lock` starts waylock with the session colors.
+- `hikaru-autostart` starts `wbg` when `HIKARU_WALLPAPER` or
+  `~/.config/hikaru/wallpaper` exists, then `stasis -c` with
+  `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`, or
+  `/etc/hikaru/stasis.rune`. If systemd started Hikaru (`INVOCATION_ID`), it
+  runs `uwsm finalize` when uwsm is installed. Missing tools are logged. The
+  sample configuration starts this once after `WAYLAND_DISPLAY` exists, and not
+  again on reload.
+- `hikaru-suspend` runs `systemctl suspend` only when `hikaructl security`
+  already contains `lock=locked`. It does not poll or request the locker.
 
-Idle timeouts in the helper are 600 seconds to request lock, 900 seconds to
-power outputs off, restore on resume, and 1800 seconds to attempt suspend.
-Closing the laptop lid is logind policy, not a Hikaru binding, and has not
-been tested. Do not run `swaymsg` from these scripts.
+Idle timeouts in `data/stasis.rune` are sequential Stasis 1.6 steps: 300
+seconds to lock, 300 more to power outputs off, restore on activity, and 1200
+more to request suspend (cumulative 5 / 10 / 30 minutes). Closing the laptop
+lid is logind policy. Example drop-ins, greetd, and uwsm files live in
+[data/session](../../data/session) and are not applied by meson install.
+Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
+these scripts.
+
+See [session and power requirements](../DES/SESSION-POWER.md) and
+[the hardware checklist](HARDWARE.md).
 
 ## Daily use
 
-1. Install the Arch packages listed in [operations](../OPS/OPERATIONS.md).
+1. Install compositor build packages from the README, including
+   `libsystemd-dev` if you want delay inhibit and `LockedHint`. On Ubuntu
+   24.04 also install `wlopm`, `tlp`, `powertop`, and `brightnessctl` if you
+   want those host tools. Build or otherwise obtain `waylock`, `wbg`, `stasis`,
+   `uwsm`, and `tuigreet`; they are not in noble.
 2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
-3. Confirm `xkb-layout` matches an installed layout.
-4. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
-   login session for the first runs.
-5. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
+3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` if you need
+   local timeouts. Confirm `xkb-layout` matches an installed layout.
+4. Place a local wallpaper at `~/.config/hikaru/wallpaper` or set
+   `HIKARU_WALLPAPER`. Missing images leave the compositor background.
+5. Start Hikaru from a spare TTY (`dbus-run-session hikaru`) or nested under
+   Sway. Do not replace the login session for the first runs. Optional greetd
+   and uwsm files are examples only.
+6. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
    with Super+b. Start Yazi from that Ghostty session.
-6. Reload with Super+Shift+c. An invalid file keeps the running session.
-7. Leave Sway installed. Switch back by selecting the Sway session at the
-   greeter, or by returning to the TTY that is running Sway.
+7. Reload with Super+Shift+c. An invalid file keeps the running session.
+8. Leave the known-good session installed. Switch back by selecting it at the
+   greeter, or by returning to the TTY that is running it.
+
+Example logind and TLP fragments in `data/session/` are not applied by meson
+install. Review them, then copy from a spare TTY if you want those host
+policies. Restarting systemd-logind can close graphical sessions.
 
 ## Recovery through a TTY
 
@@ -144,11 +165,13 @@ trying Hikaru.
 ## Known session limits
 
 Headless tests cover configuration, directional layout, resize, layer shell,
-SHM screencopy, output-power IPC, and the suspend helper's refusal while
-unlocked. They do not record Ghostty or Firefox interactive use, physical
-hotplug, lid close, suspend/resume, GPU scanout, or battery measurements.
-Tiled vertical resize is not implemented. Do not treat this tree as a
-certified daily driver, and do not claim it uses less power than Sway.
+SHM screencopy, output-power IPC, helper arguments, logind adapter init, and
+the suspend helper's refusal while unlocked. They do not record Ghostty or
+Firefox interactive use, physical hotplug, lid close, suspend/resume, GPU
+scanout, or battery measurements. waylock, wbg, Stasis, and wlopm were not
+installed on the development host. Tiled vertical resize is not implemented.
+Do not treat this tree as a certified daily driver, and do not claim it uses
+less power than another compositor.
 
 ## Isolated evaluation inside Sway
 
@@ -179,7 +202,8 @@ nested backend can reach Sway. Hikaru clears an inherited X11 `DISPLAY` itself;
 clearing it in the command as well keeps the parent X server out of the nested
 environment. The sample requests `xkb-layout eu`. If that layout is missing,
 copy the sample, set `xkb-layout us`, and point `HIKARU_CONFIG` at the copy.
-Do not uncomment `autostart` until swayidle and the locker are intended:
+Do not disable `autostart hikaru-autostart` until you intend to run without
+idle lock. Nested evaluation still cannot certify lid, DRM, or battery:
 
 ```sh
 env -u DISPLAY WLR_BACKENDS=wayland HIKARU_CONFIG="$PWD/data/hikaru.conf" \

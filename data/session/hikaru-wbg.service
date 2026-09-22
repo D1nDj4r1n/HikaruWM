@@ -1,0 +1,17 @@
+[Unit]
+Description=Hikaru wallpaper (wbg)
+Documentation=file:///usr/share/hikaru/session/README
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+ConditionPathExists=%h/.config/hikaru/wallpaper
+
+[Service]
+Type=simple
+ExecStart=wbg %h/.config/hikaru/wallpaper
+Restart=on-failure
+RestartSec=2
+StartLimitBurst=3
+
+[Install]
+WantedBy=graphical-session.target

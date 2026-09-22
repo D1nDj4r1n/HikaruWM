@@ -1,0 +1,25 @@
+@author "Hikaru"
+@description "Short-timeout Stasis plan for helper tests. Do not suspend."
+
+default:
+    enable_loginctl_integration false
+    enable_dbus_inhibit true
+    pre_suspend_command None
+    monitor_media false
+    debounce_seconds 0
+    notify_on_unpause false
+    notify_before_action false
+    inhibit_apps [ ]
+    suspend_inhibit_apps [ ]
+
+    lock_screen:
+        timeout 2
+        command "hikaru-lock"
+    end
+
+    dpms:
+        timeout 2
+        command "wlopm --off '*'"
+        resume_command "wlopm --on '*'"
+    end
+end

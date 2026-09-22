@@ -7,6 +7,7 @@ mkdir -p "$root/bin"
 cat > "$root/bin/hikaructl" <<'EOF'
 #!/bin/sh
 if [ "$1" = "lock" ]; then
+    echo lock-called >> "$HIKARU_LOCK_LOG"
     exit 0
 fi
 if [ "$1" = "security" ]; then
@@ -23,9 +24,12 @@ EOF
 chmod 755 "$root/bin/hikaructl" "$root/bin/systemctl"
 export PATH="$root/bin:$PATH"
 export HIKARU_SYSTEMCTL_OUT=$root/systemctl-out
+export HIKARU_LOCK_LOG=$root/lock-log
 
 HIKARU_TEST_LOCK=normal "$helper" && exit 1
 test ! -e "$root/systemctl-out"
+test ! -e "$root/lock-log"
 
 HIKARU_TEST_LOCK=locked "$helper"
 test "$(cat "$root/systemctl-out")" = "suspend"
+test ! -e "$root/lock-log"
