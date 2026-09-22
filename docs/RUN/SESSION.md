@@ -125,16 +125,25 @@ See [session and power requirements](../DES/SESSION-POWER.md) and
 
 ## Daily use
 
-1. Install the Arch packages listed in [operations](../OPS/OPERATIONS.md).
+1. Install compositor build packages from the README. On Ubuntu 24.04 also
+   install `wlopm`, `tlp`, and `powertop` if you want those host tools. Build or
+   otherwise obtain `waylock`, `wbg`, and `hypridle`; they are not in noble.
 2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
-3. Confirm `xkb-layout` matches an installed layout.
-4. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
+3. Copy `data/hypridle.conf` to `~/.config/hikaru/hypridle.conf` if you need
+   local timeouts. Confirm `xkb-layout` matches an installed layout.
+4. Place a local wallpaper at `~/.config/hikaru/wallpaper` or set
+   `HIKARU_WALLPAPER`. Missing images leave the compositor background.
+5. Start Hikaru from a spare TTY or nested under Sway. Do not replace the
    login session for the first runs.
-5. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
+6. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
    with Super+b. Start Yazi from that Ghostty session.
-6. Reload with Super+Shift+c. An invalid file keeps the running session.
-7. Leave Sway installed. Switch back by selecting the Sway session at the
+7. Reload with Super+Shift+c. An invalid file keeps the running session.
+8. Leave Sway installed. Switch back by selecting the Sway session at the
    greeter, or by returning to the TTY that is running Sway.
+
+Example logind and TLP fragments in `data/session/` are not applied by meson
+install. Review them, then copy from a spare TTY if you want those host
+policies. Restarting systemd-logind can close graphical sessions.
 
 ## Recovery through a TTY
 
@@ -149,11 +158,13 @@ trying Hikaru.
 ## Known session limits
 
 Headless tests cover configuration, directional layout, resize, layer shell,
-SHM screencopy, output-power IPC, and the suspend helper's refusal while
-unlocked. They do not record Ghostty or Firefox interactive use, physical
-hotplug, lid close, suspend/resume, GPU scanout, or battery measurements.
-Tiled vertical resize is not implemented. Do not treat this tree as a
-certified daily driver, and do not claim it uses less power than Sway.
+SHM screencopy, output-power IPC, lock-notify, helper arguments, and the
+suspend helper's refusal while unlocked. They do not record Ghostty or Firefox
+interactive use, physical hotplug, lid close, suspend/resume, GPU scanout, or
+battery measurements. waylock, wbg, hypridle, and wlopm were not installed on
+the development host. Tiled vertical resize is not implemented. Do not treat
+this tree as a certified daily driver, and do not claim it uses less power than
+Sway.
 
 ## Isolated evaluation inside Sway
 

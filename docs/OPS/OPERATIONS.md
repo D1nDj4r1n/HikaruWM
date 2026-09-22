@@ -37,6 +37,20 @@ this tree rejects a 0.18 or 0.19 install even when the package is simply called
 
 Session programs, installed by the user and not by `meson install`:
 
+Ubuntu 24.04 packages that exist in noble:
+
+```bash
+sudo apt-get install wlopm tlp powertop
+```
+
+`waylock`, `wbg`, and `hypridle` are not in Ubuntu 24.04. Build them from
+upstream (waylock from ifreund, wbg from dnkl, hypridle from hyprwm) or install
+distribution packages on a release that ships them. Do not substitute swaylock,
+swaybg, or swayidle. Do not enable power-profiles-daemon, TuneD, or auto-cpufreq
+alongside TLP. This tree did not install those packages on the development host.
+
+Arch Linux session packages, documented here and not installed by the build:
+
 ```text
 ghostty firefox wmenu grim wbg waylock hypridle wlopm tlp powertop
 ```

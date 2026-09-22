@@ -14,6 +14,8 @@ For isolated evaluation inside an existing Wayland session, follow
 The current tree adds named `exec` bindings, spatial focus and movement,
 resize mode, layer shell, a lock-gated SHM screencopy global, output-power
 control, and a read-only `hyprland-lock-notify-v1` global for hypridle.
+Clang 18 debug `meson test` passed 27/27 on this slice. GCC release,
+ASan/UBSan, and `-fanalyzer` were not rerun for it. See the gate ledger.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
