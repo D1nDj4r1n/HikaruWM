@@ -54,7 +54,7 @@ static bool add_exec(struct hikaru_config *config, const char *name, const char 
 void hikaru_config_defaults(struct hikaru_config *config) {
     memset(config, 0, sizeof(*config));
     hikaru_copy(config->terminal, sizeof(config->terminal), "ghostty");
-    hikaru_copy(config->locker, sizeof(config->locker), "swaylock");
+    hikaru_copy(config->locker, sizeof(config->locker), "hikaru-lock");
     hikaru_copy(config->xkb_layout, sizeof(config->xkb_layout), "us");
     config->cursor_size = 24;
     config->repeat_rate = 30;
@@ -587,7 +587,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
         hikaru_copy(config->terminal, sizeof(config->terminal), "ghostty");
     }
     if (config->locker[0] == '\0') {
-        hikaru_copy(config->locker, sizeof(config->locker), "swaylock");
+        hikaru_copy(config->locker, sizeof(config->locker), "hikaru-lock");
     }
     return true;
 }

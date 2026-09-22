@@ -12,7 +12,7 @@ static void test_defaults_and_parse(void) {
     struct hikaru_config config;
     hikaru_config_defaults(&config);
     assert(strcmp(config.terminal, "ghostty") == 0);
-    assert(strcmp(config.locker, "swaylock") == 0);
+    assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.workspace_count == 4);
     assert(config.sheets_per_workspace == 9);
     assert(config.binding_count > 0);
@@ -243,6 +243,8 @@ static void test_sample_configuration(const char *path) {
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
+    assert(strcmp(config.locker, "hikaru-lock") == 0);
+    assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
     hikaru_state_init(&state);
     assert(hikaru_config_apply_state(&config, &state));

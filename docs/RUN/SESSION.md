@@ -1,6 +1,6 @@
 # Running a Hikaru Session
 
-Date: 2026-09-21
+Date: 2026-09-22
 
 ## What this session is
 
@@ -86,37 +86,42 @@ and no program-specific handling for them.
 ## Locking
 
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
-`swaylock`) and reply `locker-requested`. The compositor does not lock until
-an `ext-session-lock-v1` client connects and protected presentation is
-established. Core hides normal clients and withholds their input while
-locking or locked. See
+`hikaru-lock`) and reply `locker-requested` unless Core lock is already not
+NORMAL. `hikaru-lock` execs waylock with init `0x000000`, input `0x202020`,
+and failure `0x8b0000`. A second wrapper exits if `pgrep -x waylock` matches.
+The compositor does not lock until an `ext-session-lock-v1` client connects
+and protected presentation is established. Core hides normal clients and
+withholds their input while locking or locked. See
 [the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Spawning `swaylock` is not a completed lock. Do not use this tree's
-lock-before-sleep as protection for the primary session until a physical run
-records `lock=locked` before suspend.
+Spawning waylock is not a completed lock. hypridle `inhibit_sleep=3` waits for
+`hyprland-lock-notify-v1` `locked`, which Hikaru sends at the same moment as
+ext-session-lock `locked`.
 
 ## External session programs
 
-Hikaru runs without a panel, a notification daemon, or a wallpaper process.
-Optional helpers live in [data/scripts](../../data/scripts) and install into
-the bindir:
+Hikaru runs without a panel, a notification daemon, or a wallpaper process
+until autostart starts optional helpers in [data/scripts](../../data/scripts):
 
 - `hikaru-screenshot` runs `grim` and writes
-  `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`. The filename
-  includes the time, nanoseconds, and process id. Hikaru does not build that
-  name and does not invoke a shell to do it.
-- `hikaru-autostart` starts `swaybg` when `HIKARU_WALLPAPER` or
-  `/home/aiden/wallpaper/344070.jpg` exists, then optional `mako` and
-  `swayidle`. Uncomment `autostart hikaru-autostart` to use it. It runs once
-  per session, after `WAYLAND_DISPLAY` exists, and not again on reload.
-- `hikaru-suspend` requests the locker, polls `hikaructl security` for
-  `lock=locked`, and only then runs `systemctl suspend`. Otherwise it exits
-  without suspending.
+  `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
+- `hikaru-lock` starts waylock with the session colors.
+- `hikaru-autostart` starts `wbg` when `HIKARU_WALLPAPER` or
+  `~/.config/hikaru/wallpaper` exists, then `hypridle -c` with
+  `$HIKARU_HYPRIDLE_CONF`, `~/.config/hikaru/hypridle.conf`, or
+  `/etc/hikaru/hypridle.conf`. Missing tools are logged. The sample
+  configuration starts this once after `WAYLAND_DISPLAY` exists, and not
+  again on reload.
+- `hikaru-suspend` runs `systemctl suspend` only when `hikaructl security`
+  already contains `lock=locked`. It does not poll or request the locker.
 
-Idle timeouts in the helper are 600 seconds to request lock, 900 seconds to
-power outputs off, restore on resume, and 1800 seconds to attempt suspend.
-Closing the laptop lid is logind policy, not a Hikaru binding, and has not
-been tested. Do not run `swaymsg` from these scripts.
+Idle timeouts in `data/hypridle.conf` are 300 seconds to lock, 600 seconds to
+power outputs off, restore on activity, and 1800 seconds to request suspend.
+Closing the laptop lid is logind policy. Example drop-ins live in
+[data/session](../../data/session) and are not applied by meson install.
+Do not run `swaymsg`, swayidle, swaylock, or swaybg from these scripts.
+
+See [session and power requirements](../DES/SESSION-POWER.md) and
+[the hardware checklist](HARDWARE.md).
 
 ## Daily use
 
@@ -179,7 +184,8 @@ nested backend can reach Sway. Hikaru clears an inherited X11 `DISPLAY` itself;
 clearing it in the command as well keeps the parent X server out of the nested
 environment. The sample requests `xkb-layout eu`. If that layout is missing,
 copy the sample, set `xkb-layout us`, and point `HIKARU_CONFIG` at the copy.
-Do not uncomment `autostart` until swayidle and the locker are intended:
+Do not disable `autostart hikaru-autostart` until you intend to run without
+idle lock. Nested evaluation still cannot certify lid, DRM, or battery:
 
 ```sh
 env -u DISPLAY WLR_BACKENDS=wayland HIKARU_CONFIG="$PWD/data/hikaru.conf" \

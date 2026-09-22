@@ -1,0 +1,17 @@
+#!/bin/sh
+# Launch waylock with Hikaru lock colors. One instance only.
+# Do not use -fork-on-lock: Hikaru reaps the locker PID.
+# Process exit is not an unlock. The compositor stays locked if waylock dies.
+set -eu
+
+if ! command -v waylock >/dev/null 2>&1; then
+    echo "Hikaru: waylock is unavailable; the session was not locked" >&2
+    exit 1
+fi
+
+if command -v pgrep >/dev/null 2>&1 && pgrep -x waylock >/dev/null 2>&1; then
+    echo "Hikaru: waylock is already running" >&2
+    exit 0
+fi
+
+exec waylock -init-color 0x000000 -input-color 0x202020 -fail-color 0x8b0000 "$@"

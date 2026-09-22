@@ -157,7 +157,12 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
         hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->terminal : "ghostty");
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
-        hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->locker : "swaylock");
+        if (adapter->shell->lock != NULL && !hikaru_lock_allows_locker_spawn(adapter->shell->lock)) {
+            fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
+        } else {
+            hikaru_process_spawn(adapter->processes,
+                adapter->config != NULL ? adapter->config->locker : "hikaru-lock");
+        }
     }
     if (changes.flags & HIKARU_CHANGE_EXEC) {
         spawn_configured(adapter, changes.command_index);
@@ -637,6 +642,7 @@ static void handle_touch_down(struct wl_listener *listener, void *data) {
 static void handle_touch_up(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_up);
     const struct wlr_touch_up_event *event = data;
+    notify_idle(adapter);
     wlr_seat_touch_notify_up(adapter->shell->seat, event->time_msec, event->touch_id);
     if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
         adapter->touch_pointer_valid = false;
@@ -647,6 +653,7 @@ static void handle_touch_motion(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_motion);
     const struct wlr_touch_motion_event *event = data;
     double lx = 0, ly = 0, sx = 0, sy = 0;
+    notify_idle(adapter);
     touch_to_layout(adapter, &event->touch->base, event->x, event->y, &lx, &ly);
     if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
         struct hikaru_action action = { .type = HIKARU_ACTION_POINTER_MOVE, .x = lx, .y = ly };

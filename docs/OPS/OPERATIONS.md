@@ -19,10 +19,10 @@ required for sanitizer linking on some toolchains.
 ## Install
 
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
-`hikaru-suspend`, `hikaru.desktop` under `$datadir/wayland-sessions`, and
-`/etc/hikaru/hikaru.conf`. The installed sample leaves `autostart` commented,
-so a system install does not start swayidle by itself. Distribution packaging
-beyond Meson is not provided.
+`hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
+`/etc/hikaru/hikaru.conf`, `/etc/hikaru/hypridle.conf`, and example session
+files under `$datadir/hikaru/session`. Those examples are not enabled and do
+not modify logind or TLP. Distribution packaging beyond Meson is not provided.
 
 Ubuntu build packages used for the current tree are in the README. They include
 `libinput-dev` because the input adapter calls libinput directly. Arch Linux
@@ -38,7 +38,7 @@ this tree rejects a 0.18 or 0.19 install even when the package is simply called
 Session programs, installed by the user and not by `meson install`:
 
 ```text
-ghostty firefox wmenu grim swaybg mako swaylock swayidle
+ghostty firefox wmenu grim wbg waylock hypridle wlopm tlp powertop
 ```
 
 `fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
@@ -71,7 +71,8 @@ hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
          action ACTION [ARG]
 ```
 
-`lock` starts the configured locker process and replies `locker-requested`.
+`lock` starts the configured locker process and replies `locker-requested`
+unless the session is already locking or locked.
 `reload` reapplies a valid configuration file before the reply
 (`OK reload-applied`). A present invalid file is rejected
 (`ERR reload-rejected`) and keeps the running session. `action` mutates Core
@@ -98,6 +99,23 @@ replies `ERR`.
 - Lock-client death while LOCKED keeps the session locked with contents hidden.
 - Missing `Xwayland` is non-fatal for native Wayland clients. Inherited
   `DISPLAY` is cleared; XWayland publishes its reserved display when created.
+- Missing waylock, hypridle, wbg, wlopm, or TLP is non-fatal for the compositor.
+  Autostart logs the gap. Idle lock and lock-before-suspend are not secure
+  without waylock and hypridle.
+
+## Session and power monitoring
+
+| What | How it is detected | Consequence | Action |
+| --- | --- | --- | --- |
+| Session not locked | `hikaructl security` without `lock=locked` | Desktop remains visible; suspend helpers refuse | Start waylock / `hikaructl lock`; do not kill the compositor to "fix" lock |
+| waylock missing | Autostart and `hikaru-lock` stderr | Idle lock and lock-before-sleep will not complete | Install waylock; do not fall back to swaylock |
+| hypridle missing | Autostart stderr | No idle timers | Install hypridle and the Hikaru config path |
+| Duplicate hypridle | Two idle timers | Races, extra suspends | Disable the user unit or the autostart line, not both active |
+| Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Start a replacement locker; TTY terminate if recovery is required |
+| Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
+| logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep |
+
+PowerTOP is diagnostic only. Do not apply its tunables as Hikaru policy.
 
 ## Logs
 

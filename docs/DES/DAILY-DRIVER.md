@@ -99,11 +99,10 @@ basic feedback for keyboard operation, not decorative desktop scope.
 ## Minimal surrounding session
 
 Required: Hikaru, the user's terminal/editor/browser, and a real external locker.
-Add an external idle process only after lock acknowledgement is correct.
-[swayidle documents](https://github.com/swaywm/swayidle/blob/master/swayidle.1.scd)
-waiting for a before-sleep command; waiting is useful only if the compositor's
-lock acknowledgement is trustworthy. Do not equate `hikaructl lock` returning
-`locker-requested` with a protected session.
+Add hypridle only after lock acknowledgement is correct. hypridle
+`inhibit_sleep=3` waits for `hyprland-lock-notify-v1`; that wait is useful only
+if the compositor's lock acknowledgement is trustworthy. Do not equate
+`hikaructl lock` returning `locker-requested` with a protected session.
 
 Output profile tooling may use wlr-output-management once transaction semantics
 are repaired and tested. Output power requires its own support. Audio, brightness,
@@ -132,15 +131,16 @@ Implemented in this tree, and covered by the Clang debug suite recorded as E34:
   Tiled resize changes column spans only; vertical tiled resize returns false.
 - Layer shell v4, lock-gated SHM screencopy, and output power through Core.
 - Sample Catppuccin colors, 2 px borders, 8/4 gaps, touchpad-only libinput
-  defaults, and commented autostart. Compiled defaults keep gaps and borders at 0
-  and the keyboard layout at `us`.
-- External `hikaru-autostart` and `hikaru-suspend`. Suspend is refused unless
-  `hikaructl security` reports `lock=locked`.
+  defaults, and `autostart hikaru-autostart`. Compiled defaults keep gaps and
+  borders at 0 and the keyboard layout at `us`.
+- External `hikaru-lock`, `hikaru-autostart`, and `hikaru-suspend`. Suspend is
+  refused unless `hikaructl security` reports `lock=locked`. hypridle uses
+  lock-notify for lock-before-sleep.
 
 Still blocking primary use: Ghostty and Firefox on a real seat, nested use
 inside the owner's Sway session, monitor hotplug, lid close, suspend/resume,
 GPU presentation, and battery measurements. Those items are not marked passed.
-Spawning `swaylock` is still not a completed lock. Do not claim lower power
+Spawning waylock is still not a completed lock. Do not claim lower power
 than Sway.
 
 ## Ordered completion slices

@@ -80,7 +80,8 @@ void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter) {
             wlr_output_lock_software_cursors(binding->output, locked);
             binding->software_cursor_lock = locked;
         }
-        if (locked && !binding->protected_pending && !binding->protected_presented) {
+        if (locked && binding->output->enabled && !binding->protected_pending &&
+            !binding->protected_presented) {
             wlr_output_schedule_frame(binding->output);
         }
     }
@@ -569,7 +570,7 @@ static void handle_frame(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, frame);
     (void)data;
     struct hikaru_box geometry;
-    if (binding->adapter->failed ||
+    if (binding->adapter->failed || !binding->output->enabled ||
         !hikaru_state_output_geometry(binding->adapter->core, binding->output_id, &geometry)) {
         return;
     }

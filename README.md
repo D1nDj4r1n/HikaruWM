@@ -12,9 +12,8 @@ For isolated evaluation inside an existing Wayland session, follow
 [the session runbook](docs/RUN/SESSION.md#isolated-evaluation-inside-sway).
 `python3 scripts/hikaru-preflight.py --profile build` checks prerequisites only.
 The current tree adds named `exec` bindings, spatial focus and movement,
-resize mode, layer shell, a lock-gated SHM screencopy global, and output-power
-control. Clang 18 debug `meson test` passed 26/26 on this slice. GCC release,
-ASan/UBSan, and `-fanalyzer` were not rerun for it. See the gate ledger.
+resize mode, layer shell, a lock-gated SHM screencopy global, output-power
+control, and a read-only `hyprland-lock-notify-v1` global for hypridle.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
@@ -95,10 +94,11 @@ Files must be regular, NUL-free and at most 64 KiB. See
 A present invalid file is not skipped for `/etc` or compiled defaults. Commands must be unqualified names.
 
 A sample file is installed as `/etc/hikaru/hikaru.conf`. It sets the daily
-bindings, Catppuccin colors, gaps, and `xkb-layout eu`, and leaves `autostart`
-commented. A Wayland session file is installed as `hikaru.desktop`.
-`hikaru-screenshot`, `hikaru-autostart`, and `hikaru-suspend` install as
-executables. See [the session runbook](docs/RUN/SESSION.md).
+bindings, Catppuccin colors, gaps, `xkb-layout eu`, `locker hikaru-lock`, and
+`autostart hikaru-autostart`. `hypridle.conf` installs beside it. A Wayland
+session file is installed as `hikaru.desktop`.
+`hikaru-screenshot`, `hikaru-autostart`, `hikaru-lock`, and `hikaru-suspend`
+install as executables. See [the session runbook](docs/RUN/SESSION.md).
 
 ## Validation Builds
 

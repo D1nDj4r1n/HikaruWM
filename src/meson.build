@@ -156,6 +156,18 @@ session_lock_client_header = custom_target('session-lock client header',
 session_lock_protocol_code = custom_target('session-lock protocol code',
   input: session_lock_xml, output: 'ext-session-lock-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+lock_notify_header = custom_target('lock-notify server header',
+  input: hikaru_protocol_dir / 'hyprland-lock-notify-v1.xml',
+  output: 'hyprland-lock-notify-v1-protocol.h',
+  command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+lock_notify_client_header = custom_target('lock-notify client header',
+  input: hikaru_protocol_dir / 'hyprland-lock-notify-v1.xml',
+  output: 'hyprland-lock-notify-v1-client-protocol.h',
+  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+lock_notify_protocol_code = custom_target('lock-notify protocol code',
+  input: hikaru_protocol_dir / 'hyprland-lock-notify-v1.xml',
+  output: 'hyprland-lock-notify-v1-protocol.c',
+  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
 decoration_client_header = custom_target('xdg-decoration client header',
   input: protocols_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml',
@@ -268,10 +280,11 @@ if hikaru_has_xwayland
 endif
 
 hikaru_shell = static_library('hikaru_shell',
-  ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c', 'hikaru_screencopy.c'],
+  ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_lock_notify.c', 'hikaru_xwayland.c', 'hikaru_layer.c',
+   'hikaru_screencopy.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
-  screencopy_protocol_code,
+  screencopy_protocol_code, lock_notify_header, lock_notify_protocol_code,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
@@ -323,11 +336,26 @@ install_data(
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
+  meson.project_source_root() / 'data' / 'hypridle.conf',
+  install_dir: get_option('sysconfdir') / 'hikaru'
+)
+install_data(
   [
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-screenshot',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
+)
+install_data(
+  [
+    meson.project_source_root() / 'data' / 'session' / 'README',
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-hypridle.service',
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-wbg.service',
+    meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
+    meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf'
+  ],
+  install_dir: get_option('datadir') / 'hikaru' / 'session'
 )

@@ -1,0 +1,16 @@
+[Unit]
+Description=Hikaru idle manager (hypridle)
+Documentation=file:///usr/share/hikaru/session/README
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=simple
+ExecStart=hypridle -c /etc/hikaru/hypridle.conf
+Restart=on-failure
+RestartSec=2
+StartLimitBurst=3
+
+[Install]
+WantedBy=graphical-session.target

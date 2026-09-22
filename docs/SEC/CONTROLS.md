@@ -1,6 +1,6 @@
 # Security Controls
 
-Date: 2026-09-21
+Date: 2026-09-22
 Status: Current controls. This is not a security audit or daily-driver lock
 certification.
 
@@ -20,10 +20,11 @@ exposure.
 | Spawned commands | `posix_spawnp` / `posix_spawn` for unqualified argv or one absolute path; Hikaru tracks only those PIDs and reaps them with `waitpid` on that PID | No shell, no `system()`, no command substitution. IPC cannot run `exec`. A missing executable is reported and is not replaced with another launcher |
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
 | Session lock | `ext-session-lock-v1`; contents unexposed while not NORMAL | Hardware/suspend unvalidated; fail-closed death stays blank until a new locker |
+| Lock notify | `hyprland-lock-notify-v1` `locked` only after Core LOCKED / protected presentation | Read-only; not an unlock path; hypridle uses it for delay-inhibitor release |
 | Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
 | Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; `capture_advertised` stays false; sandboxed clients cannot bind it | Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
-| Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
+| Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, output-power, or lock-notify | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
@@ -100,6 +101,9 @@ This establishes the adapter synchronization and scene guard in that environment
 It does not validate real cursor planes, actual IME/drag/cursor clients, DRM
 presentation, locker geometry after reconfiguration, physical hotplug or suspend.
 Lock-before-sleep still requires the deployment-machine acceptance run.
+hypridle `inhibit_sleep=3` waits for lock-notify `locked`; that is not a
+substitute for a physical lid/suspend recording. If waylock never presents,
+logind may sleep after `InhibitDelayMaxSec`.
 
 ## Diagnostic output and client trust
 
@@ -117,4 +121,5 @@ IDs are not trustworthy process identities. The owned screencopy global fails
 copies while lock is not NORMAL and is hidden from security-context clients.
 It does not authorize Firefox screen sharing and it is not a portal. Review activation token
 provenance/serial policy with the pinned wlroots implementation before claiming
-focus-stealing prevention.
+complete focus-stealing prevention. Sandboxed clients also cannot bind
+`hyprland_lock_notifier_v1`.

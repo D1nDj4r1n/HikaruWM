@@ -94,6 +94,10 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
+    if (!hikaru_lock_allows_locker_spawn(&runtime->lock)) {
+        fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
+        return;
+    }
     hikaru_process_spawn(&runtime->processes, runtime->config.locker);
 }
 
