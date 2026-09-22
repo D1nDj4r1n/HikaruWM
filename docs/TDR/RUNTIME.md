@@ -55,6 +55,23 @@ and repairs focus; `FOCUS_VIEW`, mark jump, maximize, fullscreen, and float
 restore it. Group toggle hides or shows the focused view's group; if that view
 has no group, it restores the most recently listed hidden group.
 
+The default sheet layout is adaptive grid. Split, stack, and full remain.
+Grid rectangles are logical, use the usable area (output geometry minus outer
+gap and layer insets), and do not overlap. `HIKARU_GRID_MIN_TILE` is 160.
+Overflow stays on the same sheet; focus-next reveals the focused tile.
+Keyboard resize does not change grid tiles. One tiled window fills the usable
+area and is not fullscreen. See
+[ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md).
+
+Floating `width`/`height` are the outer box. Client commits record xdg window
+geometry and must not shrink an established outer box. The shell configures
+content as outer size minus twice `hikaru_border_inset()`. Default border is 0.
+
+Sheet and workspace switches do not animate. A hidden view's scene tree is
+disabled where it already sits. It is not moved to the layout origin, and it
+is not given a 0×0 size configure. Fullscreen and maximize requests are still
+acknowledged.
+
 ## Clipboard and primary selection
 
 Clipboard and primary selection ownership live in Core as client IDs, never as
@@ -309,9 +326,11 @@ return false. Up or down on a full-height tiled column returns false.
 `h`/`l` change width by 10 logical pixels and `j`/`k` change height by 10.
 Floating windows modify geometry, with a 64-pixel minimum, then clamp.
 Tiled windows in split layout adjust `tile_span` against the horizontal
-neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false: split
-layout is columns, and this slice does not invent row splits. Keyboard resize
-does not float the window. Pointer move and resize grabs still float it.
+neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false in split:
+that layout is columns. Adaptive grid does not change tile size from `h`/`j`/
+`k`/`l`; the grid stays fixed so one tile cannot invalidate the others.
+Keyboard resize does not float the window. Pointer move and resize grabs still
+float it.
 Fullscreen and maximized views are not resized in this mode. New floating
 windows are not rearranged when another client maps.
 

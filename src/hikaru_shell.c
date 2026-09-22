@@ -433,11 +433,10 @@ static void content_manager_bind(struct wl_client *client, void *data, uint32_t 
 }
 
 static int border_inset(const struct hikaru_state *state, const struct hikaru_box *geometry) {
-    int border = state->appearance.border_px;
-    if (border < 0 || border * 2 >= geometry->width || border * 2 >= geometry->height) {
+    if (geometry == NULL) {
         return 0;
     }
-    return border;
+    return hikaru_border_inset(state, geometry->width, geometry->height);
 }
 
 static void color_components(struct hikaru_color color, float out[4]) {
@@ -497,10 +496,40 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         if (!hikaru_state_view_presentation(adapter->core, binding->view_id, &presentation)) {
             continue;
         }
-        wlr_scene_node_set_position(&binding->tree->node, presentation.geometry.x, presentation.geometry.y);
-        wlr_scene_node_set_enabled(&binding->tree->node, presentation.visible);
         const int view_index = hikaru_state_view_index_from_id(adapter->core, binding->view_id);
         const struct hikaru_view *view = view_index >= 0 ? &adapter->core->views[view_index] : NULL;
+        if (!presentation.visible) {
+            /* Leave the node where it was. Moving a still-enabled tree to the
+             * layout origin reads as the desktop sliding horizontally.
+             * Arrangement acks (fullscreen, maximize, activation) still go
+             * out. Size and tiling stay at the last real geometry so an
+             * inactive sheet is not reconfigured to 0x0. */
+            wlr_scene_node_set_enabled(&binding->tree->node, false);
+            if (binding->xdg != NULL && binding->xdg->initialized && xdg_is_toplevel(binding->xdg) &&
+                view != NULL) {
+                if (binding->xdg->toplevel->scheduled.activated) {
+                    wlr_xdg_toplevel_set_activated(binding->xdg->toplevel, false);
+                }
+                wlr_xdg_toplevel_set_maximized(binding->xdg->toplevel,
+                    view->arrangement == HIKARU_ARRANGE_MAXIMIZED);
+                wlr_xdg_toplevel_set_fullscreen(binding->xdg->toplevel,
+                    view->arrangement == HIKARU_ARRANGE_FULLSCREEN);
+            }
+#ifdef HIKARU_HAS_XWAYLAND
+            struct wlr_xwayland_surface *hidden_xsurface = binding->surface != NULL ?
+                wlr_xwayland_surface_try_from_wlr_surface(binding->surface) : NULL;
+            if (hidden_xsurface != NULL && view != NULL) {
+                wlr_xwayland_surface_activate(hidden_xsurface, false);
+                const bool hidden_maximized = view->arrangement == HIKARU_ARRANGE_MAXIMIZED;
+                wlr_xwayland_surface_set_maximized(hidden_xsurface, hidden_maximized, hidden_maximized);
+                wlr_xwayland_surface_set_fullscreen(hidden_xsurface,
+                    view->arrangement == HIKARU_ARRANGE_FULLSCREEN);
+            }
+#endif
+            continue;
+        }
+        wlr_scene_node_set_position(&binding->tree->node, presentation.geometry.x, presentation.geometry.y);
+        wlr_scene_node_set_enabled(&binding->tree->node, true);
         const int border = view != NULL && xdg_is_toplevel(binding->xdg) ?
             border_inset(adapter->core, &presentation.geometry) : 0;
         const int content_width = presentation.geometry.width - border * 2;
@@ -765,8 +794,10 @@ static void configure_popup(struct hikaru_surface_binding *binding) {
     }
     struct hikaru_box output;
     if (hikaru_state_output_geometry(binding->adapter->core, presentation.output_id, &output)) {
+        const int border = border_inset(binding->adapter->core, &presentation.geometry);
         const struct wlr_box bounds = {
-            .x = output.x - presentation.geometry.x, .y = output.y - presentation.geometry.y,
+            .x = output.x - (presentation.geometry.x + border),
+            .y = output.y - (presentation.geometry.y + border),
             .width = output.width, .height = output.height
         };
         wlr_xdg_popup_unconstrain_from_box(binding->xdg->popup, &bounds);
@@ -800,7 +831,8 @@ static void handle_commit(struct wl_listener *listener, void *data) {
             const int width = binding->surface->current.width;
             const int height = binding->surface->current.height;
             if (width > 0 && height > 0 &&
-                hikaru_state_view_size(binding->adapter->core, binding->view_id, width, height, &changes)) {
+                hikaru_state_view_commit_content(binding->adapter->core, binding->view_id,
+                    width, height, 0, 0, 0, 0, &changes)) {
                 hikaru_shell_reconcile(binding->adapter, &changes);
             }
         }
@@ -824,10 +856,14 @@ static void handle_commit(struct wl_listener *listener, void *data) {
             wlr_xdg_surface_schedule_configure(binding->xdg);
         }
     }
-    if (binding->view_id >= 0 && binding->surface->mapped) {
+    if (binding->view_id >= 0 && binding->surface->mapped && xdg_is_toplevel(binding->xdg)) {
         const struct wlr_box geometry = binding->xdg->geometry;
         struct hikaru_change_set changes;
-        if (hikaru_state_view_size(binding->adapter->core, binding->view_id, geometry.width, geometry.height, &changes)) {
+        const struct wlr_xdg_toplevel_state *current = &binding->xdg->toplevel->current;
+        if (geometry.width > 0 && geometry.height > 0 &&
+            hikaru_state_view_commit_content(binding->adapter->core, binding->view_id,
+                geometry.width, geometry.height, current->min_width, current->min_height,
+                current->max_width, current->max_height, &changes)) {
             hikaru_shell_reconcile(binding->adapter, &changes);
         }
     }
@@ -1300,7 +1336,8 @@ static void apply_decoration_mode(struct hikaru_decoration *watch) {
     if (toplevel == NULL || toplevel->base == NULL || !toplevel->base->initialized) {
         return;
     }
-    wlr_xdg_toplevel_decoration_v1_set_mode(watch->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    wlr_xdg_toplevel_decoration_v1_set_mode(watch->decoration,
+        WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
     remove_listener(&watch->surface_commit);
 }
 
@@ -1469,6 +1506,14 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
         struct hikaru_surface_binding *binding = find_surface(adapter, text_input->focused_surface);
         if (binding != NULL && binding->tree != NULL) {
             wlr_scene_node_coords(&binding->tree->node, &origin_x, &origin_y);
+            struct hikaru_view_presentation presentation;
+            if (binding->view_id >= 0 &&
+                hikaru_state_view_presentation(adapter->core, binding->view_id, &presentation) &&
+                presentation.visible) {
+                const int border = border_inset(adapter->core, &presentation.geometry);
+                origin_x += border;
+                origin_y += border;
+            }
         }
         if (text_input->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) {
             cursor = text_input->current.cursor_rectangle;

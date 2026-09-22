@@ -60,7 +60,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->repeat_rate = 30;
     config->repeat_delay = 500;
     config->sheets_per_workspace = 9;
-    config->layout = HIKARU_LAYOUT_SPLIT;
+    config->layout = HIKARU_LAYOUT_GRID;
     config->tap_to_click = true;
     config->natural_scroll = true;
     config->disable_while_typing = true;
@@ -554,6 +554,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             if (strcmp(argument, "split") == 0) config->layout = HIKARU_LAYOUT_SPLIT;
             else if (strcmp(argument, "stack") == 0) config->layout = HIKARU_LAYOUT_STACK;
             else if (strcmp(argument, "full") == 0) config->layout = HIKARU_LAYOUT_FULL;
+            else if (strcmp(argument, "grid") == 0) config->layout = HIKARU_LAYOUT_GRID;
             else return fail_parse(config, "layout must be split, stack, or full");
         } else if (strcmp(start, "workspace") == 0) {
             if (argument[0] == '\0' || config->workspace_count >= HIKARU_MAX_WORKSPACES) {
@@ -659,7 +660,7 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     if (config == NULL || state == NULL || !hikaru_state_is_valid(state) ||
         config->workspace_count < 1 || config->workspace_count > HIKARU_MAX_WORKSPACES ||
         config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9 ||
-        config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_FULL ||
+        config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_GRID ||
         config->appearance.border_px < 0 || config->appearance.border_px > 32 ||
         config->appearance.gap_inner < 0 || config->appearance.gap_inner > 256 ||
         config->appearance.gap_outer < 0 || config->appearance.gap_outer > 256) {

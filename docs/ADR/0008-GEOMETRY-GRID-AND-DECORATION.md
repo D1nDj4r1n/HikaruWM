@@ -1,0 +1,152 @@
+# ADR 0008 — Outer geometry, server-side decoration, and Adaptive Grid
+
+**Status:** Accepted
+**Date:** 2026-09-22
+
+## Context
+
+Physical use on a minimal Arch laptop showed five defects: floating windows
+that shrank after they left the tile, a visible frame, application titlebars
+from decoration negotiation, tiled windows that overlapped once enough of them
+were open, and an apparent horizontal slide of the desktop on Super+1 /
+Super+2. There is no scene animation system in Hikaru.
+
+## Geometry contract
+
+`view->width`, `view->height`, `floating_x`, and `floating_y` are the outer
+floating box, including any compositor border. `committed_width` and
+`committed_height` are the client's xdg window geometry (content). Tiled,
+maximized, and fullscreen rectangles are computed by presentation. They are
+not written back into the floating box.
+
+`hikaru_border_inset()` is 0 when the configured border is 0, greater than 32,
+or `2 * border` does not fit in the outer box. Otherwise it is the border
+width. The shell configures content as outer size minus twice that inset.
+Popup unconstrain bounds use the same inset, because the content scene node
+sits inside the outer tree.
+
+`floating_valid` means an intentional outer box exists.
+
+- Tiled to floating, with no saved box: snapshot the current presentation
+  rectangle and set `floating_valid`. Do not reset to 640×480.
+- Floating to tiled: return to layout-managed geometry and keep the saved box.
+- Tiled to floating again: restore that box.
+- Leaving maximized or fullscreen does not snapshot the fullscreen rectangle
+  over a saved floating box.
+
+`hikaru_state_view_commit_content` records content size and min/max. A
+non-floating commit does not change the outer box. A floating commit with
+`floating_valid` never shrinks that box. It may grow so the content can meet
+the client's minimum, then `hikaru_clamp_floating` runs. The same commit
+repeated is idempotent. A maximum is recorded and is not used to shrink.
+A floating commit before any intentional box sets the outer size to content
+plus twice the border, grown to the minimum.
+
+This is the HIK-001 fix. With `border 2`, the shell configured content as
+outer minus `2 * border`, and the commit path stored that content size as the
+next outer box. Each commit shrank the window by twice the border. Border 0
+could still shrink if a smaller commit was adopted as the outer box.
+
+## Decoration and border
+
+Compiled defaults and `data/hikaru.conf` use `border 0`. A positive border
+remains a configuration value. Focus, urgency, and border colors stay.
+Hikaru does not draw a titlebar, shadow, corner radius, or blur.
+
+`xdg-decoration` is answered with
+`WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE` after the decoration object
+is initialized. Server-side mode means the client should not draw its own
+window frame. Hikaru still draws no titlebar, so the result is a borderless
+window in both tiled and floating arrangement. This does not remove an
+application-owned GTK header bar or browser chrome, and it does not crop the
+surface or force fullscreen.
+
+Ghostty can still draw its own frame. The optional user setting is
+`window-decoration = none` in Ghostty's configuration. Hikaru does not write
+that file.
+
+## Adaptive Grid
+
+`HIKARU_LAYOUT_GRID` is the default for new sheets, compiled configuration,
+and `data/hikaru.conf`. `layout-cycle` is split, stack, full, grid, then
+split. Split, stack, and full remain selectable.
+
+The grid uses the usable logical rectangle: output logical size, minus outer
+gaps and layer-shell insets. Scale enters only through that logical geometry.
+Tiles are ordered by existing `tile_order`, then view index. Titles are not
+a sort key.
+
+`HIKARU_GRID_MIN_TILE` is 160 logical pixels. Each axis accepts as many slots
+as fit at that minimum. The page capacity is the product, at least one. The
+anchor slot is the focused tiled view on this sheet when one exists, otherwise
+`sheet->grid_anchor_id`. The page is `anchor_slot / capacity`. Windows that
+do not fit stay on the same sheet. They are not moved, minimized, destroyed,
+or floated. Focus-next and focus-previous include those tiled views, and
+focus moves the anchor so the focused tile is on the visible page. Destroying
+the anchor clears it. There is no page indicator.
+
+Column count minimizes `|tile_width - tile_height|`, plus a penalty of
+one quarter of the shorter usable side for each empty cell. Candidates that
+meet `HIKARU_GRID_MIN_TILE` on both axes win over candidates that do not,
+when any candidate fits. The last row uses only the windows it has and
+stretches them across the full width, so a balanced row does not reserve an
+empty cell. Integer remainders go to the first tiles. One tiled window uses
+the usable area and is not marked fullscreen. Fullscreen and floating stay
+outside the grid.
+
+Keyboard resize of a grid tile returns false. Grid geometry stays fixed until
+a resize that preserves every other tile boundary exists. Split `h`/`l`
+resize is unchanged. Floating resize is unchanged.
+
+If a client's minimum exceeds its tile, the tile is not enlarged and
+neighbors are not overlapped. The client remains on the sheet and remains
+focusable. The surface is not cropped. A client that ignores the configure
+may paint outside its rectangle. Hikaru does not promise correct pixels for
+every non-cooperative client.
+
+## Sheet and workspace switches
+
+Sheet and workspace changes are immediate Core focus updates. There is no
+transition, fade, or zoom. Presentation for an inactive sheet is not visible
+and does not carry a layout position.
+
+Reconciliation disables a hidden scene tree in place. It does not move that
+tree to the layout origin. Moving a still-enabled tree to `(0, 0)` was the
+horizontal jump: every outgoing window translated together, especially when
+the output's layout x was not zero. Hidden toplevels still receive
+activation, maximize, and fullscreen updates so a client request is
+acknowledged, including when no output is configured. Their size and tiled
+edges are left at the last real geometry, so an unaffected sheet is not
+reconfigured to 0×0.
+
+wbg is a layer-shell client. Sheet switches do not move it. A Core-only test
+does not prove the pixels on the laptop. Physical confirmation is still
+required. If a slide remains, record whether wbg is running, whether the
+motion is one frame or continuous, and whether it happens with an empty
+destination sheet.
+
+## Wallpaper
+
+Wallpaper stays outside Core. `hikaru-autostart` launches at most one `wbg`
+with `-m fit` (aspect preserved, not stretched). Selection order:
+
+1. `HIKARU_WALLPAPER` when it is an existing file.
+2. `$XDG_CONFIG_HOME/hikaru/wallpaper`, or `~/.config/hikaru/wallpaper`.
+3. `HIKARU_INSTALLED_WALLPAPER`, which the compositor sets to
+   `{prefix}/{datadir}/hikaru/wallpapers/hikaru-main.png` only when the
+   variable is unset.
+4. No wbg. The opaque compositor background remains.
+
+The official file `data/wallpapers/hikaru-main.png` is not in this repository.
+It was not fabricated. Meson installs it only when the file exists. The image
+bytes are BLOCKED. The lookup and the missing-file path are implemented.
+
+## Consequences
+
+- AUTOMATED TESTED: repeated float commits at border 0 and border 2, grid
+  counts and overflow, sheet and workspace switches that do not move stored
+  floating geometry, decoration mode server-side, wallpaper helper priority.
+- PHYSICAL VALIDATION REQUIRED: Ghostty, Firefox, a real panel, an external
+  monitor, and the visual sheet switch.
+- BLOCKED: official wallpaper bytes.
+- Not a daily-driver certification.

@@ -730,7 +730,7 @@ int main(int argc, char **argv) {
     wl_surface_commit(client.surface);
     wait_flag(display, &client.configured);
     wait_flag(display, &client.decoration_configured);
-    assert(client.decoration_mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    assert(client.decoration_mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
     xdg_surface_ack_configure(xdg, client.configure_serial);
     struct wl_buffer *buffer = make_buffer(client.shm);
     struct wp_presentation_feedback *feedback = wp_presentation_feedback(client.presentation, client.surface);
@@ -976,7 +976,7 @@ int main(int argc, char **argv) {
     assert(waitpid(child, &status, 0) == child);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     assert(rmdir(directory) == 0);
-    puts("Application protocol globals, CSD, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, IME lock deactivate, and idle notify exercised.");
+    puts("Application protocol globals, server-side decoration, fractional-scale, presentation, idle inhibit, shortcut inhibit, xdg-activation, text-input/IME pairing, IM popup, IME lock deactivate, and idle notify exercised.");
     alarm(0);
     return EXIT_SUCCESS;
 }

@@ -15,6 +15,8 @@ static void test_defaults_and_parse(void) {
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.workspace_count == 4);
     assert(config.sheets_per_workspace == 9);
+    assert(config.layout == HIKARU_LAYOUT_GRID);
+    assert(config.appearance.border_px == 0);
     assert(config.binding_count > 0);
 
     struct hikaru_action action = {0};
@@ -235,7 +237,8 @@ static void test_sample_configuration(const char *path) {
     hikaru_state state;
     assert(hikaru_config_load_path(&config, path));
     assert(strcmp(config.xkb_layout, "eu") == 0);
-    assert(config.appearance.border_px == 2);
+    assert(config.layout == HIKARU_LAYOUT_GRID);
+    assert(config.appearance.border_px == 0);
     assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
     assert(config.appearance.background.r == 0x1e && config.appearance.focused.b == 0xfa);
     assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);

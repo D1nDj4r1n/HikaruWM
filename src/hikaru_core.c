@@ -33,6 +33,8 @@ static bool hikaru_view_is_hidden(const struct hikaru_state *state, const struct
     return !view->mapped || view->minimized || hikaru_group_hides_view(state, view);
 }
 
+static void hikaru_clamp_floating(struct hikaru_state *state, struct hikaru_view *view);
+
 static bool hikaru_boxes_overlap(struct hikaru_box a, struct hikaru_box b) {
     return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
         (int64_t)a.x < (int64_t)b.x + b.width && (int64_t)b.x < (int64_t)a.x + a.width &&
@@ -237,7 +239,8 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->sheets[0].workspace_index = 0;
     state->sheets[0].id = 0;
     state->sheets[0].last_view_id = -1;
-    state->sheets[0].layout = HIKARU_LAYOUT_SPLIT;
+    state->sheets[0].layout = HIKARU_LAYOUT_GRID;
+    state->sheets[0].grid_anchor_id = -1;
     state->focus.output_id = -1;
     state->focus.workspace_index = 0;
     state->focus.sheet_index = 0;
@@ -361,7 +364,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
 
     for (int i = 0; i < state->sheet_count; ++i) {
         if (state->sheets[i].workspace_index < 0 || state->sheets[i].workspace_index >= state->workspace_count ||
-            state->sheets[i].layout < HIKARU_LAYOUT_SPLIT || state->sheets[i].layout > HIKARU_LAYOUT_FULL ||
+            state->sheets[i].layout < HIKARU_LAYOUT_SPLIT || state->sheets[i].layout > HIKARU_LAYOUT_GRID ||
             (state->sheets[i].last_view_id != -1 &&
              hikaru_state_view_index_from_id(state, state->sheets[i].last_view_id) < 0)) {
             return false;
@@ -774,6 +777,18 @@ bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int paren
     return true;
 }
 
+int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height) {
+    if (state == NULL || outer_width <= 0 || outer_height <= 0) {
+        return 0;
+    }
+    const int border = state->appearance.border_px;
+    if (border <= 0 || border > 32 || border > (INT_MAX / 2) ||
+        border * 2 >= outer_width || border * 2 >= outer_height) {
+        return 0;
+    }
+    return border;
+}
+
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
         struct hikaru_change_set *changes) {
     const int index = hikaru_state_view_index_from_id(state, view_id);
@@ -784,7 +799,77 @@ bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, 
     const bool changed = width != view->width || height != view->height;
     view->width = width;
     view->height = height;
+    if (view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0) {
+        view->floating_valid = true;
+    }
     *changes = (struct hikaru_change_set){ .flags = changed ? HIKARU_CHANGE_VIEWS : 0 };
+    return true;
+}
+
+bool hikaru_state_view_commit_content(struct hikaru_state *state, int view_id,
+        int width, int height, int min_width, int min_height, int max_width, int max_height,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL || width <= 0 || height <= 0 ||
+        width > INT_MAX / 4 || height > INT_MAX / 4 ||
+        min_width < 0 || min_height < 0 || max_width < 0 || max_height < 0) {
+        return false;
+    }
+    struct hikaru_view *view = &state->views[index];
+    view->committed_width = width;
+    view->committed_height = height;
+    view->min_width = min_width;
+    view->min_height = min_height;
+    view->max_width = max_width;
+    view->max_height = max_height;
+    *changes = (struct hikaru_change_set){ .view_id = view_id };
+    const bool floating = view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0;
+    if (!floating) {
+        return true;
+    }
+    const int border = state->appearance.border_px > 0 && state->appearance.border_px <= 32 ?
+        state->appearance.border_px : 0;
+    if (!view->floating_valid) {
+        int outer_w = width;
+        int outer_h = height;
+        if (border > 0 && outer_w <= INT_MAX / 4 - border * 2 && outer_h <= INT_MAX / 4 - border * 2) {
+            outer_w += border * 2;
+            outer_h += border * 2;
+        }
+        if (min_width > 0 && outer_w < min_width + border * 2) {
+            outer_w = min_width + border * 2;
+        }
+        if (min_height > 0 && outer_h < min_height + border * 2) {
+            outer_h = min_height + border * 2;
+        }
+        view->width = outer_w;
+        view->height = outer_h;
+        view->floating_valid = true;
+        hikaru_clamp_floating(state, view);
+        changes->flags = HIKARU_CHANGE_VIEWS;
+        return true;
+    }
+    int outer_w = view->width > 0 ? view->width : width;
+    int outer_h = view->height > 0 ? view->height : height;
+    const int inset = hikaru_border_inset(state, outer_w, outer_h);
+    const int content_w = outer_w - inset * 2;
+    const int content_h = outer_h - inset * 2;
+    bool grown = false;
+    if (min_width > content_w && min_width <= INT_MAX / 4 - border * 2) {
+        outer_w = min_width + border * 2;
+        grown = true;
+    }
+    if (min_height > content_h && min_height <= INT_MAX / 4 - border * 2) {
+        outer_h = min_height + border * 2;
+        grown = true;
+    }
+    if (!grown) {
+        return true;
+    }
+    view->width = outer_w;
+    view->height = outer_h;
+    hikaru_clamp_floating(state, view);
+    changes->flags = HIKARU_CHANGE_VIEWS;
     return true;
 }
 
@@ -802,6 +887,7 @@ bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int
     view->floating_y = y;
     view->width = width;
     view->height = height;
+    view->floating_valid = true;
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS, .view_id = view_id };
     return true;
 }
@@ -1060,6 +1146,193 @@ static void hikaru_split_widths(const struct hikaru_state *state, const int *til
     }
 }
 
+static int hikaru_axis_gap(int count, int gap, int available) {
+    if (count <= 1 || gap <= 0 || available <= count) {
+        return 0;
+    }
+    if (gap > INT_MAX / count) {
+        return 0;
+    }
+    if (gap * (count - 1) >= available - count) {
+        return 0;
+    }
+    return gap;
+}
+
+static void hikaru_distribute(int available, int count, int gap, int *sizes) {
+    const int used_gap = hikaru_axis_gap(count, gap, available);
+    int content = available - used_gap * (count > 1 ? count - 1 : 0);
+    if (content < count) {
+        content = count;
+    }
+    const int base = content / count;
+    const int remainder = content % count;
+    for (int index = 0; index < count; ++index) {
+        sizes[index] = base + (index < remainder ? 1 : 0);
+    }
+}
+
+static int hikaru_grid_slots(int available, int gap, int minimum) {
+    if (available < 1) {
+        return 1;
+    }
+    if (minimum < 1) {
+        minimum = 1;
+    }
+    if (available < minimum) {
+        return 1;
+    }
+    int slots = 1;
+    while (slots < HIKARU_MAX_VIEWS) {
+        const int next = slots + 1;
+        const int used_gap = hikaru_axis_gap(next, gap, available);
+        const int content = available - used_gap * (next - 1);
+        if (content / next < minimum) {
+            break;
+        }
+        slots = next;
+    }
+    return slots;
+}
+
+static void hikaru_grid_choose(int count, int width, int height, int gap, int *columns, int *rows) {
+    int best_columns = 1;
+    int best_score = INT_MAX;
+    int best_waste = INT_MAX;
+    bool best_fits = false;
+    const int shorter = width < height ? width : height;
+    /* An empty cell costs a quarter of the shorter side. On a 16:9 output
+     * that keeps a complete 2x2 ahead of a squarer 3-column grid whose last
+     * row would hold a single stretched window. */
+    const int empty_penalty = shorter > 4 ? shorter / 4 : 1;
+    for (int candidate = 1; candidate <= count; ++candidate) {
+        const int candidate_rows = (count + candidate - 1) / candidate;
+        const int gap_x = hikaru_axis_gap(candidate, gap, width);
+        const int gap_y = hikaru_axis_gap(candidate_rows, gap, height);
+        const int inner_w = width - gap_x * (candidate > 1 ? candidate - 1 : 0);
+        const int inner_h = height - gap_y * (candidate_rows > 1 ? candidate_rows - 1 : 0);
+        if (inner_w < candidate || inner_h < candidate_rows) {
+            continue;
+        }
+        const int tile_w = inner_w / candidate;
+        const int tile_h = inner_h / candidate_rows;
+        const int waste = candidate_rows * candidate - count;
+        const bool fits = tile_w >= HIKARU_GRID_MIN_TILE && tile_h >= HIKARU_GRID_MIN_TILE;
+        int score = tile_w > tile_h ? tile_w - tile_h : tile_h - tile_w;
+        if (waste > 0 && empty_penalty > 0) {
+            if (waste > INT_MAX / empty_penalty || score > INT_MAX - waste * empty_penalty) {
+                score = INT_MAX;
+            } else {
+                score += waste * empty_penalty;
+            }
+        }
+        const bool better = (fits && !best_fits) ||
+            (fits == best_fits && (score < best_score ||
+                (score == best_score && (waste < best_waste ||
+                    (waste == best_waste && candidate < best_columns)))));
+        if (better) {
+            best_score = score;
+            best_waste = waste;
+            best_columns = candidate;
+            best_fits = fits;
+        }
+    }
+    *columns = best_columns;
+    *rows = (count + best_columns - 1) / best_columns;
+}
+
+static bool hikaru_present_grid(const struct hikaru_state *state, int index, int slot,
+        const int *tiled, int tiled_count, struct hikaru_box usable, int output_index,
+        struct hikaru_view_presentation *presentation) {
+    const struct hikaru_view *view = &state->views[index];
+    const int gap = state->appearance.gap_inner;
+    int capacity_x = hikaru_grid_slots(usable.width, gap, HIKARU_GRID_MIN_TILE);
+    int capacity_y = hikaru_grid_slots(usable.height, gap, HIKARU_GRID_MIN_TILE);
+    if (capacity_x > HIKARU_MAX_VIEWS) {
+        capacity_x = HIKARU_MAX_VIEWS;
+    }
+    if (capacity_y > HIKARU_MAX_VIEWS) {
+        capacity_y = HIKARU_MAX_VIEWS;
+    }
+    int capacity = capacity_x * capacity_y;
+    if (capacity < 1) {
+        capacity = 1;
+    }
+    if (capacity > tiled_count) {
+        capacity = tiled_count;
+    }
+    int anchor_slot = 0;
+    const int focus = state->focus.view_index;
+    if (focus >= 0 && state->views[focus].arrangement == HIKARU_ARRANGE_TILED &&
+        state->views[focus].sheet_index == view->sheet_index &&
+        state->views[focus].workspace_index == view->workspace_index &&
+        !hikaru_view_is_hidden(state, &state->views[focus])) {
+        for (int position = 0; position < tiled_count; ++position) {
+            if (tiled[position] == focus) {
+                anchor_slot = position;
+                break;
+            }
+        }
+    } else {
+        const int anchor_id = state->sheets[view->sheet_index].grid_anchor_id;
+        for (int position = 0; position < tiled_count; ++position) {
+            if (state->views[tiled[position]].id == anchor_id) {
+                anchor_slot = position;
+                break;
+            }
+        }
+    }
+    const int page = anchor_slot / capacity;
+    const int begin = page * capacity;
+    int visible_count = tiled_count - begin;
+    if (visible_count > capacity) {
+        visible_count = capacity;
+    }
+    const int local = slot - begin;
+    if (local < 0 || local >= visible_count || usable.width < 1 || usable.height < 1) {
+        return true;
+    }
+    int columns = 1;
+    int rows = 1;
+    hikaru_grid_choose(visible_count, usable.width, usable.height, gap, &columns, &rows);
+    const int row = local / columns;
+    const int column = local % columns;
+    const int row_start = row * columns;
+    int row_count = visible_count - row_start;
+    if (row_count > columns) {
+        row_count = columns;
+    }
+    if (column >= row_count || row >= rows) {
+        return true;
+    }
+    int widths[HIKARU_MAX_VIEWS];
+    int heights[HIKARU_MAX_VIEWS];
+    hikaru_distribute(usable.width, row_count, gap, widths);
+    hikaru_distribute(usable.height, rows, gap, heights);
+    const int gap_x = hikaru_axis_gap(row_count, gap, usable.width);
+    const int gap_y = hikaru_axis_gap(rows, gap, usable.height);
+    int x = usable.x;
+    for (int cursor = 0; cursor < column; ++cursor) {
+        x += widths[cursor] + gap_x;
+    }
+    int y = usable.y;
+    for (int cursor = 0; cursor < row; ++cursor) {
+        y += heights[cursor] + gap_y;
+    }
+    presentation->visible = true;
+    presentation->activated = state->focus.view_index == index;
+    presentation->geometry = (struct hikaru_box){
+        .x = x, .y = y, .width = widths[column], .height = heights[row]
+    };
+    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
+    /* Recorded client min/max do not resize neighboring tiles. A client whose
+     * minimum exceeds this rectangle stays on the sheet and stays focusable.
+     * The surface is not cropped. A client that ignores the configure may
+     * paint outside the rectangle; that is not an overlapping layout. */
+    (void)output_index;
+    return true;
+}
+
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
         struct hikaru_view_presentation *presentation) {
     const int index = hikaru_state_view_index_from_id(state, view_id);
@@ -1218,6 +1491,9 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         return true;
     }
     const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
+    if (layout == HIKARU_LAYOUT_GRID) {
+        return hikaru_present_grid(state, index, slot, tiled, tiled_count, usable, output_index, presentation);
+    }
     int widths[HIKARU_MAX_VIEWS];
     hikaru_split_widths(state, tiled, tiled_count, usable.width, widths);
     const int gap_total = tiled_count > 1 ? state->appearance.gap_inner * (tiled_count - 1) : 0;
@@ -1289,6 +1565,37 @@ static char hikaru_action_symbol(const struct hikaru_action *action) {
         return (char)action->target_id;
     }
     return 0;
+}
+
+static bool hikaru_sheet_has_fullscreen(const struct hikaru_state *state, int sheet_index) {
+    for (int index = 0; index < state->view_count; ++index) {
+        const struct hikaru_view *view = &state->views[index];
+        if (!hikaru_view_is_hidden(state, view) && view->sheet_index == sheet_index &&
+            view->arrangement == HIKARU_ARRANGE_FULLSCREEN) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool hikaru_focus_candidate(const struct hikaru_state *state, int index) {
+    if (index < 0 || index >= state->view_count) {
+        return false;
+    }
+    const struct hikaru_view *view = &state->views[index];
+    if (hikaru_view_is_hidden(state, view) || view->workspace_index != state->focus.workspace_index ||
+        view->sheet_index != state->focus.sheet_index) {
+        return false;
+    }
+    if (hikaru_sheet_has_fullscreen(state, view->sheet_index)) {
+        return view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
+    }
+    if (state->sheets[view->sheet_index].layout == HIKARU_LAYOUT_GRID &&
+        view->arrangement == HIKARU_ARRANGE_TILED) {
+        return true;
+    }
+    struct hikaru_view_presentation presentation;
+    return hikaru_state_view_presentation(state, view->id, &presentation) && presentation.visible;
 }
 
 static bool hikaru_switch_sheet(struct hikaru_state *state, int sheet_index, struct hikaru_change_set *changes) {
@@ -2015,7 +2322,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     }
     if (action->type == HIKARU_ACTION_LAYOUT_CYCLE) {
         struct hikaru_sheet *sheet = &state->sheets[state->focus.sheet_index];
-        sheet->layout = (enum hikaru_layout_mode)((sheet->layout + 1) % (HIKARU_LAYOUT_FULL + 1));
+        sheet->layout = (enum hikaru_layout_mode)((sheet->layout + 1) % (HIKARU_LAYOUT_GRID + 1));
         changes->flags = HIKARU_CHANGE_VIEWS;
         return true;
     }
@@ -2024,18 +2331,26 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         view->minimized = false;
         if (view->arrangement == HIKARU_ARRANGE_FLOATING) {
             view->arrangement = HIKARU_ARRANGE_TILED;
+            view->restored_arrangement = HIKARU_ARRANGE_TILED;
         } else {
-            struct hikaru_view_presentation presentation;
-            if (hikaru_state_view_presentation(state, view->id, &presentation) && presentation.visible) {
-                struct hikaru_box output;
-                if (hikaru_state_output_geometry(state, presentation.output_id, &output)) {
-                    view->floating_x = presentation.geometry.x - output.x;
-                    view->floating_y = presentation.geometry.y - output.y;
-                    view->width = presentation.geometry.width;
-                    view->height = presentation.geometry.height;
+            if (!view->floating_valid && view->arrangement == HIKARU_ARRANGE_TILED) {
+                struct hikaru_view_presentation presentation;
+                if (hikaru_state_view_presentation(state, view->id, &presentation) && presentation.visible) {
+                    struct hikaru_box output;
+                    if (hikaru_state_output_geometry(state, presentation.output_id, &output)) {
+                        view->floating_x = presentation.geometry.x - output.x;
+                        view->floating_y = presentation.geometry.y - output.y;
+                        view->width = presentation.geometry.width;
+                        view->height = presentation.geometry.height;
+                        view->floating_valid = true;
+                    }
                 }
             }
+            if (!view->floating_valid && view->width > 0 && view->height > 0) {
+                view->floating_valid = true;
+            }
             view->arrangement = HIKARU_ARRANGE_FLOATING;
+            view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
         }
         changes->flags = HIKARU_CHANGE_VIEWS;
         return true;
@@ -2117,9 +2432,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         const int direction = action->type == HIKARU_ACTION_FOCUS_NEXT ? 1 : -1;
         for (int offset = 1; offset <= state->view_count; ++offset) {
             const int candidate = (state->focus.view_index + direction * offset + 2 * state->view_count) % state->view_count;
-            struct hikaru_view_presentation presentation;
-            if (state->views[candidate].workspace_index == state->focus.workspace_index &&
-                hikaru_state_view_presentation(state, state->views[candidate].id, &presentation) && presentation.visible) {
+            if (hikaru_focus_candidate(state, candidate)) {
                 view_index = candidate;
                 break;
             }
@@ -2130,10 +2443,14 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     if (view_index < 0) {
         return false;
     }
-    struct hikaru_view_presentation presentation;
     const struct hikaru_view *view = &state->views[view_index];
-    if (!hikaru_state_view_presentation(state, view->id, &presentation) || !presentation.visible ||
-        !hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, view_index)) {
+    if (!hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, view_index)) {
+        return false;
+    }
+    /* Grid paging follows the focused tiled view. Check visibility after the
+     * anchor moves, so an off-page tile can be revealed by focus-next. */
+    struct hikaru_view_presentation presentation;
+    if (!hikaru_state_view_presentation(state, view->id, &presentation) || !presentation.visible) {
         return false;
     }
     changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
@@ -2167,7 +2484,8 @@ bool hikaru_state_add_sheet(struct hikaru_state *state, int workspace_index, con
     sheet->workspace_index = workspace_index;
     sheet->id = state->sheet_count;
     sheet->last_view_id = -1;
-    sheet->layout = HIKARU_LAYOUT_SPLIT;
+    sheet->layout = HIKARU_LAYOUT_GRID;
+    sheet->grid_anchor_id = -1;
     if (state->workspaces[workspace_index].last_sheet_index < 0) {
         state->workspaces[workspace_index].last_sheet_index = state->sheet_count;
     }
@@ -2223,6 +2541,9 @@ bool hikaru_state_destroy_view(struct hikaru_state *state, int view_index) {
     for (int index = 0; index < state->sheet_count; ++index) {
         if (state->sheets[index].last_view_id == view_id) {
             state->sheets[index].last_view_id = -1;
+        }
+        if (state->sheets[index].grid_anchor_id == view_id) {
+            state->sheets[index].grid_anchor_id = -1;
         }
     }
     if (state->input.grab_view_id == view_id) {
@@ -2308,6 +2629,9 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
             state->views[view_index].stack_rank = state->next_stack_rank++;
         }
         state->sheets[sheet_index].last_view_id = state->views[view_index].id;
+        if (state->views[view_index].arrangement == HIKARU_ARRANGE_TILED) {
+            state->sheets[sheet_index].grid_anchor_id = state->views[view_index].id;
+        }
         if (state->views[view_index].surface_id >= 0) {
             struct hikaru_surface_tree tree;
             if (hikaru_state_surface_tree(state, state->views[view_index].surface_id, &tree)) {
@@ -2713,7 +3037,7 @@ bool hikaru_state_ensure_sheets(struct hikaru_state *state, int workspace_index,
 bool hikaru_state_set_sheet_layout(struct hikaru_state *state, int sheet_index,
         enum hikaru_layout_mode layout) {
     if (state == NULL || sheet_index < 0 || sheet_index >= state->sheet_count ||
-        layout < HIKARU_LAYOUT_SPLIT || layout > HIKARU_LAYOUT_FULL) {
+        layout < HIKARU_LAYOUT_SPLIT || layout > HIKARU_LAYOUT_GRID) {
         return false;
     }
     state->sheets[sheet_index].layout = layout;

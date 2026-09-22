@@ -57,6 +57,9 @@ Arch Linux session packages, documented here and not installed by the build:
 ghostty firefox wmenu grim wbg waylock stasis wlopm tlp powertop brightnessctl
 ```
 
+Ghostty window frames are application configuration. `window-decoration = none`
+in the user's Ghostty config is optional. Hikaru does not write that file.
+
 `fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
 Nerd Font are optional and are configured outside Hikaru's font parser: the
 cursor theme is `cursor-theme`, and the font is a comment for Ghostty, wmenu,

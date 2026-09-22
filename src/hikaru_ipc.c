@@ -48,6 +48,7 @@ static const char *layout_name(enum hikaru_layout_mode layout) {
     case HIKARU_LAYOUT_SPLIT: return "split";
     case HIKARU_LAYOUT_STACK: return "stack";
     case HIKARU_LAYOUT_FULL: return "full";
+    case HIKARU_LAYOUT_GRID: return "grid";
     }
     return "unknown";
 }

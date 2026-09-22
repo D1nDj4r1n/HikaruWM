@@ -106,13 +106,22 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
 - `hikaru-screenshot` runs `grim` and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
-- `hikaru-autostart` starts `wbg` when `HIKARU_WALLPAPER` or
-  `~/.config/hikaru/wallpaper` exists, then `stasis -c` with
-  `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`, or
-  `/etc/hikaru/stasis.rune`. If systemd started Hikaru (`INVOCATION_ID`), it
-  runs `uwsm finalize` when uwsm is installed. Missing tools are logged. The
-  sample configuration starts this once after `WAYLAND_DISPLAY` exists, and not
-  again on reload.
+- `hikaru-autostart` starts one `wbg -m fit` when a wallpaper file exists,
+  then `stasis -c` with `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`,
+  or `/etc/hikaru/stasis.rune`. Wallpaper order is `HIKARU_WALLPAPER` if that
+  path is a file, then `$XDG_CONFIG_HOME/hikaru/wallpaper` or
+  `~/.config/hikaru/wallpaper`, then `HIKARU_INSTALLED_WALLPAPER` (the
+  compositor sets this to the installed `hikaru-main.png` under the configured
+  datadir when the variable is unset). `wbg -m fit` keeps the image aspect
+  ratio. A missing image or a missing `wbg` leaves the opaque compositor
+  background. A second `wbg` is not started. If systemd started Hikaru
+  (`INVOCATION_ID`), autostart runs `uwsm finalize` when uwsm is installed.
+  Missing tools are logged. The sample configuration starts this once after
+  `WAYLAND_DISPLAY` exists, and not again on reload.
+- Ghostty may still draw its own frame. The optional user setting is
+  `window-decoration = none`. Hikaru does not edit Ghostty's configuration.
+  Server-side decoration negotiation does not remove a GTK header bar or
+  browser chrome.
 - `hikaru-suspend` runs `systemctl suspend` only when `hikaructl security`
   already contains `lock=locked`. It does not poll or request the locker.
 

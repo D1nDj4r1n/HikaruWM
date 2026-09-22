@@ -12,6 +12,41 @@ DRM, GPU, or battery result.
 HARDWARE VALIDATION REQUIRED. Do not change greetd, TLP, or logind to perform
 this check. Start from a TTY with the existing seat.
 
+Record `git rev-parse HEAD` and `pkg-config --modversion wlroots-0.20` in the
+notes for the run. This slice was built against wlroots 0.20.2
+(`>=0.20.2,<0.21`).
+
+## Adaptive grid and geometry
+
+PHYSICAL VALIDATION REQUIRED. Headless Core tests are not this checklist.
+Use the sample configuration (`layout grid`, `border 0`) unless a step says
+otherwise. Do not edit Ghostty's config unless step 14 says to try
+`window-decoration = none`.
+
+1. [ ] Ghostty tiled: one window fills the usable area, no compositor border, stable size after a few seconds
+2. [ ] Ghostty floating: Super+Shift+space (or the configured float binding) keeps a useful size and position; toggling back to tiled and to floating again restores that floating box; it does not jump to 640×480 or shrink on each commit
+3. [ ] Firefox tiled: ordinary window, not forced fullscreen
+4. [ ] Firefox floating: same size rules as Ghostty floating
+5. [ ] Six Ghostty windows on one sheet: adaptive grid, no overlap, gaps match `gap_inner` / `gap_outer`
+6. [ ] More tiled windows than the page holds: no overlap, no automatic move to another sheet, none minimized or floated by the compositor
+7. [ ] Super+Tab / Super+Shift+Tab (focus-next / focus-previous) reaches every tiled window, including ones that were off the first page; the focused tile is visible
+8. [ ] A floating window stays above the grid and is not resized by the grid
+9. [ ] Super+1 then Super+2: the sheet changes in one step. No slide, fade, or a frame of the other sheet. Repeat with the destination empty, and with both sheets populated. Repeat with wbg running and without it
+10. [ ] Workspace switch (`Super+Alt+1` / `Super+Alt+2` in the sample config) is immediate and does not slide the desktop
+11. [ ] Fullscreen a tiled window, then leave fullscreen: it returns to the grid, not to a stored fullscreen rectangle. Maximize and unmaximize do the same
+12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
+13. [ ] Screenshot the background. If `data/wallpapers/hikaru-main.png` was installed, wbg shows it with the original aspect ratio (`wbg -m fit`). If the file is still absent, the opaque compositor background is correct. Do not download a replacement
+14. [ ] Where the client honors xdg-decoration, there is no client-drawn titlebar or window buttons. A GTK header bar or Firefox toolbar may remain. Optional Ghostty check: `window-decoration = none`
+15. [ ] No compositor border at `border 0`. Set `border 2`, reload, and confirm a frame appears without the shrink loop, then return to `border 0`
+16. [ ] A stationary floating window does not change size across repeated identical client commits
+17. [ ] No horizontal transition while switching sheets or workspaces (same observation as 9 and 10, judged on the pixels)
+18. [ ] Focus stays on the window that was focused across sheet switches, output changes, and float toggles, unless the binding itself moves focus
+
+If step 9 or 17 still shows motion, note whether it is a single jump or a
+multi-frame animation, whether wbg is running, and the output layout x from
+`hikaructl outputs`. Hidden windows are no longer moved to (0, 0) in the scene.
+There is no animation setting to disable.
+
 ```bash
 pacman -Q wlroots0.20
 pkg-config --modversion wlroots-0.20
