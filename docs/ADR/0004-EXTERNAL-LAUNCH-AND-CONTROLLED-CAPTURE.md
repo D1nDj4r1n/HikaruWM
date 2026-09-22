@@ -11,11 +11,13 @@ from the terminal. Hikaru does not special-case them.
 Hikaru must start them from trusted local configuration without turning IPC
 or the configuration file into a shell.
 
-wlroots 0.17 provides `wlr_screencopy_manager_v1_create` and
+wlroots 0.20 provides `wlr_screencopy_manager_v1_create` and
 `wlr_output_power_manager_v1_create`. The screencopy manager copies frames
 with no authorization hook, so advertising it would let any same-user client
-capture, including while the session is locked. Output power can blank a panel
-without destroying its workspace, which is distinct from `output-disable`.
+capture, including while the session is locked. Hikaru's owned screencopy path
+reads pixels with `wlr_texture_from_buffer` and `wlr_texture_read_pixels`.
+Output power can blank a panel without destroying its workspace, which is
+distinct from `output-disable`.
 
 An earlier spawn path double-forked the terminal and locker so the grandchild
 was reparented. That path is unused once every launch goes through the tracked

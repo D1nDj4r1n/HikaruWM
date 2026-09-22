@@ -63,6 +63,7 @@ struct hikaru_shell_adapter {
     struct wl_listener new_client;
     struct wl_listener new_surface;
     struct wl_listener new_xdg;
+    struct wl_listener new_xdg_popup;
     struct wl_listener outputs_changed;
     struct wl_listener request_selection;
     struct wl_listener selection_changed;

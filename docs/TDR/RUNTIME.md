@@ -65,7 +65,7 @@ for a connected XWayland client without native view focus, still refused while
 lock is not NORMAL. Unfocused native clients cannot take ownership. Clearing
 the source, or disconnecting the owner, resets the Core owner. `hikaructl state`
 reports `selection=` and `primary=`. Hikaru is not a clipboard manager.
-wlroots 0.17 XWM requires an XWayland surface focused to read or write X11
+wlroots 0.20 XWM requires an XWayland surface focused to read or write X11
 selections; Wayland offers are delivered to the keyboard-focused client.
 Pointer drags require a valid pointer or touch grab serial; they are refused
 while locked (the source is destroyed). An in-progress drag is cancelled when
@@ -99,8 +99,8 @@ wlroots commit are allowed. Activation is refused while lock is not NORMAL.
 `text-input-v3` enter/leave is scoped to the focused surface's client.
 `input-method-v2` is an external client; Hikaru does not implement an IME.
 A second connection may bind the manager; extras receive `unavailable`.
-Client codegen uses `protocols/input-method-unstable-v2.xml` vendored from
-wlroots 0.17.1 because wayland-protocols only ships input-method-v1.
+Client codegen uses `protocols/input-method-unstable-v2.xml` because
+wayland-protocols only ships input-method-v1.
 IM popup surfaces sit in a scene subsurface tree and receive
 `text_input_rectangle` from the enabled text-input cursor rectangle.
 While lock is not NORMAL, the IM is deactivated, IM `commit_string` is not
@@ -144,7 +144,9 @@ surface has an active keyboard-shortcuts inhibitor, `ime=` when an
 keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`,
 `capture_advertised=0`, and `screencopy=controlled`.
 `renderer`/`damage`/`outputs`
-include `scanout=` from wlroots `prev_scanout` after commit (0 on Pixman headless).
+include `scanout=` counted when a commit buffer is a client buffer outside the
+output swapchain (0 on Pixman headless). wlroots 0.20 keeps the old
+`prev_scanout` flag private.
 
 ## XWayland and DISPLAY
 
@@ -214,7 +216,7 @@ Runtime first loads and validates the candidate and checks its reload scope.
 `xkb-layout`, `xkb-variant` and `xkb-options` are startup-only: any change rejects
 the entire reload before Core/config mutation and requires a session restart.
 This deliberately avoids promising atomic multi-keyboard keymap replacement:
-wlroots 0.17 cascades keymap updates through a keyboard group without propagating
+wlroots keyboard groups cascade keymap updates without propagating
 all allocation failures. Repeat rate/delay remain reloadable and update actual
 keyboards/group without rebuilding keymaps, resetting held keys or modifiers.
 After successful Core preparation, runtime publishes config, applies repeat and
@@ -250,8 +252,8 @@ Apply commits only heads requiring hardware changes; position-only changes stay
 staged too. Core and the derived layout are published once all commits succeed.
 
 If a later commit fails, earlier successful commits are restored in reverse
-order. The failed commit itself is atomic according to the pinned wlroots 0.17
-API. Live Core remains unchanged and layout is reconciled back to it. A previously
+order. The failed commit itself is atomic according to the pinned wlroots
+`wlr_output_commit_state` API. Live Core remains unchanged and layout is reconciled back to it. A previously
 disabled output is disabled again, with its old scale/transform restored; wlroots
 forbids modesetting a disabled output, so its dormant backend mode cache may
 retain the attempted mode until the next enable. Core retains the previous
@@ -325,8 +327,9 @@ keyboard layer takes seat keyboard focus while it is mapped and lock is
 NORMAL. A click on a layer that wants keyboard focus enters that surface when
 no exclusive layer holds the keyboard.
 
-Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3. wlroots
-0.17's manager has no authorization hook, so that global is not created.
+Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3. The wlroots
+manager has no authorization hook, so that global is not created. Readback uses
+`wlr_texture_from_buffer` and `wlr_texture_read_pixels`.
 Copies are SHM only. `capture_output` fails immediately when lock is not
 NORMAL, the output is disabled, or the output is unknown. `capture_advertised`
 stays false. Security-context clients cannot bind the global. `overlay_cursor`

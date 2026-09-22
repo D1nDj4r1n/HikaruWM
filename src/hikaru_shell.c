@@ -81,6 +81,14 @@ struct hikaru_surface_binding {
     struct wl_listener reposition;
 };
 
+static bool xdg_is_toplevel(const struct wlr_xdg_surface *xdg) {
+    return xdg != NULL && xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && xdg->toplevel != NULL;
+}
+
+static bool xdg_is_popup(const struct wlr_xdg_surface *xdg) {
+    return xdg != NULL && xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup != NULL;
+}
+
 static void remove_listener(struct wl_listener *listener) {
     if (listener->link.prev == NULL) {
         wl_list_init(&listener->link);
@@ -493,7 +501,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         wlr_scene_node_set_enabled(&binding->tree->node, presentation.visible);
         const int view_index = hikaru_state_view_index_from_id(adapter->core, binding->view_id);
         const struct hikaru_view *view = view_index >= 0 ? &adapter->core->views[view_index] : NULL;
-        const int border = view != NULL && binding->xdg != NULL && binding->xdg->toplevel != NULL ?
+        const int border = view != NULL && xdg_is_toplevel(binding->xdg) ?
             border_inset(adapter->core, &presentation.geometry) : 0;
         const int content_width = presentation.geometry.width - border * 2;
         const int content_height = presentation.geometry.height - border * 2;
@@ -509,7 +517,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             wlr_scene_node_set_enabled(&binding->border->node, presentation.visible && border > 0);
             wlr_scene_node_lower_to_bottom(&binding->border->node);
         }
-        if (binding->xdg != NULL && binding->xdg->initialized && binding->xdg->toplevel != NULL && view != NULL) {
+        if (binding->xdg != NULL && binding->xdg->initialized && xdg_is_toplevel(binding->xdg) && view != NULL) {
             if (binding->xdg->toplevel->scheduled.activated != presentation.activated) {
                 wlr_xdg_toplevel_set_activated(binding->xdg->toplevel, presentation.activated);
             }
@@ -531,7 +539,8 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
                 (int16_t)(presentation.geometry.x + border), (int16_t)(presentation.geometry.y + border),
                 (uint16_t)content_width, (uint16_t)content_height);
             wlr_xwayland_surface_activate(xsurface, presentation.activated);
-            wlr_xwayland_surface_set_maximized(xsurface, view->arrangement == HIKARU_ARRANGE_MAXIMIZED);
+            const bool maximized = view->arrangement == HIKARU_ARRANGE_MAXIMIZED;
+            wlr_xwayland_surface_set_maximized(xsurface, maximized, maximized);
             wlr_xwayland_surface_set_fullscreen(xsurface, view->arrangement == HIKARU_ARRANGE_FULLSCREEN);
             if (presentation.activated) {
                 wlr_xwayland_surface_restack(xsurface, NULL, XCB_STACK_MODE_ABOVE);
@@ -745,6 +754,9 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 }
 
 static void configure_popup(struct hikaru_surface_binding *binding) {
+    if (!xdg_is_popup(binding->xdg) || !binding->xdg->initialized) {
+        return;
+    }
     struct hikaru_surface_tree tree;
     struct hikaru_view_presentation presentation;
     if (!hikaru_state_surface_tree(binding->adapter->core, binding->surface_id, &tree) ||
@@ -813,8 +825,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
         }
     }
     if (binding->view_id >= 0 && binding->surface->mapped) {
-        struct wlr_box geometry;
-        wlr_xdg_surface_get_geometry(binding->xdg, &geometry);
+        const struct wlr_box geometry = binding->xdg->geometry;
         struct hikaru_change_set changes;
         if (hikaru_state_view_size(binding->adapter->core, binding->view_id, geometry.width, geometry.height, &changes)) {
             hikaru_shell_reconcile(binding->adapter, &changes);
@@ -878,7 +889,7 @@ static void handle_maximize(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes;
     struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
     hikaru_state_apply_action(binding->adapter->core, &action, &changes);
-    const bool maximized = binding->xdg != NULL && binding->xdg->toplevel != NULL &&
+    const bool maximized = xdg_is_toplevel(binding->xdg) &&
         binding->xdg->toplevel->requested.maximized;
     hikaru_state_view_arrangement(binding->adapter->core, binding->view_id,
         maximized ? HIKARU_ARRANGE_MAXIMIZED : HIKARU_ARRANGE_TILED, &changes);
@@ -891,7 +902,7 @@ static void handle_fullscreen(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes;
     struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
     hikaru_state_apply_action(binding->adapter->core, &action, &changes);
-    const bool fullscreen = binding->xdg != NULL && binding->xdg->toplevel != NULL &&
+    const bool fullscreen = xdg_is_toplevel(binding->xdg) &&
         binding->xdg->toplevel->requested.fullscreen;
     if (fullscreen && binding->xdg->toplevel->requested.fullscreen_output != NULL) {
         struct hikaru_output_binding *output = hikaru_output_binding_from_wlr(
@@ -950,7 +961,7 @@ static void handle_resize(struct wl_listener *listener, void *data) {
 static void handle_title(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_title);
     (void)data;
-    if (binding->xdg != NULL && binding->xdg->toplevel != NULL) {
+    if (xdg_is_toplevel(binding->xdg)) {
         hikaru_state_view_title(binding->adapter->core, binding->view_id, binding->xdg->toplevel->title);
     }
 }
@@ -958,7 +969,7 @@ static void handle_title(struct wl_listener *listener, void *data) {
 static void handle_app_id(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_app_id);
     (void)data;
-    if (binding->xdg != NULL && binding->xdg->toplevel != NULL) {
+    if (xdg_is_toplevel(binding->xdg)) {
         hikaru_state_view_app_id(binding->adapter->core, binding->view_id, binding->xdg->toplevel->app_id);
     }
 }
@@ -976,9 +987,7 @@ static void handle_parent(struct wl_listener *listener, void *data) {
     reconcile_all(binding->adapter);
 }
 
-static void handle_new_xdg(struct wl_listener *listener, void *data) {
-    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_xdg);
-    struct wlr_xdg_surface *xdg = data;
+static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg_surface *xdg) {
     struct hikaru_surface_binding *binding = find_surface(adapter, xdg->surface);
     if (binding == NULL) {
         wl_client_post_no_memory(xdg->client->client);
@@ -1007,7 +1016,13 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
     }
     binding->xdg = xdg;
     binding->xdg_destroy.notify = handle_xdg_destroy;
-    wl_signal_add(&xdg->events.destroy, &binding->xdg_destroy);
+    /* Role objects are destroyed before the xdg_surface destroy signal, and
+     * wlroots 0.20 asserts that role listeners are gone at that point. */
+    if (xdg_is_toplevel(xdg)) {
+        wl_signal_add(&xdg->toplevel->events.destroy, &binding->xdg_destroy);
+    } else if (xdg_is_popup(xdg)) {
+        wl_signal_add(&xdg->popup->events.destroy, &binding->xdg_destroy);
+    }
     binding->tree = wlr_scene_tree_create(parent);
     if (binding->tree == NULL) {
         remove_listener(&binding->xdg_destroy);
@@ -1071,6 +1086,24 @@ static void handle_new_xdg(struct wl_listener *listener, void *data) {
     }
 }
 
+static void handle_new_xdg(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_xdg);
+    struct wlr_xdg_toplevel *toplevel = data;
+    if (toplevel == NULL || toplevel->base == NULL) {
+        return;
+    }
+    handle_xdg_role(adapter, toplevel->base);
+}
+
+static void handle_new_xdg_popup(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_xdg_popup);
+    struct wlr_xdg_popup *popup = data;
+    if (popup == NULL || popup->base == NULL) {
+        return;
+    }
+    handle_xdg_role(adapter, popup->base);
+}
+
 static void handle_outputs_changed(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, outputs_changed);
     (void)data;
@@ -1129,7 +1162,7 @@ static bool authorize_selection(struct hikaru_shell_adapter *adapter, uint32_t s
         *native = true;
         return *client_id >= 0;
     }
-    /* wlroots 0.17 XWM calls wlr_seat_request_set_selection with a NULL seat
+    /* wlroots 0.20 XWM calls wlr_seat_request_set_selection with a NULL seat
      * client and wl_display_next_serial(), or with a serial issued to the
      * XWayland wl_client while a native window is focused. Unfocused native
      * clients still fail: their serial was issued, but not to XWayland. */
@@ -1220,7 +1253,7 @@ static void handle_primary_changed(struct wl_listener *listener, void *data) {
         hikaru_state_clear_primary_selection(adapter->core);
         return;
     }
-    /* wlroots 0.17 XWM calls wlr_seat_set_primary_selection directly for
+    /* wlroots 0.20 XWM calls wlr_seat_set_primary_selection directly for
      * X11→Wayland primary, bypassing request_set_primary_selection. */
     record_xwayland_primary_owner(adapter);
 }
@@ -1259,12 +1292,28 @@ struct hikaru_decoration {
     struct wlr_xdg_toplevel_decoration_v1 *decoration;
     struct wl_listener request_mode;
     struct wl_listener destroy;
+    struct wl_listener surface_commit;
 };
+
+static void apply_decoration_mode(struct hikaru_decoration *watch) {
+    struct wlr_xdg_toplevel *toplevel = watch->decoration != NULL ? watch->decoration->toplevel : NULL;
+    if (toplevel == NULL || toplevel->base == NULL || !toplevel->base->initialized) {
+        return;
+    }
+    wlr_xdg_toplevel_decoration_v1_set_mode(watch->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    remove_listener(&watch->surface_commit);
+}
 
 static void handle_decoration_mode(struct wl_listener *listener, void *data) {
     struct hikaru_decoration *watch = wl_container_of(listener, watch, request_mode);
     (void)data;
-    wlr_xdg_toplevel_decoration_v1_set_mode(watch->decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    apply_decoration_mode(watch);
+}
+
+static void handle_decoration_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_decoration *watch = wl_container_of(listener, watch, surface_commit);
+    (void)data;
+    apply_decoration_mode(watch);
 }
 
 static void handle_decoration_destroy(struct wl_listener *listener, void *data) {
@@ -1272,6 +1321,7 @@ static void handle_decoration_destroy(struct wl_listener *listener, void *data) 
     (void)data;
     remove_listener(&watch->request_mode);
     remove_listener(&watch->destroy);
+    remove_listener(&watch->surface_commit);
     free(watch);
 }
 
@@ -1280,17 +1330,23 @@ static void handle_new_decoration(struct wl_listener *listener, void *data) {
     struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
     struct hikaru_decoration *watch = calloc(1, sizeof(*watch));
     (void)adapter;
-    wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
     if (watch == NULL) {
         return;
     }
     watch->decoration = decoration;
     wl_list_init(&watch->request_mode.link);
     wl_list_init(&watch->destroy.link);
+    wl_list_init(&watch->surface_commit.link);
     watch->request_mode.notify = handle_decoration_mode;
     watch->destroy.notify = handle_decoration_destroy;
+    watch->surface_commit.notify = handle_decoration_commit;
     wl_signal_add(&decoration->events.request_mode, &watch->request_mode);
     wl_signal_add(&decoration->events.destroy, &watch->destroy);
+    if (decoration->toplevel != NULL && decoration->toplevel->base != NULL &&
+        decoration->toplevel->base->surface != NULL && !decoration->toplevel->base->initialized) {
+        wl_signal_add(&decoration->toplevel->base->surface->events.commit, &watch->surface_commit);
+    }
+    apply_decoration_mode(watch);
 }
 
 static void handle_request_activate(struct wl_listener *listener, void *data) {
@@ -1694,7 +1750,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     wl_list_init(&adapter->surfaces);
     wl_signal_init(&adapter->changed);
     struct wl_listener *listeners[] = {
-        &adapter->new_client, &adapter->new_surface, &adapter->new_xdg, &adapter->outputs_changed,
+        &adapter->new_client, &adapter->new_surface, &adapter->new_xdg, &adapter->new_xdg_popup,
+        &adapter->outputs_changed,
         &adapter->request_selection, &adapter->selection_changed, &adapter->request_primary,
         &adapter->primary_changed, &adapter->request_drag, &adapter->start_drag, &adapter->new_decoration,
         &adapter->request_activate, &adapter->new_inhibitor,
@@ -1742,6 +1799,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->new_client.notify = handle_new_client;
     adapter->new_surface.notify = handle_new_surface;
     adapter->new_xdg.notify = handle_new_xdg;
+    adapter->new_xdg_popup.notify = handle_new_xdg_popup;
     adapter->outputs_changed.notify = handle_outputs_changed;
     adapter->request_selection.notify = handle_request_selection;
     adapter->selection_changed.notify = handle_selection_changed;
@@ -1757,7 +1815,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->new_input_method.notify = handle_new_input_method;
     wl_display_add_client_created_listener(display, &adapter->new_client);
     wl_signal_add(&compositor->events.new_surface, &adapter->new_surface);
-    wl_signal_add(&adapter->xdg_shell->events.new_surface, &adapter->new_xdg);
+    wl_signal_add(&adapter->xdg_shell->events.new_toplevel, &adapter->new_xdg);
+    wl_signal_add(&adapter->xdg_shell->events.new_popup, &adapter->new_xdg_popup);
     wl_signal_add(&outputs->changed, &adapter->outputs_changed);
     wl_signal_add(&seat->events.request_set_selection, &adapter->request_selection);
     wl_signal_add(&seat->events.set_selection, &adapter->selection_changed);
@@ -1778,10 +1837,10 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         wl_signal_add(&adapter->idle_inhibit->events.new_inhibitor, &adapter->new_idle_inhibitor);
     }
     if (adapter->text_input != NULL) {
-        wl_signal_add(&adapter->text_input->events.text_input, &adapter->new_text_input);
+        wl_signal_add(&adapter->text_input->events.new_text_input, &adapter->new_text_input);
     }
     if (adapter->input_method_manager != NULL) {
-        wl_signal_add(&adapter->input_method_manager->events.input_method, &adapter->new_input_method);
+        wl_signal_add(&adapter->input_method_manager->events.new_input_method, &adapter->new_input_method);
     }
     wl_display_set_global_filter(display, hikaru_global_filter, adapter);
     if (!hikaru_shell_layers_init(adapter) || !hikaru_screencopy_init(adapter)) {
@@ -1799,6 +1858,7 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->new_client);
     remove_listener(&adapter->new_surface);
     remove_listener(&adapter->new_xdg);
+    remove_listener(&adapter->new_xdg_popup);
     remove_listener(&adapter->outputs_changed);
     remove_listener(&adapter->request_selection);
     remove_listener(&adapter->selection_changed);

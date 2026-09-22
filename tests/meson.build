@@ -203,12 +203,12 @@ xwayland = find_program('Xwayland', required: false)
 xeyes = find_program('xeyes', required: false)
 # Distribution wlroots/libxcb leak on Xwayland teardown; keep ASan/UB except leak abort.
 x11_env = ['LSAN_OPTIONS=detect_leaks=0']
-if xwayland.found() and xeyes.found()
+if hikaru_has_xwayland and xwayland.found() and xeyes.found()
   test('xeyes xwayland lifecycle', test_application,
     args: ['--x11', hikaru_runtime, '0', xeyes.full_path()], timeout: 40, env: x11_env)
 endif
 xterm = find_program('xterm', required: false)
-if xwayland.found() and xterm.found()
+if hikaru_has_xwayland and xwayland.found() and xterm.found()
   test('xterm xwayland lifecycle', test_application,
     args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
 endif

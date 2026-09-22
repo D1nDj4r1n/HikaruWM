@@ -12,8 +12,11 @@ manager. It tracks a foreground locker and login1 `LockedHint`. It does not
 require a Hyprland protocol. Advertising `hyprland-lock-notify-v1` is no longer
 justified.
 
-wlroots 0.17 implements `ext-idle-notify-v1` version 1 only. Stasis 1.5+ falls
-back from idle-notify v2. That is a documented limit, not a fake v2.
+wlroots 0.20's `wlr_idle_notifier_v1_create` advertises `ext-idle-notify-v1`
+version 2. Stasis 1.6 binds that version. Compositor idle timeouts still use
+inhibitor-aware `get_idle_notification`. The v2 `get_input_idle_notification`
+object is used by Stasis only to report input resume. Hikaru does not invent a
+higher version.
 
 ## Decision
 

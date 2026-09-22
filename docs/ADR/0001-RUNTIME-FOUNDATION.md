@@ -6,7 +6,7 @@ Status: Accepted for the current implementation, not a release certification.
 ## Context
 
 The repository's existing C Core and model tests had no Wayland runtime. The
-distribution provides wlroots 0.17.1 and Wayland 1.22.0. The first runtime
+distribution originally provided wlroots 0.17.1 and Wayland 1.22.0. The first runtime
 accepted protocol clients but had no managed output adapter. Array compaction
 also renumbered identities, invalidating persistent references.
 
@@ -16,7 +16,9 @@ also renumbered identities, invalidating persistent references.
   output adapter are private static libraries, so installation does not depend
   on an uninstalled project shared library.
 - Keep wlroots headers out of Core. Pin the unstable adapter API boundary to
-  `>=0.17,<0.18`; upgrading requires compiling and testing an explicit migration.
+  `wlroots-0.20` `>=0.20.2,<0.21`. The 0.17 pin was retired after that migration
+  compiled and passed the headless suite. A later generation still requires an
+  explicit migration.
 - Runtime owns Core, display, backend, allocator, renderer, seat, shutdown
   sources, and one output adapter. Runtime phases are STARTING, RUNNING,
   STOPPING, and STOPPED.

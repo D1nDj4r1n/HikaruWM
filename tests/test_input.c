@@ -154,7 +154,9 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
     case TEST_INPUT_AXIS: {
         assert(runtime->pointer_alive);
         struct wlr_pointer_axis_event event = { .pointer = &runtime->pointer, .time_msec = 100,
-            .orientation = WLR_AXIS_ORIENTATION_VERTICAL, .source = WLR_AXIS_SOURCE_WHEEL,
+            .orientation = WL_POINTER_AXIS_VERTICAL_SCROLL,
+            .source = WL_POINTER_AXIS_SOURCE_WHEEL,
+            .relative_direction = WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL,
             .delta = 10, .delta_discrete = WLR_POINTER_AXIS_DISCRETE_STEP };
         wl_signal_emit_mutable(&runtime->pointer.events.axis, &event);
         wl_signal_emit_mutable(&runtime->pointer.events.frame, &runtime->pointer);
@@ -301,7 +303,7 @@ int main(int argc, char **argv) {
     hikaru_state_init(&runtime.core);
     runtime.display = wl_display_create();
     assert(runtime.display != NULL);
-    struct wlr_backend *backend = wlr_headless_backend_create(runtime.display);
+    struct wlr_backend *backend = wlr_headless_backend_create(wl_display_get_event_loop(runtime.display));
     assert(backend != NULL);
     struct wlr_renderer *renderer = wlr_pixman_renderer_create();
     assert(renderer != NULL && wlr_renderer_init_wl_display(renderer, runtime.display));

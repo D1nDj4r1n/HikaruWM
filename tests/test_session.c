@@ -642,8 +642,7 @@ int main(int argc, char **argv) {
     free(workspaces_reload);
 
     const char *rejected_configs[] = {
-        "workspace partial\nworkspace b\nworkspace c\nworkspace d\n"
-        "workspace e\nworkspace f\nworkspace g\nworkspace h\nlayout full\nsheets 9\n",
+        "workspace partial\nworkspace b\nworkspace c\nworkspace d\nworkspace e\nworkspace f\nworkspace g\nworkspace h\nlayout full\nsheets 9\n",
         "workspace partial\nlayout full\nxkb-layout no-such-hikaru-keymap\n",
         "workspace partial\nlayout full\nxkb-layout pl\n",
         "workspace partial\nrepeat-rate nonsense\n"

@@ -691,8 +691,8 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 }
 
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next) {
-    /* wlroots 0.17 keymap propagation is fallible per keyboard, with no atomic
-     * group prepare/commit API. Keep the live map until a session restart. */
+    /* Keyboard-group keymap updates are fallible per keyboard. Keep the live
+     * map until a session restart. */
     return current != NULL && next != NULL &&
         strcmp(current->xkb_layout, next->xkb_layout) == 0 &&
         strcmp(current->xkb_variant, next->xkb_variant) == 0 &&

@@ -7,7 +7,7 @@ Status: Accepted for the current implementation, not a release certification.
 
 Native `wl_data_device.set_selection` and `zwp_primary_selection_device_v1.set_selection`
 are authorized only for the focused seat client with a valid serial while the
-session is NORMAL. wlroots 0.17 XWM does not use that path:
+session is NORMAL. wlroots 0.20 XWM does not use that path:
 
 - Clipboard: `wlr_seat_request_set_selection(seat, NULL, source, wl_display_next_serial())`
   after TARGETS conversion, or a serial issued to the XWayland `wl_client`.

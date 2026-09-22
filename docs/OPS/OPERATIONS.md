@@ -25,16 +25,15 @@ files under `$datadir/hikaru/session`. Those examples are not enabled and do
 not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
 provided.
 
-Ubuntu build packages used for the current tree are in the README. They include
-`libinput-dev` because the input adapter calls libinput directly. Arch Linux
-packages for a daily session, documented here and not installed by the build,
-are:
+Arch build packages are in the README. They include `libinput` because the input
+adapter calls libinput directly, and `wlroots0.20` (pkg-config `wlroots-0.20`,
+`>=0.20.2,<0.21`). Ubuntu 24.04 `libwlroots-dev` is 0.17 and does not satisfy
+this tree. An unversioned `wlroots.pc` is not consulted.
 
-Build dependencies are the development files for Wayland 1.22 or newer, wlroots
-0.17 (not 0.18 or later), pixman, libxkbcommon, and libinput, plus Meson and
-Ninja. Arch's wlroots package name follows that distribution's soname split;
-this tree rejects a 0.18 or 0.19 install even when the package is simply called
-`wlroots`.
+Build dependencies are the development files for Wayland 1.24 or newer, wlroots
+0.20.2 or newer before 0.21, pixman 0.43 or newer, libxkbcommon 1.8 or newer,
+and libinput, plus Meson and Ninja. Arch's package name follows that
+distribution's soname split.
 
 Session programs, installed by the user and not by `meson install`:
 

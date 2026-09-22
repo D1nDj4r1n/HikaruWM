@@ -464,7 +464,8 @@ static void handle_button(struct wl_listener *listener, void *data) {
     bool deliver = false;
     wl_list_for_each(binding, &adapter->devices, link) {
         if (binding->device == &event->pointer->base) {
-            deliver = track_button(binding, event->button, event->state == WLR_BUTTON_PRESSED);
+            deliver = track_button(binding, event->button,
+                event->state == WL_POINTER_BUTTON_STATE_PRESSED);
             break;
         }
     }
@@ -472,7 +473,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
     notify_idle(adapter);
     const enum hikaru_input_mode mode = adapter->shell->core->mode;
     if (mode == HIKARU_MODE_MOVE || mode == HIKARU_MODE_RESIZE) {
-        if (event->state == WLR_BUTTON_RELEASED) {
+        if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
             const struct hikaru_action action = { .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
             apply_action(adapter, &action);
             reconcile_pointer(adapter, event->time_msec);
@@ -481,10 +482,10 @@ static void handle_button(struct wl_listener *listener, void *data) {
     }
     if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
         wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec, event->button, event->state);
-        if (event->state == WLR_BUTTON_RELEASED) reconcile_pointer(adapter, event->time_msec);
+        if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) reconcile_pointer(adapter, event->time_msec);
         return;
     }
-    if (event->state == WLR_BUTTON_PRESSED && !wlr_seat_pointer_has_grab(adapter->shell->seat)) {
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !wlr_seat_pointer_has_grab(adapter->shell->seat)) {
         struct wlr_surface *under = adapter->shell->seat->pointer_state.focused_surface;
         if (hikaru_shell_is_layer_surface(adapter->shell, under)) {
             if (hikaru_shell_layer_wants_keyboard(adapter->shell, under) &&
@@ -503,8 +504,25 @@ static void handle_button(struct wl_listener *listener, void *data) {
             }
         }
     }
-    wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec, event->button, event->state);
-    if (event->state == WLR_BUTTON_RELEASED) reconcile_pointer(adapter, event->time_msec);
+    /* A focus change in wlroots 0.20 clears pointer button state without a
+     * release. The client that received the press still needs that release. */
+    const uint32_t serial = wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec,
+        event->button, event->state);
+    if (serial == 0 && event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
+        adapter->shell->seat->pointer_state.focused_client != NULL) {
+        bool tracked = false;
+        const struct wlr_seat_pointer_state *pointer = &adapter->shell->seat->pointer_state;
+        for (size_t index = 0; index < pointer->button_count; ++index) {
+            if (pointer->buttons[index].button == event->button) {
+                tracked = true;
+                break;
+            }
+        }
+        if (!tracked && adapter->shell->seat->drag == NULL) {
+            wlr_seat_pointer_send_button(adapter->shell->seat, event->time_msec, event->button, event->state);
+        }
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) reconcile_pointer(adapter, event->time_msec);
 }
 
 static void handle_axis(struct wl_listener *listener, void *data) {
@@ -513,7 +531,7 @@ static void handle_axis(struct wl_listener *listener, void *data) {
     if (!isfinite(event->delta)) return;
     notify_idle(adapter);
     wlr_seat_pointer_notify_axis(adapter->shell->seat, event->time_msec, event->orientation,
-        event->delta, event->delta_discrete, event->source);
+        event->delta, event->delta_discrete, event->source, event->relative_direction);
 }
 
 static void handle_frame(struct wl_listener *listener, void *data) {
@@ -669,8 +687,8 @@ static void handle_touch_cancel(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, touch_cancel);
     const struct wlr_touch_cancel_event *event = data;
     struct wlr_touch_point *point = wlr_seat_touch_get_point(adapter->shell->seat, event->touch_id);
-    if (point != NULL && point->surface != NULL) {
-        wlr_seat_touch_notify_cancel(adapter->shell->seat, point->surface);
+    if (point != NULL && point->client != NULL) {
+        wlr_seat_touch_notify_cancel(adapter->shell->seat, point->client);
     }
     if (adapter->touch_pointer_valid && adapter->touch_pointer_id == event->touch_id) {
         adapter->touch_pointer_valid = false;
@@ -730,7 +748,7 @@ static void update_capabilities(struct hikaru_input_adapter *adapter) {
     wl_list_for_each(binding, &adapter->devices, link) {
         if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) ++keyboards;
         else if (binding->device->type == WLR_INPUT_DEVICE_POINTER ||
-            binding->device->type == WLR_INPUT_DEVICE_TABLET_TOOL) ++pointers;
+            binding->device->type == WLR_INPUT_DEVICE_TABLET) ++pointers;
         else if (binding->device->type == WLR_INPUT_DEVICE_TOUCH) ++touches;
     }
     hikaru_state_input_devices(adapter->shell->core, keyboards, pointers);
@@ -754,7 +772,8 @@ static void release_device(struct hikaru_input_binding *binding) {
         while (binding->button_count > 0) {
             const uint32_t button = binding->buttons[0];
             if (track_button(binding, button, false)) {
-                wlr_seat_pointer_notify_button(adapter->shell->seat, event_time(), button, WLR_BUTTON_RELEASED);
+                wlr_seat_pointer_notify_button(adapter->shell->seat, event_time(), button,
+                    WL_POINTER_BUTTON_STATE_RELEASED);
             }
         }
         wlr_seat_pointer_notify_frame(adapter->shell->seat);
@@ -780,7 +799,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
     const bool keyboard = device->type == WLR_INPUT_DEVICE_KEYBOARD;
     const bool pointer = device->type == WLR_INPUT_DEVICE_POINTER;
     const bool touch = device->type == WLR_INPUT_DEVICE_TOUCH;
-    const bool tablet = device->type == WLR_INPUT_DEVICE_TABLET_TOOL;
+    const bool tablet = device->type == WLR_INPUT_DEVICE_TABLET;
     const bool pad = device->type == WLR_INPUT_DEVICE_TABLET_PAD;
     if (!keyboard && !pointer && !touch && !tablet && !pad) return;
     if ((tablet || pad) && adapter->shell->tablet_manager != NULL) {

@@ -10,7 +10,7 @@ power requests, and hardware power policy stay in external programs.
 | Feature | Existing implementation | Missing / limit | Required change | Verification |
 | --- | --- | --- | --- | --- |
 | `ext-session-lock-v1` | Protected presentation before `locked`; fail-closed locker death; replacement locker while LOCKED | Hardware locker, suspend/resume | None for protocol shape | Headless lock and presentation tests |
-| `ext-idle-notify-v1` | wlroots 0.17 v1; activity from key, pointer, touch | v2 inhibitor-independent idle | Do not fake v2 | Protocol client timeout 0 `idled` |
+| `ext-idle-notify-v1` | wlroots 0.20 advertises v2; activity from key, pointer, touch | Inhibitor-aware `get_idle_notification` still pauses idle. v2 `get_input_idle_notification` ignores inhibitors | Do not advertise a version above the wlroots global | Protocol client timeout 0 `idled`. Stasis 1.6 uses the inhibitor-aware object for lock timeouts and the v2 input object only to resume on input |
 | `zwp_idle_inhibit_manager_v1` | Mapped inhibitors pause idle-notify while lock is NORMAL | Firefox video on hardware | None | Protocol client inhibit/uninhibit |
 | `zwlr_output_power_manager_v1` | Core `powered` flag; allowed while locked; preserves workspace/geometry | Physical panel power | None | Core, IPC, lifecycle, session tests |
 | `zwlr_layer_shell_v1` | Background under content; hidden while locked; no exclusive keyboard on background | wbg on GPU | None | Headless layer-shell client |

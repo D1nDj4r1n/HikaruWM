@@ -128,7 +128,7 @@ static void handle_associate(struct wl_listener *listener, void *data) {
         fprintf(stderr, "Hikaru: view %d mapped\n", view_id);
     }
     if (window->xsurface->override_redirect &&
-        !wlr_xwayland_or_surface_wants_focus(window->xsurface) && previous_focus >= 0) {
+        !wlr_xwayland_surface_override_redirect_wants_focus(window->xsurface) && previous_focus >= 0) {
         struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = previous_focus };
         if (hikaru_state_apply_action(shell->core, &action, &changes)) {
             hikaru_shell_reconcile(shell, &changes);

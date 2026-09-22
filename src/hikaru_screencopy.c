@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
 #include <wayland-server-protocol.h>
@@ -80,11 +81,15 @@ static bool copy_buffer(struct hikaru_capture_frame *frame, struct wlr_buffer *s
             WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
         return false;
     }
-    if (wlr_renderer_begin_with_buffer(renderer, source)) {
-        ok = wlr_renderer_read_pixels(renderer, format, (uint32_t)stride,
-            (uint32_t)frame->box.width, (uint32_t)frame->box.height,
-            (uint32_t)frame->box.x, (uint32_t)frame->box.y, 0, 0, data);
-        wlr_renderer_end(renderer);
+    struct wlr_texture *texture = wlr_texture_from_buffer(renderer, source);
+    if (texture != NULL) {
+        ok = wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
+            .data = data,
+            .format = format,
+            .stride = (uint32_t)stride,
+            .src_box = frame->box,
+        });
+        wlr_texture_destroy(texture);
     }
     wlr_buffer_end_data_ptr_access(frame->buffer);
     return ok;
@@ -109,7 +114,7 @@ static void handle_output_commit(struct wl_listener *listener, void *data) {
     if (source != NULL) {
         wlr_buffer_unlock(source);
     }
-    capture_finish(frame, ok, event->when);
+    capture_finish(frame, ok, &event->when);
     capture_teardown(frame);
 }
 
@@ -185,8 +190,7 @@ static void frame_resource_destroy(struct wl_resource *resource) {
 }
 
 static uint32_t shm_format_for_output(struct wlr_output *output) {
-    const uint32_t preferred = wlr_output_preferred_read_format(output);
-    if (preferred == DRM_FORMAT_ARGB8888) {
+    if (output != NULL && output->render_format == DRM_FORMAT_ARGB8888) {
         return WL_SHM_FORMAT_ARGB8888;
     }
     return WL_SHM_FORMAT_XRGB8888;

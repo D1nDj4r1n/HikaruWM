@@ -5,42 +5,50 @@ on:
   pull_request:
 
 jobs:
-  meson:
+  arch-wlroots-0-20:
+    name: Arch wlroots 0.20
     runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base
     steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Install the versioned wlroots 0.20 toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config \
-            libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
-            libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
-            libgbm-dev libdrm-dev libseat-dev libudev-dev libsystemd-dev \
-            libxcb1-dev libxcb-icccm4-dev libxcb-ewmh-dev
-      - name: Configure
-        run: meson setup build --buildtype=debug
-      - name: Compile
-        run: meson compile -C build
-      - name: Test
-        run: meson test -C build --print-errorlogs
-  sanitize:
-    runs-on: ubuntu-24.04
-    steps:
+          pacman -Syu --noconfirm --needed \
+            git base-devel meson ninja pkgconf python \
+            wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
+            xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm
+          pkg-config --modversion wlroots-0.20
+          pkg-config --exists 'wlroots-0.20 >= 0.20.2'
+          pkg-config --exists 'wlroots-0.20 < 0.21'
+          test "$(pkg-config --variable=have_xwayland wlroots-0.20)" = "true"
+          command -v Xwayland
+          command -v xeyes
+          command -v xterm
+          command -v xclip
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Native Wayland build and tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y meson ninja-build pkg-config gcc \
-            libwayland-dev libwlroots-dev libpixman-1-dev wayland-protocols \
-            libxkbcommon-dev libinput-dev libdisplay-info-dev libliftoff-dev \
-            libgbm-dev libdrm-dev libseat-dev libudev-dev libsystemd-dev \
-            libxcb1-dev libxcb-icccm4-dev libxcb-ewmh-dev
-      - name: Configure
+          meson setup build/wlroots020 --buildtype=debug \
+            -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
+          meson compile -C build/wlroots020
+          meson test -C build/wlroots020 --print-errorlogs
+          ldd build/wlroots020/src/hikaru | grep 'libwlroots-0.20.so'
+      - name: XWayland build and tests
+        run: |
+          meson setup build/xwayland --buildtype=debug \
+            -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+          meson compile -C build/xwayland
+          meson test -C build/xwayland --list > /tmp/xwayland-tests.txt
+          # Meson 1.12 prints "Hikaru:name"; older Meson prints "name".
+          grep -E -q '(^|:)xeyes xwayland lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)xterm xwayland lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)xwayland clipboard bridge$' /tmp/xwayland-tests.txt
+          meson test -C build/xwayland --print-errorlogs
+      - name: Sanitizer build and tests
         run: |
           CC=gcc meson setup build/sanitize --buildtype=debug \
+            -Dxwayland=enabled \
             -Db_sanitize=address,undefined -Db_lundef=false \
             -Dwarning_level=3 -Dwerror=true
-      - name: Compile
-        run: meson compile -C build/sanitize
-      - name: Test
-        run: meson test -C build/sanitize --print-errorlogs
+          meson compile -C build/sanitize
+          meson test -C build/sanitize --print-errorlogs

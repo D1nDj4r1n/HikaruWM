@@ -790,7 +790,7 @@ int main(void) {
     hikaru_state_init(&runtime.core);
     runtime.display = wl_display_create();
     assert(runtime.display != NULL);
-    struct wlr_backend *backend = wlr_headless_backend_create(runtime.display);
+    struct wlr_backend *backend = wlr_headless_backend_create(wl_display_get_event_loop(runtime.display));
     assert(backend != NULL);
     struct wlr_renderer *renderer = wlr_pixman_renderer_create();
     assert(renderer != NULL && wlr_renderer_init_wl_display(renderer, runtime.display));
