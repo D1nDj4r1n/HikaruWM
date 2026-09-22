@@ -39,9 +39,10 @@ jobs:
             -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
           meson compile -C build/xwayland
           meson test -C build/xwayland --list > /tmp/xwayland-tests.txt
-          grep -qx 'xeyes xwayland lifecycle' /tmp/xwayland-tests.txt
-          grep -qx 'xterm xwayland lifecycle' /tmp/xwayland-tests.txt
-          grep -qx 'xwayland clipboard bridge' /tmp/xwayland-tests.txt
+          # Meson 1.12 prints "Hikaru:name"; older Meson prints "name".
+          grep -E -q '(^|:)xeyes xwayland lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)xterm xwayland lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)xwayland clipboard bridge$' /tmp/xwayland-tests.txt
           meson test -C build/xwayland --print-errorlogs
       - name: Sanitizer build and tests
         run: |
