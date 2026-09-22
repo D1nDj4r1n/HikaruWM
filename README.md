@@ -22,8 +22,10 @@ GCC 13.3 with XWayland enabled passed 31/31, including xeyes, xterm, and the
 XWayland clipboard bridge. GCC 13.3 ASan/UBSan
 (`-Db_lundef=false -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true`) passed
 31/31. X11 sanitizer runs still set `LSAN_OPTIONS=detect_leaks=0`. GCC release
-and `-fanalyzer` were not rerun. GitHub Actions now installs Arch `wlroots0.20`;
-that workflow has not been observed on this commit yet.
+and `-fanalyzer` were not rerun. GitHub Actions job `Arch wlroots 0.20`
+on `65c840a` succeeded against Arch `wlroots0.20` 0.20.2 (Meson 1.12.0,
+GCC 16.2.1): native 26/26, XWayland 29/29, and ASan/UBSan 29/29
+(push run 35752977697 and pull_request run 35752983195).
 See the gate ledger.
 
 Labels for this migration: BUILD PASSED, HEADLESS TESTS PASSED, SANITIZERS
