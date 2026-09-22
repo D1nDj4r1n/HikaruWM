@@ -3,6 +3,12 @@ set -eu
 lock_helper=$1
 autostart_helper=$2
 stasis_conf=$3
+official_wallpaper=$4
+test -s "$official_wallpaper"
+magic=$(od -An -t x1 -N 8 "$official_wallpaper" | tr -d ' \n')
+test "$magic" = "89504e470d0a1a0a"
+official_size=$(wc -c < "$official_wallpaper")
+test "$official_size" -gt 1000000
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/bin" "$root/config/hikaru"

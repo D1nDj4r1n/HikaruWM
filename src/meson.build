@@ -355,14 +355,10 @@ install_data(
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
 )
-fs = import('fs')
-hikaru_wallpaper_src = meson.project_source_root() / 'data' / 'wallpapers' / 'hikaru-main.png'
-if fs.exists(hikaru_wallpaper_src)
-  install_data(
-    hikaru_wallpaper_src,
-    install_dir: get_option('datadir') / 'hikaru' / 'wallpapers'
-  )
-endif
+install_data(
+  meson.project_source_root() / 'data' / 'wallpapers' / 'hikaru-main.png',
+  install_dir: get_option('datadir') / 'hikaru' / 'wallpapers'
+)
 install_data(
   [
     meson.project_source_root() / 'data' / 'session' / 'README',

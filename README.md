@@ -27,11 +27,13 @@ xeyes, xterm, and the XWayland clipboard bridge. GCC 13.3 ASan/UBSan
 (`-Db_sanitize=address,undefined -Db_lundef=false -Dxwayland=enabled
 -Dwarning_level=3 -Dwerror=true`) passed 31/31 with
 `LSAN_OPTIONS=detect_leaks=0`. GCC release and `-fanalyzer` were not rerun.
-GitHub Actions has not been observed on this commit yet. The official
-wallpaper PNG is not in the repository. See the gate ledger.
+GitHub Actions has not been observed on this commit yet. The default
+wallpaper is `data/wallpapers/hikaru-main.png`, installed under the
+configured datadir. A personal wallpaper file still overrides it. See the
+gate ledger.
 
 Labels for this slice: IMPLEMENTED, AUTOMATED TESTED, PHYSICAL VALIDATION
-REQUIRED. Wallpaper image bytes: BLOCKED. Not daily-driver certified.
+REQUIRED. Not daily-driver certified.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.20
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
