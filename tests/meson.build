@@ -151,7 +151,8 @@ test('session lock and idle helpers', find_program('sh'),
     files('test_session_helpers.sh'),
     meson.project_source_root() / 'data/scripts/hikaru-lock',
     meson.project_source_root() / 'data/scripts/hikaru-autostart',
-    meson.project_source_root() / 'data/stasis.rune'
+    meson.project_source_root() / 'data/stasis.rune',
+    meson.project_source_root() / 'data/wallpapers/hikaru-main.png'
   ],
   env: {
     'INVOCATION_ID': '',

@@ -137,9 +137,10 @@ with `-m fit` (aspect preserved, not stretched). Selection order:
    variable is unset.
 4. No wbg. The opaque compositor background remains.
 
-The official file `data/wallpapers/hikaru-main.png` is not in this repository.
-It was not fabricated. Meson installs it only when the file exists. The image
-bytes are BLOCKED. The lookup and the missing-file path are implemented.
+The official file is `data/wallpapers/hikaru-main.png`. Meson installs that
+file to `{datadir}/hikaru/wallpapers/hikaru-main.png`. A fresh install uses
+it when the user has not set `HIKARU_WALLPAPER` or a personal wallpaper file.
+The bytes are the supplied image, unchanged.
 
 ## Consequences
 
@@ -147,6 +148,5 @@ bytes are BLOCKED. The lookup and the missing-file path are implemented.
   counts and overflow, sheet and workspace switches that do not move stored
   floating geometry, decoration mode server-side, wallpaper helper priority.
 - PHYSICAL VALIDATION REQUIRED: Ghostty, Firefox, a real panel, an external
-  monitor, and the visual sheet switch.
-- BLOCKED: official wallpaper bytes.
+  monitor, the visual sheet switch, and a screenshot of the installed wallpaper.
 - Not a daily-driver certification.

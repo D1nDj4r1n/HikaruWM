@@ -148,8 +148,9 @@ See [session and power requirements](../DES/SESSION-POWER.md) and
 2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
 3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` if you need
    local timeouts. Confirm `xkb-layout` matches an installed layout.
-4. Place a local wallpaper at `~/.config/hikaru/wallpaper` or set
-   `HIKARU_WALLPAPER`. Missing images leave the compositor background.
+4. A normal install already provides `hikaru-main.png` as the wallpaper.
+   `~/.config/hikaru/wallpaper` or `HIKARU_WALLPAPER` replaces it. If `wbg`
+   or every image path is missing, the compositor background remains.
 5. Start Hikaru from a spare TTY (`dbus-run-session hikaru`) or nested under
    Sway. Do not replace the login session for the first runs. Optional greetd
    and uwsm files are examples only.
