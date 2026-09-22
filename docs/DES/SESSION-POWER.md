@@ -28,7 +28,7 @@ power requests, and hardware power policy stay in external programs.
 
 ## Intended session
 
-Start Hikaru with `autostart hikaru-autostart`, or optionally `uwsm start -- hikaru.desktop` after review. After five minutes without compositor-idle input, Stasis starts `hikaru-lock` in the foreground. After ten minutes, `wlopm --off '*'`. After thirty minutes, `hikaru-suspend` (refuses unless `lock=locked`). Activity restores displays through `wlopm --on '*'` and does not unlock. Closing the lid is logind policy (`HandleLidSwitch=suspend`); Hikaru holds a delay inhibitor until Core is LOCKED, then publishes `LockedHint=true`. Resume does not unlock. Stasis must not also suspend on lid.
+Start Hikaru with `autostart hikaru-autostart`, or optionally `uwsm start -- hikaru.desktop` after review. After five minutes without compositor-idle input, Stasis starts `hikaru-lock` in the foreground. After ten minutes, `wlopm --off '*'`. After thirty minutes, `hikaru-suspend` (refuses unless `lock=locked`). Activity restores displays through `wlopm --on '*'` and does not unlock. Closing the lid is logind policy (`HandleLidSwitch=suspend`); Hikaru holds a delay inhibitor until Core is LOCKED, then publishes `LockedHint=true`. Stasis `prepare_sleep_command` is `None` so only the compositor requests the locker on `PrepareForSleep`. Resume does not unlock. Stasis must not also suspend on lid.
 
 ## Idle inhibitors
 

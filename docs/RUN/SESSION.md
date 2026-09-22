@@ -119,7 +119,9 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
 Idle timeouts in `data/stasis.rune` are sequential Stasis 1.6 steps: 300
 seconds to lock, 300 more to power outputs off, restore on activity, and 1200
 more to request suspend (cumulative 5 / 10 / 30 minutes). Closing the laptop
-lid is logind policy. Example drop-ins, greetd, and uwsm files live in
+lid is logind policy. Stasis `prepare_sleep_command` is `None`; Hikaru
+requests the locker on logind `PrepareForSleep`. Example drop-ins, greetd,
+and uwsm files live in
 [data/session](../../data/session) and are not applied by meson install.
 Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
 these scripts.

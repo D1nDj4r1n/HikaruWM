@@ -354,10 +354,13 @@ seconds, display off 300 seconds later (10 minutes cumulative), and
 
 When libsystemd is present, `hikaru_logind` watches the system bus. While Core
 is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`
-requests the configured locker. `SetLockedHint(true)` runs only after Core
-LOCKED (protected presentation). Returning to NORMAL clears the hint and takes
-a new delay inhibitor. Locker death while LOCKED leaves the hint set. Without
-libsystemd the compositor logs that lock-hint and delay inhibit are off.
+requests the configured locker. `PrepareForSleep(false)` logs resume and does
+not unlock. `SetLockedHint(true)` runs only after Core LOCKED (protected
+presentation). Returning to NORMAL clears the hint and takes a new delay
+inhibitor. Locker death while LOCKED leaves the hint set. Stasis
+`prepare_sleep_command` is `None` so it does not race the compositor lock
+request. Without libsystemd the compositor logs that lock-hint and delay
+inhibit are off.
 
 Lid-close handling remains logind configuration (`HandleLidSwitch=suspend` in
 the example drop-in) and is a release blocker until a physical test records it.

@@ -147,6 +147,23 @@ int main(void) {
         assert(core.outputs[0].powered && first->enabled);
         assert(core.outputs[0].workspace_index == workspace);
         dispatch_frames(display);
+        assert(hikaru_state_set_lock(&core, HIKARU_LOCK_LOCKING, &changes));
+        assert(hikaru_state_set_lock(&core, HIKARU_LOCK_LOCKED, &changes));
+        hikaru_output_sync_lock(&adapter);
+        assert(!adapter.content->node.enabled);
+        assert(!core.security.session_contents_exposed);
+        assert(hikaru_output_set_power(&adapter, first_id, false));
+        assert(hikaru_output_set_power(&adapter, second_id, false));
+        assert(core.lock == HIKARU_LOCK_LOCKED && !core.security.session_contents_exposed);
+        assert(!adapter.content->node.enabled);
+        assert(core.outputs[0].workspace_index == workspace);
+        assert(hikaru_output_set_power(&adapter, first_id, true));
+        assert(hikaru_output_set_power(&adapter, second_id, true));
+        hikaru_output_sync_lock(&adapter);
+        dispatch_frames(display);
+        assert(core.lock == HIKARU_LOCK_LOCKED && !core.security.session_contents_exposed);
+        assert(!adapter.content->node.enabled);
+        assert(first->enabled && second->enabled);
     }
     {
         const struct hikaru_output *right = &core.outputs[1];

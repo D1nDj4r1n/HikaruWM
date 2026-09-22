@@ -131,7 +131,12 @@ replies `ERR`.
 | libsystemd / logind missing | Compositor stderr | No delay inhibit / LockedHint | Rebuild with libsystemd; lock still works, managed suspend may race |
 | Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Start a replacement locker; TTY terminate if recovery is required |
 | Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
-| logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep |
+| logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep; review `InhibitDelayMaxSec` |
+
+Idle diagnostics are on demand. `stasis info` shows current state and pending
+actions. `stasis blame` lists manual, D-Bus, application, media, and
+suspend-only inhibitors. `hikaructl security` shows Core lock. Do not run
+`stasis watch` unless a consumer is reading the stream.
 
 PowerTOP is diagnostic only. Do not apply its tunables as Hikaru policy.
 

@@ -149,6 +149,7 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "OK output-power off") != NULL);
     assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE && !state.outputs[0].powered);
     assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE && !state.outputs[1].powered);
+    assert(state.lock == HIKARU_LOCK_LOCKED && !state.security.session_contents_exposed);
     struct hikaru_box geometry;
     assert(hikaru_state_output_geometry(&state, state.outputs[0].id, &geometry));
     assert(hikaru_state_is_valid(&state));

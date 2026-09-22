@@ -135,7 +135,11 @@ static int handle_prepare_for_sleep(sd_bus_message *message, void *userdata, sd_
     if (sd_bus_message_read(message, "b", &entering) < 0) {
         return 0;
     }
-    if (!entering || logind->request_lock == NULL) {
+    if (!entering) {
+        fprintf(stderr, "Hikaru: logind resume; session lock is unchanged\n");
+        return 0;
+    }
+    if (logind->request_lock == NULL) {
         return 0;
     }
     fprintf(stderr, "Hikaru: logind prepare-for-sleep; requesting lock\n");

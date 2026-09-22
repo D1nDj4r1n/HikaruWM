@@ -6,6 +6,9 @@
 # Do not copy Hyprland or Sway session-utility examples into this file.
 # Stasis tracks lock via a foreground locker and login1 LockedHint.
 # Hikaru publishes LockedHint only after ext-session-lock-v1 locked.
+# prepare_sleep_command is None: Hikaru owns PrepareForSleep lock via the
+# login1 delay inhibitor. A second hikaru-lock here can exit 0 because
+# waylock is already running, which is not Core LOCKED.
 # Lid suspend is logind policy. Stasis must not also suspend on lid close.
 # Hikaru has no native app_id IPC. inhibit_apps stays empty; D-Bus and
 # Wayland inhibitors plus login1 idle holds are the supported paths.
@@ -14,7 +17,7 @@ default:
     enable_loginctl_integration true
     enable_dbus_inhibit true
     pre_suspend_command None
-    prepare_sleep_command "hikaru-lock"
+    prepare_sleep_command None
     monitor_media false
     ignore_remote_media true
     debounce_seconds 5
