@@ -16,6 +16,7 @@
 #include "hyprland-lock-notify-v1-client-protocol.h"
 
 struct notify_client {
+    struct wl_registry *registry;
     struct hyprland_lock_notifier_v1 *notifier;
     struct hyprland_lock_notification_v1 *notification;
     int locked_count;
@@ -57,20 +58,37 @@ static const struct wl_registry_listener notify_registry_listener = {
     .global = notify_registry_global, .global_remove = notify_registry_remove
 };
 
-static struct notify_client connect_notify(struct wl_display **display_out) {
-    struct notify_client client = {0};
+static void connect_notify(struct notify_client *client, struct wl_display **display_out) {
     struct wl_display *display = wl_display_connect(NULL);
-    struct wl_registry *registry;
+    assert(client != NULL);
+    memset(client, 0, sizeof(*client));
     assert(display != NULL);
-    registry = wl_display_get_registry(display);
-    assert(wl_registry_add_listener(registry, &notify_registry_listener, &client) == 0);
+    client->registry = wl_display_get_registry(display);
+    assert(wl_registry_add_listener(client->registry, &notify_registry_listener, client) == 0);
     assert(wl_display_roundtrip(display) >= 0);
-    assert(client.notifier != NULL);
-    client.notification = hyprland_lock_notifier_v1_get_lock_notification(client.notifier);
-    assert(hyprland_lock_notification_v1_add_listener(client.notification, &notify_listener, &client) == 0);
+    assert(client->notifier != NULL);
+    client->notification = hyprland_lock_notifier_v1_get_lock_notification(client->notifier);
+    assert(hyprland_lock_notification_v1_add_listener(client->notification, &notify_listener, client) == 0);
     assert(wl_display_roundtrip(display) >= 0);
     *display_out = display;
-    return client;
+}
+
+static void disconnect_notify(struct wl_display *display, struct notify_client *client) {
+    if (client->notification != NULL) {
+        hyprland_lock_notification_v1_destroy(client->notification);
+        client->notification = NULL;
+    }
+    if (client->notifier != NULL) {
+        hyprland_lock_notifier_v1_destroy(client->notifier);
+        client->notifier = NULL;
+    }
+    if (client->registry != NULL) {
+        wl_registry_destroy(client->registry);
+        client->registry = NULL;
+    }
+    if (display != NULL) {
+        wl_display_disconnect(display);
+    }
 }
 
 static void wait_notify_counts(struct wl_display *display, struct notify_client *client,
@@ -381,8 +399,8 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     assert(wl_display_roundtrip(display) >= 0);
     assert(client.manager != NULL && client.output_count == 0);
     struct notify_client notify = {0};
-    struct wl_registry *notify_registry = wl_display_get_registry(display);
-    assert(wl_registry_add_listener(notify_registry, &notify_registry_listener, &notify) == 0);
+    notify.registry = wl_display_get_registry(display);
+    assert(wl_registry_add_listener(notify.registry, &notify_registry_listener, &notify) == 0);
     assert(wl_display_roundtrip(display) >= 0);
     assert(notify.notifier != NULL);
     notify.notification = hyprland_lock_notifier_v1_get_lock_notification(notify.notifier);
@@ -410,6 +428,18 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     }
     if (client.compositor != NULL) {
         wl_compositor_destroy(client.compositor);
+    }
+    if (notify.notification != NULL) {
+        hyprland_lock_notification_v1_destroy(notify.notification);
+        notify.notification = NULL;
+    }
+    if (notify.notifier != NULL) {
+        hyprland_lock_notifier_v1_destroy(notify.notifier);
+        notify.notifier = NULL;
+    }
+    if (notify.registry != NULL) {
+        wl_registry_destroy(notify.registry);
+        notify.registry = NULL;
     }
     wl_registry_destroy(registry);
     wl_display_disconnect(display);
@@ -473,7 +503,8 @@ int main(int argc, char **argv) {
     fclose(ready);
 
     struct wl_display *notify_display = NULL;
-    struct notify_client notify = connect_notify(&notify_display);
+    struct notify_client notify;
+    connect_notify(&notify, &notify_display);
     wait_notify_counts(notify_display, &notify, 0, 0);
 
     char *state = run_ctl(argv[2], "state");
@@ -496,9 +527,8 @@ int main(int argc, char **argv) {
     {
         struct hyprland_lock_notification_v1 *late =
             hyprland_lock_notifier_v1_get_lock_notification(notify.notifier);
-        struct notify_client late_client = notify;
-        late_client.locked_count = 0;
-        late_client.unlocked_count = 0;
+        struct notify_client late_client = {0};
+        late_client.notifier = notify.notifier;
         assert(hyprland_lock_notification_v1_add_listener(late, &notify_listener, &late_client) == 0);
         wait_notify_counts(notify_display, &late_client, 1, 0);
         hyprland_lock_notification_v1_destroy(late);
@@ -539,9 +569,7 @@ int main(int argc, char **argv) {
     free(security);
     wait_notify_counts(notify_display, &notify, 2, 2);
 
-    hyprland_lock_notification_v1_destroy(notify.notification);
-    hyprland_lock_notifier_v1_destroy(notify.notifier);
-    wl_display_disconnect(notify_display);
+    disconnect_notify(notify_display, &notify);
 
     assert(kill(server, SIGTERM) == 0);
     int server_status;

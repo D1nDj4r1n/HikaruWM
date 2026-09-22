@@ -307,8 +307,22 @@ int main(int argc, char **argv) {
     assert(!client.copied);
 
     ext_session_lock_v1_unlock_and_destroy(lock);
+    ext_session_lock_surface_v1_destroy(lock_view);
+    wl_surface_destroy(lock_surface);
+    wl_buffer_destroy(lock_buffer);
+    zwlr_screencopy_frame_v1_destroy(denied);
+    zwlr_screencopy_frame_v1_destroy(frame);
+    wl_buffer_destroy(capture);
     zwlr_layer_surface_v1_destroy(layer);
     wl_surface_destroy(surface);
+    wl_buffer_destroy(layer_buffer);
+    zwlr_screencopy_manager_v1_destroy(client.screencopy);
+    ext_session_lock_manager_v1_destroy(client.lock_manager);
+    zwlr_layer_shell_v1_destroy(client.layer_shell);
+    wl_output_destroy(client.output);
+    wl_shm_destroy(client.shm);
+    wl_compositor_destroy(client.compositor);
+    wl_registry_destroy(registry);
     wl_display_roundtrip(display);
     wl_display_disconnect(display);
     kill(child, SIGTERM);
