@@ -15,14 +15,21 @@ The current tree adds named `exec` bindings, spatial focus and movement,
 resize mode, layer shell, a lock-gated SHM screencopy global, output-power
 control, and a logind adapter that publishes `LockedHint` only after Core
 LOCKED. Stasis is the idle manager. `hyprland-lock-notify-v1` is not advertised.
-Clang 18 debug `meson test` passed 28/28 on this slice. GCC 13.3 ASan/UBSan
-(`-Db_lundef=false -Dwarning_level=3 -Dwerror=true`) also passed 28/28,
-including session lock protocol, the logind adapter, and LeakSanitizer on the
-input and desktop-tool clients. GitHub Actions `test` meson and sanitize jobs
-succeeded on `1c0e1ff`. GCC release and `-fanalyzer` were not rerun.
+Supported infrastructure is wlroots `>=0.20.2,<0.21` (`wlroots-0.20` pkg-config).
+On this host, official wlroots 0.20.2 was used from a private prefix. Clang 18
+debug with `-Dxwayland=disabled -Dwarning_level=3 -Dwerror=true` passed 28/28.
+GCC 13.3 with XWayland enabled passed 31/31, including xeyes, xterm, and the
+XWayland clipboard bridge. GCC 13.3 ASan/UBSan
+(`-Db_lundef=false -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true`) passed
+31/31. X11 sanitizer runs still set `LSAN_OPTIONS=detect_leaks=0`. GCC release
+and `-fanalyzer` were not rerun. GitHub Actions now installs Arch `wlroots0.20`;
+that workflow has not been observed on this commit yet.
 See the gate ledger.
 
-The existing C Core now has an installable `hikaru` runtime using wlroots 0.17
+Labels for this migration: BUILD PASSED, HEADLESS TESTS PASSED, SANITIZERS
+PASSED, XWAYLAND TESTS PASSED, HARDWARE VALIDATION REQUIRED.
+
+The existing C Core now has an installable `hikaru` runtime using wlroots 0.20
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
 renderer, seat, xdg-shell, data devices, and additional application protocols,
 accepts client connections, routes keyboard/pointer/touch input through Core
@@ -48,24 +55,26 @@ The evidence-based completion status is tracked in [docs/STATUS/GATES.md](docs/S
 
 ## Build
 
-On Ubuntu 24.04, install the development packages (requires administrator access):
+Arch Linux is the supported host. Install the versioned wlroots 0.20 development
+package. Do not substitute Ubuntu `libwlroots-dev` (0.17) or an unversioned
+`wlroots.pc`.
 
 ```bash
-sudo apt-get update
-sudo apt-get install build-essential pkg-config libwayland-dev libwlroots-dev \
-    libpixman-1-dev wayland-protocols libxkbcommon-dev libinput-dev libsystemd-dev
+sudo pacman -S --needed base-devel meson ninja pkgconf python \
+    wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols
+pkg-config --modversion wlroots-0.20
 ```
 
-The runtime currently requires wlroots `>=0.17,<0.18` and Wayland `>=1.22`.
-Later wlroots versions require an explicit adapter update, not just a version bump.
+The runtime requires wlroots `>=0.20.2,<0.21` and Wayland `>=1.24`.
 XWayland is a Meson feature (`-Dxwayland=auto|enabled|disabled`, default auto).
+Native Wayland builds with `-Dxwayland=disabled`. Optional X11 tests also need
+`xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and `xcb-util-wm`.
 
 ```bash
-python3 -m pip install --user meson ninja
-export PATH="$HOME/.local/bin:$PATH"
-meson setup build --buildtype=debug
-meson compile -C build
-meson test -C build --print-errorlogs
+meson setup build/wlroots020 --buildtype=debug \
+    -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
+meson compile -C build/wlroots020
+meson test -C build/wlroots020 --print-errorlogs
 ```
 
 ## Runtime Check

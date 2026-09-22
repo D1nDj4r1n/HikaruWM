@@ -29,7 +29,7 @@ exposure.
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
-| Memory | ASan/UBSan and GCC `-fanalyzer` used in development | Distribution wlroots/Wayland are not instrumented |
+| Memory | ASan/UBSan used against wlroots 0.20.2 | The wlroots/Wayland libraries under test were not rebuilt with sanitizers |
 
 ## Explicit non-goals
 

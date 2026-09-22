@@ -86,10 +86,11 @@ See [runtime decision](../ADR/0001-RUNTIME-FOUNDATION.md).
 
 - C11 compiler and standard C library
 - Meson and Ninja
-- wlroots `>=0.17,<0.18` (validated: Ubuntu 0.17.1)
-- Wayland server/client `>=1.22` (validated: 1.22.0)
-- Pixman (validated: 0.42.2; direct dependency of output damage checks)
-- wlroots development dependencies supplied by the distribution
+- wlroots `>=0.20.2,<0.21` via pkg-config `wlroots-0.20` (validated: 0.20.2)
+- Wayland server/client `>=1.24` (validated: 1.26.90)
+- Pixman `>=0.43` (validated: 0.46.4; direct dependency of output damage checks)
+- xkbcommon `>=1.8` (validated: 1.13.2)
+- wlroots development dependencies supplied by the distribution package `wlroots0.20`
 
 The previously recorded dependency blocker was resolved by installing the Ubuntu
 development packages. Core itself still links only the C standard library.
@@ -128,7 +129,7 @@ The modules cover Core, configuration, IPC/CLI, runtime, outputs, input, shell,
 session lock and XWayland. Core is independently compilable; the Meson graph
 still resolves all runtime dependencies even for a Core-only test run. A small
 explicit Core-only build option would improve contributor testing without
-weakening the default compositor build. Do not relax the wlroots 0.17 range to
+weakening the default compositor build. Do not relax the wlroots 0.20 range to
 make a rolling distro build; update the adapter deliberately or provide an
 isolated supported dependency set.
 

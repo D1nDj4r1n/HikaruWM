@@ -32,8 +32,10 @@ def main():
         check(shutil.which(program) is not None, f"{program} available")
     if shutil.which("pkg-config"):
         # Match the checked-in adapter, not an assumed distro package version.
-        for requirement in ("wlroots >= 0.17", "wlroots < 0.18", "wayland-server >= 1.22",
-                            "wayland-client >= 1.22", "pixman-1", "xkbcommon", "wayland-protocols"):
+        # Versioned Arch module. An unversioned wlroots.pc is not this tree's dependency.
+        for requirement in ("wlroots-0.20 >= 0.20.2", "wlroots-0.20 < 0.21",
+                            "wayland-server >= 1.24", "wayland-client >= 1.24",
+                            "pixman-1 >= 0.43", "xkbcommon >= 1.8", "wayland-protocols"):
             check(command_ok(["pkg-config", "--exists", requirement]), requirement)
 
     if args.profile != "build":

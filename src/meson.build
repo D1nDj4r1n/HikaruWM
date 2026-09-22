@@ -12,10 +12,10 @@ hikaru_dep = declare_dependency(
   link_with: hikaru_core
 )
 
-wayland_server_dep = dependency('wayland-server', version: '>=1.22')
-wlroots_dep = dependency('wlroots', version: ['>=0.17', '<0.18'])
-pixman_dep = dependency('pixman-1')
-xkb_dep = dependency('xkbcommon')
+wayland_server_dep = dependency('wayland-server', version: '>=1.24')
+wlroots_dep = dependency('wlroots-0.20', version: ['>=0.20.2', '<0.21'])
+pixman_dep = dependency('pixman-1', version: '>=0.43')
+xkb_dep = dependency('xkbcommon', version: '>=1.8')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
 libsystemd_dep = dependency('libsystemd', required: false)
@@ -266,7 +266,7 @@ primary_selection_protocol_code = custom_target('primary-selection protocol code
   input: protocols_dir / 'unstable/primary-selection/primary-selection-unstable-v1.xml',
   output: 'primary-selection-unstable-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
-# wlroots 0.17 implements input-method-v2; wayland-protocols only ships v1.
+# wayland-protocols ships input-method-v1 only. The v2 XML stays in-tree.
 input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
 input_method_client_header = custom_target('input-method client header',
   input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',

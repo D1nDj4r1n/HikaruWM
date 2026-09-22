@@ -244,7 +244,7 @@ int main(int argc, char **argv) {
     failure = "initializing child process ownership";
     if (!hikaru_processes_init(&runtime.processes, loop)) goto fail;
     failure = "creating backend";
-    runtime.backend = wlr_backend_autocreate(runtime.display, NULL);
+    runtime.backend = wlr_backend_autocreate(loop, NULL);
     if (runtime.backend == NULL) {
         goto fail;
     }
@@ -273,12 +273,13 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.outputs_initialized = true;
-    struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend);
+    /* wlroots 0.20.2 advertises wp_presentation version 2. Scene surfaces
+     * report feedback themselves; there is no scene presentation setter. */
+    struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend, 2);
     if (presentation == NULL) {
         failure = "creating presentation-time";
         goto fail;
     }
-    wlr_scene_set_presentation(runtime.outputs.scene, presentation);
     failure = "creating surface globals";
     struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer);
     if (compositor == NULL ||

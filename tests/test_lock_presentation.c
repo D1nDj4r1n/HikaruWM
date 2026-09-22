@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
     hikaru_state_init(&core);
     struct wl_display *display = wl_display_create();
     assert(display != NULL);
-    struct wlr_backend *backend = wlr_headless_backend_create(display);
+    struct wlr_backend *backend = wlr_headless_backend_create(wl_display_get_event_loop(display));
     struct wlr_renderer *renderer = wlr_pixman_renderer_create();
     assert(backend != NULL && renderer != NULL && wlr_renderer_init_wl_display(renderer, display));
     struct wlr_allocator *allocator = wlr_allocator_autocreate(backend, renderer);

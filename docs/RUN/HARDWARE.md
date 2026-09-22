@@ -4,7 +4,32 @@ Date: 2026-09-22
 
 This checklist is not passed. Record commit, kernel, GPU, outputs, and package
 versions in [GATES.md](../STATUS/GATES.md) when a run happens. Nested Sway is
-not lid, DRM, or battery evidence.
+not lid, DRM, or battery evidence. Headless wlroots 0.20.2 tests are not a
+DRM, GPU, or battery result.
+
+## wlroots 0.20 on the Arch laptop
+
+HARDWARE VALIDATION REQUIRED. Do not change greetd, TLP, or logind to perform
+this check. Start from a TTY with the existing seat.
+
+```bash
+pacman -Q wlroots0.20
+pkg-config --modversion wlroots-0.20
+python3 scripts/hikaru-preflight.py --profile hardware
+```
+
+Then, from a TTY, with `XDG_RUNTIME_DIR` private and DRM access through the
+current logind seat:
+
+- [ ] `hikaru` starts and prints `WAYLAND_DISPLAY`
+- [ ] Seat and DRM open the internal panel without a second login manager
+- [ ] Ghostty, Neovim, and Firefox map, take keyboard focus, and survive workspace and sheet changes
+- [ ] Touchpad motion, click, and scroll reach the focused client
+- [ ] The internal panel mode, scale, and an external monitor hotplug/unplug keep workspaces
+- [ ] `wlopm` powers a panel off and on without disabling it logically
+- [ ] waylock locks and unlocks; killing waylock does not reveal the desktop
+- [ ] Stasis locks before suspend; resume stays locked
+- [ ] Idle and video battery behavior are measured, not assumed
 
 Keep a known-good session and a tested TTY recovery path before using Hikaru as
 the greeter default.

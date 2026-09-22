@@ -32,7 +32,7 @@ event. Display power, logical disable, and unplug are distinct.
 
 - Re-enabling after logical disable can still claim a unique workspace. Power
   on/off must not.
-- wlroots 0.17 has no separate DPMS object. The CRTC is disabled when
+- wlroots 0.20 has no separate DPMS object. The CRTC is disabled when
   `powered` is false, so `wlr_output.enabled` is false and frame callbacks
   stop. Physical panel-off, lid, and client reactions to a temporary
   `wl_output` global change remain hardware work.

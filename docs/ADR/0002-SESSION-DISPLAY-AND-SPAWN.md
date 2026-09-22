@@ -9,7 +9,7 @@ Hikaru may start nested under an existing X11 session. An inherited `DISPLAY`
 then leaks to `posix_spawn`'d terminals/lockers and to GTK clients that prefer
 X11, so they attach to the parent X server instead of this Wayland session.
 
-wlroots 0.17 XWayland uses lazy start: the X11 listen socket exists at
+wlroots 0.20 XWayland uses lazy start: the X11 listen socket exists at
 `wlr_xwayland_create`, and the `Xwayland` process starts on the first client
 connection. The `ready` signal is therefore not a prerequisite for publishing
 `$DISPLAY`.

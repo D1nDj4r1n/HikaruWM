@@ -75,7 +75,7 @@ ssize_t test_send(int fd, const void *buffer, size_t length, int flags) {
     }
     /* A successful send may transfer only one byte. */
     assert(length == strlen("state") - request_offset);
-    assert(memcmp(buffer, "state" + request_offset, length) == 0);
+    assert(memcmp(buffer, (const char *)"state" + request_offset, length) == 0);
     request_offset += 1;
     return 1;
 }

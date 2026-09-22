@@ -6,6 +6,8 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/render/swapchain.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -564,6 +566,15 @@ static void handle_commit(struct wl_listener *listener, void *data) {
     }
     if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
         binding->submitted_frames += 1;
+        /* wlroots 0.20 keeps the previous direct-scanout flag private. A
+         * committed client buffer that is not a swapchain slot is the public
+         * equivalent of that successful scanout. */
+        if (event->state->buffer != NULL &&
+            wlr_client_buffer_get(event->state->buffer) != NULL &&
+            (binding->output->swapchain == NULL ||
+             !wlr_swapchain_has_buffer(binding->output->swapchain, event->state->buffer))) {
+            binding->scanout_frames += 1;
+        }
         /* Only our protected scene render can establish evidence, not a
          * configuration commit which may reuse a previous output buffer. */
         if (binding->rendering_protected && !binding->protected_pending && !binding->protected_presented) {
@@ -610,9 +621,6 @@ static void handle_frame(struct wl_listener *listener, void *data) {
         if (!committed) {
             fail_adapter(binding->adapter, "rendering or committing a frame");
             return;
-        }
-        if (binding->scene_output->prev_scanout) {
-            binding->scanout_frames += 1;
         }
     }
     struct timespec now;
@@ -810,7 +818,7 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     wl_list_init(&adapter->power_set_mode.link);
     wl_list_init(&adapter->power_destroy.link);
     adapter->scene = wlr_scene_create();
-    adapter->layout = wlr_output_layout_create();
+    adapter->layout = wlr_output_layout_create(display);
     if (adapter->scene == NULL || adapter->layout == NULL) {
         hikaru_output_adapter_finish(adapter);
         return false;
