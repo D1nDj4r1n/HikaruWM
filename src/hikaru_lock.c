@@ -50,7 +50,8 @@ static void stop_fallback_timer(struct hikaru_lock_adapter *adapter) {
 }
 
 static bool outputs_protected(struct hikaru_lock_adapter *adapter) {
-    int enabled = 0;
+    int presenting = 0;
+    int with_geometry = 0;
     bool surfaces_ready = true;
     hikaru_state *core = adapter->shell->core;
     for (int index = 0; index < core->output_count; ++index) {
@@ -58,7 +59,11 @@ static bool outputs_protected(struct hikaru_lock_adapter *adapter) {
         if (!hikaru_state_output_geometry(core, core->outputs[index].id, &geometry)) {
             continue;
         }
-        enabled += 1;
+        with_geometry += 1;
+        if (!core->outputs[index].powered) {
+            continue;
+        }
+        presenting += 1;
         struct hikaru_output_binding *binding = hikaru_output_binding_from_id(
             adapter->shell->outputs, core->outputs[index].id);
         if (!hikaru_output_is_protected(binding)) {
@@ -75,7 +80,10 @@ static bool outputs_protected(struct hikaru_lock_adapter *adapter) {
         }
         surfaces_ready &= mapped;
     }
-    return enabled > 0 && (surfaces_ready || adapter->fallback_ready);
+    if (presenting == 0) {
+        return with_geometry > 0;
+    }
+    return surfaces_ready || adapter->fallback_ready;
 }
 
 static void maybe_send_locked(struct hikaru_lock_adapter *adapter) {

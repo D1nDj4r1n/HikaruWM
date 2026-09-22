@@ -2374,6 +2374,7 @@ bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
         }
     }
     output->state = HIKARU_OUTPUT_DETECTED;
+    output->powered = true;
     state->output_count += 1;
     return true;
 }
@@ -2580,6 +2581,27 @@ bool hikaru_state_disable_output(struct hikaru_state *state, int output_index) {
     struct hikaru_change_set changes;
     return hikaru_state_prepare_output(state, output->id, &config, &changes) &&
         (changes.flags == 0 || hikaru_state_finish_output(state, &changes, true));
+}
+
+bool hikaru_state_set_output_power(struct hikaru_state *state, int output_id, bool powered,
+        struct hikaru_change_set *changes) {
+    const int index = hikaru_state_output_index_from_id(state, output_id);
+    if (index < 0 || changes == NULL) {
+        return false;
+    }
+    struct hikaru_output *output = &state->outputs[index];
+    if (output->state != HIKARU_OUTPUT_ACTIVE && output->state != HIKARU_OUTPUT_DISABLED) {
+        return false;
+    }
+    if (output->powered == powered) {
+        *changes = (struct hikaru_change_set){ .output_id = output_id, .serial = output->config_serial };
+        return true;
+    }
+    output->powered = powered;
+    *changes = (struct hikaru_change_set){
+        .flags = HIKARU_CHANGE_OUTPUT_POWER, .output_id = output_id, .serial = output->config_serial
+    };
+    return true;
 }
 
 bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index) {

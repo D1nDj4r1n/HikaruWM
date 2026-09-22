@@ -68,8 +68,8 @@ minimize remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
 `hikaructl action` exposes the same Core actions, including `focus-left` and
 `move-right`. It cannot run `exec`. `hikaructl output-disable ID` and
 `output-enable ID` toggle outputs and are refused while locked.
-`hikaructl output-power off|on` blanks or restores every output and is allowed
-while locked.
+`hikaructl output-power off|on` blanks or restores every output's display power
+without logical disable and is allowed while locked.
 
 Replace the launcher without recompiling:
 

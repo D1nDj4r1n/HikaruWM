@@ -532,6 +532,55 @@ static void test_output_reenable_workspace_and_same_workspace_move(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_output_power_preserves_workspace(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "external"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1440));
+    assert(hikaru_state_reassign_output_workspace(&state, 1, 1));
+    assert(hikaru_state_add_view(&state, "Terminal", 0, 0));
+    assert(hikaru_state_add_view(&state, "Browser", 1, 1));
+    assert(hikaru_state_set_focus(&state, 1, 1, 1));
+    assert(hikaru_state_set_mark(&state, "browser", state.views[1].id));
+    assert(state.outputs[0].powered && state.outputs[1].powered);
+    const int left_workspace = state.outputs[0].workspace_index;
+    const int right_workspace = state.outputs[1].workspace_index;
+    const int focus_output = state.focus.output_id;
+    struct hikaru_box geometry;
+    assert(hikaru_state_output_geometry(&state, state.outputs[0].id, &geometry));
+    const int left_x = geometry.x;
+    struct hikaru_change_set changes;
+    assert(hikaru_state_set_output_power(&state, state.outputs[0].id, false, &changes));
+    assert(changes.flags == HIKARU_CHANGE_OUTPUT_POWER);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE && !state.outputs[0].powered);
+    assert(state.outputs[0].workspace_index == left_workspace);
+    assert(state.outputs[1].workspace_index == right_workspace);
+    assert(state.focus.output_id == focus_output && state.focus.view_index == 1);
+    assert(state.views[1].workspace_index == 1 && state.mark_count == 1);
+    assert(hikaru_state_output_geometry(&state, state.outputs[0].id, &geometry));
+    assert(geometry.x == left_x && geometry.width == 1920);
+    assert(hikaru_state_set_output_power(&state, state.outputs[1].id, false, &changes));
+    assert(!state.outputs[1].powered);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE);
+    assert(hikaru_state_set_output_power(&state, state.outputs[0].id, true, &changes));
+    assert(hikaru_state_set_output_power(&state, state.outputs[1].id, true, &changes));
+    assert(state.outputs[0].powered && state.outputs[1].powered);
+    assert(state.outputs[0].workspace_index == left_workspace);
+    assert(state.outputs[1].workspace_index == right_workspace);
+    assert(hikaru_state_set_output_power(&state, state.outputs[0].id, true, &changes));
+    assert(changes.flags == 0);
+    hikaru_state snapshot = state;
+    assert(!hikaru_state_set_output_power(&state, 99, false, &changes));
+    assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
+    assert(hikaru_state_disable_output(&state, 0));
+    assert(state.outputs[0].state == HIKARU_OUTPUT_DISABLED);
+    assert(!hikaru_state_output_geometry(&state, state.outputs[0].id, &geometry));
+    assert(state.outputs[0].powered);
+    assert(hikaru_state_is_valid(&state));
+}
+
 static void test_client_phases_and_group_focus(void) {
     hikaru_state state;
     hikaru_state_init(&state);
@@ -841,6 +890,7 @@ int main(void) {
     test_arrangement_restore_and_titles();
     test_output_layout_and_move();
     test_output_reenable_workspace_and_same_workspace_move();
+    test_output_power_preserves_workspace();
     test_minimize_marks_layout_and_content();
     test_client_phases_and_group_focus();
     hikaru_state state;

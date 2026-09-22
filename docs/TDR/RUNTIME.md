@@ -335,10 +335,12 @@ DMA-BUF are not claimed. A headless Pixman client received `buffer` and
 `ready` while unlocked, and `failed` after lock, before a buffer.
 
 Output power uses `wlr_output_power_manager_v1`. `set_mode` and
-`hikaructl output-power off|on` call the same Core enable path as output
-configuration. They are allowed while locked. `output-disable` and
-`output-enable` stay refused while locked. Physical panel power is not
-certified by the headless unit test.
+`hikaructl output-power off|on` toggle Core `powered` on each output. They do
+not use the logical enable/disable transaction, they do not steal workspaces,
+and they are allowed while locked. The backend enable bit is `ACTIVE &&
+powered`. `output-disable` and `output-enable` stay refused while locked.
+Physical panel power is not certified by the headless tests. See
+[ADR 0007](../ADR/0007-OUTPUT-POWER-VS-ENABLE.md).
 
 ## Idle, logind, and suspend helpers
 

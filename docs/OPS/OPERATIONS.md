@@ -99,8 +99,8 @@ It does not run a shell and it cannot select `exec`. `action terminal` launches
 the configured terminal name; `action stop` terminates the session.
 `output-disable ID` and `output-enable ID` toggle a Core output through the
 same transaction path as wlr-output-management apply and are refused while
-locked. `output-power off|on` enables or disables every output through that
-Core path and is allowed while locked. `input` includes `shortcut_inhibit=`
+locked. `output-power off|on` sets Core `powered` on every output without
+logical disable and is allowed while locked. `input` includes `shortcut_inhibit=`
 when the focused surface has an active keyboard-shortcuts inhibitor, `ime=`
 when an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
 keyboard grab. `security` reports `lock=`, `contents_exposed=`,

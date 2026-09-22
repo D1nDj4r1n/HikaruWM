@@ -147,17 +147,34 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "ERR action-rejected") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-power off", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "OK output-power off") != NULL);
-    assert(state.outputs[0].state == HIKARU_OUTPUT_DISABLED);
-    assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE && !state.outputs[0].powered);
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE && !state.outputs[1].powered);
+    struct hikaru_box geometry;
+    assert(hikaru_state_output_geometry(&state, state.outputs[0].id, &geometry));
     assert(hikaru_state_is_valid(&state));
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "outputs", reply, sizeof(reply));
+    assert(strstr(reply, "powered=0") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-power on", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "OK output-power on") != NULL);
-    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE && state.outputs[0].powered);
+    assert(state.outputs[1].powered);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action exec", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted output-power off", reply, sizeof(reply));
     assert(strcmp(reply, "ERR redacted-inspection-only\n") == 0);
-    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE && state.outputs[0].powered);
+    struct hikaru_output_config pending = {
+        .width = state.outputs[1].width + 8, .height = state.outputs[1].height,
+        .refresh_mhz = state.outputs[1].refresh_mhz, .scale = state.outputs[1].scale,
+        .transform = state.outputs[1].transform, .enabled = true
+    };
+    assert(hikaru_state_prepare_output(&state, state.outputs[1].id, &pending, &changes));
+    assert(state.outputs[1].state == HIKARU_OUTPUT_RECONFIGURING);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-power off", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "ERR output-rejected") != NULL);
+    assert(state.outputs[0].powered);
+    assert(hikaru_state_finish_output(&state, &changes, false));
+    assert(state.outputs[1].state == HIKARU_OUTPUT_ACTIVE);
 }
 
 static void check_complete(const char *reply, int length, const char *row, int count) {

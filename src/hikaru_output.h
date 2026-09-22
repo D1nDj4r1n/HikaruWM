@@ -78,5 +78,6 @@ bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
 void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter);
 bool hikaru_output_is_protected(const struct hikaru_output_binding *binding);
 bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled);
+bool hikaru_output_set_power(struct hikaru_output_adapter *adapter, int output_id, bool powered);
 
 #endif

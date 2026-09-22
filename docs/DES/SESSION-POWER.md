@@ -12,7 +12,7 @@ power requests, and hardware power policy stay in external programs.
 | `ext-session-lock-v1` | Protected presentation before `locked`; fail-closed locker death; replacement locker while LOCKED | Hardware locker, suspend/resume | None for protocol shape | Headless lock and presentation tests |
 | `ext-idle-notify-v1` | wlroots 0.17 v1; activity from key, pointer, touch | v2 inhibitor-independent idle | Do not fake v2 | Protocol client timeout 0 `idled` |
 | `zwp_idle_inhibit_manager_v1` | Mapped inhibitors pause idle-notify while lock is NORMAL | Firefox video on hardware | None | Protocol client inhibit/uninhibit |
-| `zwlr_output_power_manager_v1` | Core enable path; allowed while locked; does not destroy workspaces | Physical panel power | None | Unit test plus `hikaructl output-power` |
+| `zwlr_output_power_manager_v1` | Core `powered` flag; allowed while locked; preserves workspace/geometry | Physical panel power | None | Core, IPC, lifecycle, session tests |
 | `zwlr_layer_shell_v1` | Background under content; hidden while locked; no exclusive keyboard on background | wbg on GPU | None | Headless layer-shell client |
 | `hyprland-lock-notify-v1` | Removed | — | Stasis uses `LockedHint` | Registry tests no longer see the global |
 | login1 delay inhibit / `LockedHint` | Optional libsystemd adapter | No session on some test hosts; `InhibitDelayMaxSec` | Present | `test_logind`; hardware lid/suspend |
