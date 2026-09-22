@@ -46,8 +46,9 @@ ambiguous.
   `capture_advertised` stays false. Security-context clients cannot bind it.
   The cursor is not composited. This is not a portal and not DMA-BUF capture.
 - Output power uses the wlroots manager. `set_mode` and `hikaructl output-power`
-  go through Core enable and are allowed while locked. `output-disable` stays
-  refused while locked.
+  toggle Core `powered` without logical disable and are allowed while locked.
+  `output-disable` stays refused while locked. See
+  [ADR 0007](0007-OUTPUT-POWER-VS-ENABLE.md).
 - Idle timeouts and suspend stay in external Stasis, wlopm, and logind.
   `hikaru-suspend` runs only after `hikaructl security` reports `lock=locked`.
   Spawning waylock is not that report. When libsystemd is present, Hikaru takes

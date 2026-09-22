@@ -134,6 +134,38 @@ int main(void) {
     assert(hikaru_output_reconcile(&adapter, &changes));
     assert(first->enabled && first->global != NULL);
     {
+        const int workspace = core.outputs[0].workspace_index;
+        assert(core.outputs[0].powered);
+        assert(hikaru_output_set_power(&adapter, first_id, false));
+        assert(core.outputs[0].state == HIKARU_OUTPUT_ACTIVE && !core.outputs[0].powered);
+        assert(!first->enabled);
+        assert(core.outputs[0].workspace_index == workspace);
+        assert(hikaru_state_output_geometry(&core, first_id, &geometry));
+        wlr_output_layout_get_box(adapter.layout, first, &box);
+        assert(box.width > 0 && box.height > 0);
+        assert(hikaru_output_set_power(&adapter, first_id, true));
+        assert(core.outputs[0].powered && first->enabled);
+        assert(core.outputs[0].workspace_index == workspace);
+        dispatch_frames(display);
+        assert(hikaru_state_set_lock(&core, HIKARU_LOCK_LOCKING, &changes));
+        assert(hikaru_state_set_lock(&core, HIKARU_LOCK_LOCKED, &changes));
+        hikaru_output_sync_lock(&adapter);
+        assert(!adapter.content->node.enabled);
+        assert(!core.security.session_contents_exposed);
+        assert(hikaru_output_set_power(&adapter, first_id, false));
+        assert(hikaru_output_set_power(&adapter, second_id, false));
+        assert(core.lock == HIKARU_LOCK_LOCKED && !core.security.session_contents_exposed);
+        assert(!adapter.content->node.enabled);
+        assert(core.outputs[0].workspace_index == workspace);
+        assert(hikaru_output_set_power(&adapter, first_id, true));
+        assert(hikaru_output_set_power(&adapter, second_id, true));
+        hikaru_output_sync_lock(&adapter);
+        dispatch_frames(display);
+        assert(core.lock == HIKARU_LOCK_LOCKED && !core.security.session_contents_exposed);
+        assert(!adapter.content->node.enabled);
+        assert(first->enabled && second->enabled);
+    }
+    {
         const struct hikaru_output *right = &core.outputs[1];
         struct hikaru_output_config placed = {
             .width = right->width, .height = right->height, .refresh_mhz = right->refresh_mhz,

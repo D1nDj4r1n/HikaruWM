@@ -232,7 +232,8 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_LOCKER = 1 << 12,
     HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
     HIKARU_CHANGE_MARKS = 1 << 14,
-    HIKARU_CHANGE_EXEC = 1 << 15
+    HIKARU_CHANGE_EXEC = 1 << 15,
+    HIKARU_CHANGE_OUTPUT_POWER = 1 << 16
 };
 
 struct hikaru_change_set {
@@ -263,6 +264,7 @@ struct hikaru_output {
     hikaru_output_state previous_state;
     struct hikaru_output_config pending;
     uint64_t config_serial;
+    bool powered;
 };
 
 struct hikaru_mark {
@@ -458,6 +460,8 @@ bool hikaru_state_output_geometry(const struct hikaru_state *state, int output_i
 bool hikaru_state_add_output(struct hikaru_state *state, const char *name, int width, int height);
 bool hikaru_state_configure_output(struct hikaru_state *state, int output_index, int width, int height);
 bool hikaru_state_disable_output(struct hikaru_state *state, int output_index);
+bool hikaru_state_set_output_power(struct hikaru_state *state, int output_id, bool powered,
+    struct hikaru_change_set *changes);
 bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index);
 bool hikaru_state_reassign_output_workspace(struct hikaru_state *state, int output_index, int workspace_index);
 bool hikaru_state_set_mark(struct hikaru_state *state, const char *name, int view_id);

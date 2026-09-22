@@ -234,11 +234,19 @@ static bool output_config_from_head(struct hikaru_output_adapter *adapter,
     return hikaru_output_config_is_valid(config);
 }
 
+static bool output_should_present(const struct hikaru_output_binding *binding,
+        const struct hikaru_output_config *config) {
+    const int index = hikaru_state_output_index_from_id(binding->adapter->core, binding->output_id);
+    const bool powered = index < 0 || binding->adapter->core->outputs[index].powered;
+    return config->enabled && powered;
+}
+
 /* States are initialized by the caller and always finished, including rejection. */
 static bool build_backend_state(struct hikaru_output_binding *binding,
         const struct hikaru_output_config *config, struct wlr_output_state *pending) {
-    wlr_output_state_set_enabled(pending, config->enabled);
-    if (!config->enabled) {
+    const bool present = output_should_present(binding, config);
+    wlr_output_state_set_enabled(pending, present);
+    if (!present) {
         return true;
     }
     struct wlr_output_mode *selected = NULL;
@@ -444,6 +452,26 @@ bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
         return true;
     }
     if (changes->flags == HIKARU_CHANGE_OUTPUT_LAYOUT) {
+        return reconcile_layout(adapter);
+    }
+    if (changes->flags == HIKARU_CHANGE_OUTPUT_POWER) {
+        const struct hikaru_output *output = &adapter->core->outputs[index];
+        struct hikaru_output_config config = {
+            .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
+            .scale = output->scale, .transform = output->transform,
+            .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
+            .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit
+        };
+        const bool previous_powered = !output->powered;
+        if (!configure_backend(binding, &config)) {
+            adapter->core->outputs[index].powered = previous_powered;
+            fprintf(stderr, "Hikaru: output %d power request rejected; previous state retained\n",
+                changes->output_id);
+            return false;
+        }
+        if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+            hikaru_output_sync_lock(adapter);
+        }
         return reconcile_layout(adapter);
     }
     const struct hikaru_output *output = &adapter->core->outputs[index];
@@ -725,6 +753,17 @@ bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output
     return hikaru_output_reconcile(adapter, &changes);
 }
 
+bool hikaru_output_set_power(struct hikaru_output_adapter *adapter, int output_id, bool powered) {
+    struct hikaru_change_set changes;
+    if (adapter == NULL || !hikaru_state_set_output_power(adapter->core, output_id, powered, &changes)) {
+        return false;
+    }
+    if (changes.flags == 0) {
+        return true;
+    }
+    return hikaru_output_reconcile(adapter, &changes);
+}
+
 static void handle_power_set_mode(struct wl_listener *listener, void *data) {
     struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, power_set_mode);
     struct wlr_output_power_v1_set_mode_event *event = data;
@@ -736,7 +775,7 @@ static void handle_power_set_mode(struct wl_listener *listener, void *data) {
     if (binding == NULL) {
         return;
     }
-    if (!hikaru_output_set_enabled(adapter, binding->output_id,
+    if (!hikaru_output_set_power(adapter, binding->output_id,
             event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON)) {
         fprintf(stderr, "Hikaru: output power request for %s was rejected\n", event->output->name);
     }

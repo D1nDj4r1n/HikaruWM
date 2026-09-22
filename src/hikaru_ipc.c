@@ -255,6 +255,51 @@ static bool ipc_set_output_enabled(hikaru_state *core, struct hikaru_output_adap
     return hikaru_state_finish_output(core, &changes, true);
 }
 
+static bool ipc_restore_output_power(hikaru_state *core, struct hikaru_output_adapter *outputs,
+        const int *ids, const bool *previous, int count) {
+    for (int index = 0; index < count; ++index) {
+        struct hikaru_change_set changes;
+        if (!hikaru_state_set_output_power(core, ids[index], previous[index], &changes)) {
+            return false;
+        }
+        if (changes.flags == 0) {
+            continue;
+        }
+        if (outputs != NULL && !hikaru_output_reconcile(outputs, &changes)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool ipc_set_outputs_power(hikaru_state *core, struct hikaru_output_adapter *outputs, bool powered) {
+    int ids[HIKARU_MAX_OUTPUTS];
+    bool previous[HIKARU_MAX_OUTPUTS];
+    int count = 0;
+    for (int index = 0; index < core->output_count; ++index) {
+        const struct hikaru_output *output = &core->outputs[index];
+        struct hikaru_change_set changes;
+        if (count == HIKARU_MAX_OUTPUTS) {
+            return false;
+        }
+        ids[count] = output->id;
+        previous[count] = output->powered;
+        if (!hikaru_state_set_output_power(core, output->id, powered, &changes)) {
+            ipc_restore_output_power(core, outputs, ids, previous, count);
+            return false;
+        }
+        count += 1;
+        if (changes.flags == 0) {
+            continue;
+        }
+        if (outputs != NULL && !hikaru_output_reconcile(outputs, &changes)) {
+            ipc_restore_output_power(core, outputs, ids, previous, count - 1);
+            return false;
+        }
+    }
+    return hikaru_state_is_valid(core);
+}
+
 int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *outputs,
         struct hikaru_shell_adapter *shell, const char *command, char *reply, size_t reply_size) {
     if (core == NULL || command == NULL || reply == NULL || reply_size < 8) {
@@ -303,10 +348,10 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                     scanout = binding->scanout_frames;
                 }
             }
-            APPEND("output id=%d name=%s state=%d enabled=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
+            APPEND("output id=%d name=%s state=%d enabled=%d powered=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
                 "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
                 output->id, ipc_token(token, output->name, sizeof(output->name), redact), output->state,
-                output->state == HIKARU_OUTPUT_ACTIVE, output->width, output->height, (double)output->scale,
+                output->state == HIKARU_OUTPUT_ACTIVE, output->powered ? 1 : 0, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
@@ -483,19 +528,10 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         const bool disable = matched == 1 && strcmp(mode, "off") == 0;
         if (!enable && !disable) {
             APPEND("ERR unknown-output-power\n");
+        } else if (!ipc_set_outputs_power(core, outputs, enable)) {
+            APPEND("ERR output-rejected\n");
         } else {
-            bool accepted = true;
-            for (int index = 0; index < core->output_count; ++index) {
-                if (!ipc_set_output_enabled(core, outputs, core->outputs[index].id, enable)) {
-                    accepted = false;
-                    break;
-                }
-            }
-            if (!accepted || !hikaru_state_is_valid(core)) {
-                APPEND("ERR output-rejected\n");
-            } else {
-                APPEND("OK output-power %s count=%d\n", enable ? "on" : "off", core->output_count);
-            }
+            APPEND("OK output-power %s count=%d\n", enable ? "on" : "off", core->output_count);
         }
     } else {
         APPEND("ERR unknown-command\n");

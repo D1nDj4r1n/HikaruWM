@@ -41,9 +41,12 @@ back from idle-notify v2. That is a documented limit, not a fake v2.
   1.6.x): 300 s lock, +300 s `wlopm --off '*'`, +1200 s `hikaru-suspend`
   (cumulative 5 / 10 / 30 minutes). Laptop chassis copies live under `ac:` and
   `battery:`. `enable_loginctl_integration` is PrepareForSleep/wake, not lock
-  tracking. `inhibit_apps` stays empty. D-Bus and Wayland inhibitors plus
-  login1 idle holds are the supported inhibit paths. No `lid_close_action`
-  suspend (logind owns the lid).
+  tracking. `prepare_sleep_command` is `None`: Hikaru owns lock-before-sleep
+  through the delay inhibitor. A Stasis `prepare_sleep_command hikaru-lock`
+  can exit 0 because waylock is already running, which is not Core LOCKED.
+  `inhibit_apps` stays empty. D-Bus and Wayland inhibitors plus login1 idle
+  holds are the supported inhibit paths. No `lid_close_action` suspend
+  (logind owns the lid).
 - `hikaru-suspend` checks `hikaructl security` once and refuses unless
   `lock=locked`. It does not poll, sleep, or request the locker.
 - Brightness keys spawn `brightnessctl`. TLP and logind drop-ins remain
@@ -53,8 +56,9 @@ back from idle-notify v2. That is a documented limit, not a fake v2.
 
 - Lock-before-managed-sleep is race-free only when waylock presents in time
   and the delay inhibitor is held. If waylock never presents, logind may still
-  sleep after `InhibitDelayMaxSec` (commonly 5 s). Forced suspend, emergency
-  power, and operations outside the managed user session are not covered.
+  sleep after `InhibitDelayMaxSec` (example drop-in uses 15 s; systemd often
+  defaults to 5 s). Forced suspend, emergency power, and operations outside
+  the managed user session are not covered.
 - `loginctl lock-session` is a request. Stasis may start `hikaru-lock`. A
   positive `LockedHint` is a completed-state indication published by Hikaru
   after Core LOCKED, not after spawning the locker.

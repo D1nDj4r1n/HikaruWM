@@ -335,10 +335,12 @@ DMA-BUF are not claimed. A headless Pixman client received `buffer` and
 `ready` while unlocked, and `failed` after lock, before a buffer.
 
 Output power uses `wlr_output_power_manager_v1`. `set_mode` and
-`hikaructl output-power off|on` call the same Core enable path as output
-configuration. They are allowed while locked. `output-disable` and
-`output-enable` stay refused while locked. Physical panel power is not
-certified by the headless unit test.
+`hikaructl output-power off|on` toggle Core `powered` on each output. They do
+not use the logical enable/disable transaction, they do not steal workspaces,
+and they are allowed while locked. The backend enable bit is `ACTIVE &&
+powered`. `output-disable` and `output-enable` stay refused while locked.
+Physical panel power is not certified by the headless tests. See
+[ADR 0007](../ADR/0007-OUTPUT-POWER-VS-ENABLE.md).
 
 ## Idle, logind, and suspend helpers
 
@@ -352,10 +354,13 @@ seconds, display off 300 seconds later (10 minutes cumulative), and
 
 When libsystemd is present, `hikaru_logind` watches the system bus. While Core
 is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`
-requests the configured locker. `SetLockedHint(true)` runs only after Core
-LOCKED (protected presentation). Returning to NORMAL clears the hint and takes
-a new delay inhibitor. Locker death while LOCKED leaves the hint set. Without
-libsystemd the compositor logs that lock-hint and delay inhibit are off.
+requests the configured locker. `PrepareForSleep(false)` logs resume and does
+not unlock. `SetLockedHint(true)` runs only after Core LOCKED (protected
+presentation). Returning to NORMAL clears the hint and takes a new delay
+inhibitor. Locker death while LOCKED leaves the hint set. Stasis
+`prepare_sleep_command` is `None` so it does not race the compositor lock
+request. Without libsystemd the compositor logs that lock-hint and delay
+inhibit are off.
 
 Lid-close handling remains logind configuration (`HandleLidSwitch=suspend` in
 the example drop-in) and is a release blocker until a physical test records it.

@@ -99,8 +99,8 @@ It does not run a shell and it cannot select `exec`. `action terminal` launches
 the configured terminal name; `action stop` terminates the session.
 `output-disable ID` and `output-enable ID` toggle a Core output through the
 same transaction path as wlr-output-management apply and are refused while
-locked. `output-power off|on` enables or disables every output through that
-Core path and is allowed while locked. `input` includes `shortcut_inhibit=`
+locked. `output-power off|on` sets Core `powered` on every output without
+logical disable and is allowed while locked. `input` includes `shortcut_inhibit=`
 when the focused surface has an active keyboard-shortcuts inhibitor, `ime=`
 when an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
 keyboard grab. `security` reports `lock=`, `contents_exposed=`,
@@ -131,7 +131,12 @@ replies `ERR`.
 | libsystemd / logind missing | Compositor stderr | No delay inhibit / LockedHint | Rebuild with libsystemd; lock still works, managed suspend may race |
 | Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Start a replacement locker; TTY terminate if recovery is required |
 | Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
-| logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep |
+| logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep; review `InhibitDelayMaxSec` |
+
+Idle diagnostics are on demand. `stasis info` shows current state and pending
+actions. `stasis blame` lists manual, D-Bus, application, media, and
+suspend-only inhibitors. `hikaructl security` shows Core lock. Do not run
+`stasis watch` unless a consumer is reading the stream.
 
 PowerTOP is diagnostic only. Do not apply its tunables as Hikaru policy.
 

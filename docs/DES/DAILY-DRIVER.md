@@ -130,7 +130,7 @@ Implemented in this tree, and covered by the Clang debug suite recorded as E34:
   no file-manager binding.
 - Spatial focus and movement, sheet keys, floating toggle, and resize mode.
   Tiled resize changes column spans only; vertical tiled resize returns false.
-- Layer shell v4, lock-gated SHM screencopy, and output power through Core.
+- Layer shell v4, lock-gated SHM screencopy, and output power as Core `powered`.
 - Sample Catppuccin colors, 2 px borders, 8/4 gaps, touchpad-only libinput
   defaults, and `autostart hikaru-autostart`. Compiled defaults keep gaps and
   borders at 0 and the keyboard layout at `us`.
