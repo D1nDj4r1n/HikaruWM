@@ -152,7 +152,13 @@ test('session lock and idle helpers', find_program('sh'),
     meson.project_source_root() / 'data/scripts/hikaru-lock',
     meson.project_source_root() / 'data/scripts/hikaru-autostart',
     meson.project_source_root() / 'data/stasis.rune'
-  ])
+  ],
+  env: {
+    'INVOCATION_ID': '',
+    'HIKARU_WALLPAPER': '',
+    'HIKARU_STASIS_CONF': '',
+    'HIKARU_PGREP_MATCH': '',
+  })
 
 test_application = executable('test_application', 'test_application.c',
   c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])
