@@ -14,13 +14,18 @@
 #define HIKARU_MAX_SURFACES 1024
 #define HIKARU_MAX_GROUPS 32
 
+/* Preferred minimum logical edge of a tiled grid cell. Smaller outputs still
+ * show one cell rather than overlapping or discarding views. */
+#define HIKARU_GRID_MIN_TILE 160
+
 #define HIKARU_NAME_LEN 32
 #define HIKARU_TITLE_LEN 256
 
 enum hikaru_layout_mode {
     HIKARU_LAYOUT_SPLIT = 0,
     HIKARU_LAYOUT_STACK,
-    HIKARU_LAYOUT_FULL
+    HIKARU_LAYOUT_FULL,
+    HIKARU_LAYOUT_GRID
 };
 
 enum hikaru_view_arrangement {
@@ -102,6 +107,8 @@ struct hikaru_sheet {
     int id;
     int last_view_id;
     enum hikaru_layout_mode layout;
+    /* Last tiled view that selected the visible grid page. -1 if unset. */
+    int grid_anchor_id;
 };
 
 struct hikaru_group {
@@ -166,6 +173,15 @@ struct hikaru_view {
     bool urgent;
     int tile_order;
     int tile_span;
+    /* Last committed xdg window geometry. This is content size, not the outer box. */
+    int committed_width;
+    int committed_height;
+    int min_width;
+    int min_height;
+    int max_width;
+    int max_height;
+    /* width/height and floating_x/y are an intentional outer floating box. */
+    bool floating_valid;
 };
 
 typedef enum hikaru_output_state {
@@ -407,7 +423,13 @@ bool hikaru_state_destroy_surface(struct hikaru_state *state, int surface_id,
 bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
+int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
+    struct hikaru_change_set *changes);
+/* Record a client commit. Does not replace an established outer floating box
+ * with the committed content size. */
+bool hikaru_state_view_commit_content(struct hikaru_state *state, int view_id,
+    int width, int height, int min_width, int min_height, int max_width, int max_height,
     struct hikaru_change_set *changes);
 bool hikaru_state_view_float(struct hikaru_state *state, int view_id, int x, int y, int width, int height,
     struct hikaru_change_set *changes);

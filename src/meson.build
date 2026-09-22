@@ -313,11 +313,16 @@ hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
   dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep, libinput_dep])
 
+hikaru_wallpaper_path = get_option('prefix') / get_option('datadir') / 'hikaru' / 'wallpapers' / 'hikaru-main.png'
 hikaru_runtime = executable(
   'hikaru',
   'hikaru_runtime.c',
   dependencies: [hikaru_input_dep, hikaru_ipc_dep],
-  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"', '-D_GNU_SOURCE'],
+  c_args: [
+    '-DHIKARU_VERSION="' + meson.project_version() + '"',
+    '-DHIKARU_WALLPAPER_PATH="' + hikaru_wallpaper_path + '"',
+    '-D_GNU_SOURCE'
+  ],
   install: true
 )
 
@@ -350,6 +355,14 @@ install_data(
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
 )
+fs = import('fs')
+hikaru_wallpaper_src = meson.project_source_root() / 'data' / 'wallpapers' / 'hikaru-main.png'
+if fs.exists(hikaru_wallpaper_src)
+  install_data(
+    hikaru_wallpaper_src,
+    install_dir: get_option('datadir') / 'hikaru' / 'wallpapers'
+  )
+endif
 install_data(
   [
     meson.project_source_root() / 'data' / 'session' / 'README',

@@ -129,11 +129,13 @@ Implemented in this tree, and covered by the Clang debug suite recorded as E34:
   IPC cannot run them. Further commands are ordinary configuration. Hikaru has
   no file-manager binding.
 - Spatial focus and movement, sheet keys, floating toggle, and resize mode.
-  Tiled resize changes column spans only; vertical tiled resize returns false.
+  Split resize changes column spans only. Adaptive grid tiles are fixed under
+  keyboard resize. Floating resize still changes both axes.
 - Layer shell v4, lock-gated SHM screencopy, and output power as Core `powered`.
-- Sample Catppuccin colors, 2 px borders, 8/4 gaps, touchpad-only libinput
-  defaults, and `autostart hikaru-autostart`. Compiled defaults keep gaps and
-  borders at 0 and the keyboard layout at `us`.
+- Sample Catppuccin colors, `border 0`, `layout grid`, 8/4 gaps, touchpad-only
+  libinput defaults, and `autostart hikaru-autostart`. Compiled defaults use
+  grid, keep gaps and borders at 0, and use keyboard layout `us`. A positive
+  `border` is still accepted.
 - External `hikaru-lock`, `hikaru-autostart`, and `hikaru-suspend`. Suspend is
   refused unless `hikaructl security` reports `lock=locked`. Stasis uses
   sequential idle steps and compositor `LockedHint` for lock-before-sleep.

@@ -85,7 +85,7 @@ INVOCATION_ID=test-session "$autostart_helper"
 wait_for_file "$root/wbg-out"
 wait_for_file "$root/stasis-out"
 wait_for_file "$root/uwsm-out"
-test "$(cat "$root/wbg-out")" = "$root/config/hikaru/wallpaper"
+test "$(cat "$root/wbg-out")" = "-m fit $root/config/hikaru/wallpaper"
 test "$(cat "$root/stasis-out")" = "-c $root/config/hikaru/stasis.rune"
 test "$(cat "$root/uwsm-out")" = "finalize WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE"
 
@@ -95,6 +95,42 @@ rm -f "$root/config/hikaru/wallpaper"
 wait_for_file "$root/stasis-out"
 test ! -e "$root/wbg-out"
 test "$(cat "$root/stasis-out")" = "-c $root/config/hikaru/stasis.rune"
+
+printf 'override\n' > "$root/override.png"
+printf 'user\n' > "$root/config/hikaru/wallpaper"
+rm -f "$root/wbg-out"
+export HIKARU_WALLPAPER=$root/override.png
+"$autostart_helper"
+wait_for_file "$root/wbg-out"
+test "$(cat "$root/wbg-out")" = "-m fit $root/override.png"
+
+export HIKARU_WALLPAPER=$root/missing.png
+rm -f "$root/wbg-out"
+"$autostart_helper"
+wait_for_file "$root/wbg-out"
+test "$(cat "$root/wbg-out")" = "-m fit $root/config/hikaru/wallpaper"
+unset HIKARU_WALLPAPER
+
+rm -f "$root/config/hikaru/wallpaper" "$root/wbg-out"
+printf 'official\n' > "$root/official.png"
+export HIKARU_INSTALLED_WALLPAPER=$root/official.png
+"$autostart_helper"
+wait_for_file "$root/wbg-out"
+test "$(cat "$root/wbg-out")" = "-m fit $root/official.png"
+rm -f "$root/official.png" "$root/wbg-out"
+"$autostart_helper"
+test ! -e "$root/wbg-out"
+unset HIKARU_INSTALLED_WALLPAPER
+
+mkdir -p "$root/bin-nowbg"
+for tool in pgrep stasis uwsm waylock; do
+    ln -s "$root/bin/$tool" "$root/bin-nowbg/$tool"
+done
+printf 'image\n' > "$root/config/hikaru/wallpaper"
+rm -f "$root/wbg-out"
+PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/nowbg-err"
+grep -q 'wbg is unavailable' "$root/nowbg-err"
+test ! -e "$root/wbg-out"
 
 export HIKARU_PGREP_MATCH="wbg stasis"
 rm -f "$root/wbg-out" "$root/stasis-out"

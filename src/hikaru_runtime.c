@@ -332,6 +332,12 @@ int main(int argc, char **argv) {
     if (setenv("WAYLAND_DISPLAY", socket_name, 1) != 0 || unsetenv("WAYLAND_SOCKET") != 0) goto fail;
     setenv("XDG_CURRENT_DESKTOP", "Hikaru", 1);
     setenv("XDG_SESSION_TYPE", "wayland", 1);
+#ifndef HIKARU_WALLPAPER_PATH
+#define HIKARU_WALLPAPER_PATH ""
+#endif
+    if (HIKARU_WALLPAPER_PATH[0] != '\0') {
+        setenv("HIKARU_INSTALLED_WALLPAPER", HIKARU_WALLPAPER_PATH, 0);
+    }
     if (!runtime.autostart_spawned && runtime.config.autostart[0] != '\0') {
         if (runtime.config.autostart[0] == '/') {
             hikaru_process_spawn_path(&runtime.processes, runtime.config.autostart);

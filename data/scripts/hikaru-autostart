@@ -29,7 +29,7 @@ resolve_stasis_conf() {
 }
 
 resolve_wallpaper() {
-    if [ -n "${HIKARU_WALLPAPER:-}" ]; then
+    if [ -n "${HIKARU_WALLPAPER:-}" ] && [ -f "$HIKARU_WALLPAPER" ]; then
         printf '%s\n' "$HIKARU_WALLPAPER"
         return 0
     fi
@@ -39,6 +39,10 @@ resolve_wallpaper() {
     fi
     if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/hikaru/wallpaper" ]; then
         printf '%s\n' "$HOME/.config/hikaru/wallpaper"
+        return 0
+    fi
+    if [ -n "${HIKARU_INSTALLED_WALLPAPER:-}" ] && [ -f "$HIKARU_INSTALLED_WALLPAPER" ]; then
+        printf '%s\n' "$HIKARU_INSTALLED_WALLPAPER"
         return 0
     fi
     return 1
@@ -63,7 +67,8 @@ if wallpaper=$(resolve_wallpaper) && [ -f "$wallpaper" ]; then
     if already_running wbg; then
         echo "Hikaru autostart: wbg is already running" >&2
     elif command -v wbg >/dev/null 2>&1; then
-        wbg "$wallpaper" >/dev/null 2>&1 &
+        # fit keeps the image aspect ratio. Stretch is not used.
+        wbg -m fit "$wallpaper" >/dev/null 2>&1 &
     else
         echo "Hikaru autostart: wallpaper not started (wbg is unavailable); using the compositor background" >&2
     fi

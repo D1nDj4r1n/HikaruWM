@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "hikaru_core.h"
@@ -281,6 +282,7 @@ static void test_layout_sheets_groups_lock(void) {
     hikaru_state state;
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_set_sheet_layout(&state, 0, HIKARU_LAYOUT_SPLIT));
     assert(hikaru_state_add_view(&state, "one", 0, 0));
     assert(hikaru_state_add_view(&state, "two", 0, 0));
     assert(hikaru_state_set_focus(&state, 0, 0, 0));
@@ -889,6 +891,7 @@ static void test_directional_resize_and_gaps(void) {
     hikaru_state state;
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_set_sheet_layout(&state, 0, HIKARU_LAYOUT_SPLIT));
     assert(hikaru_state_add_view(&state, "left", 0, 0));
     assert(hikaru_state_add_view(&state, "right", 0, 0));
     assert(hikaru_state_set_focus(&state, 0, 0, 0));
@@ -949,6 +952,7 @@ static void test_directional_resize_and_gaps(void) {
     hikaru_state gapped;
     hikaru_state_init(&gapped);
     assert(hikaru_state_add_output(&gapped, "eDP-1", 800, 600));
+    assert(hikaru_state_set_sheet_layout(&gapped, 0, HIKARU_LAYOUT_SPLIT));
     gapped.appearance.gap_outer = 4;
     gapped.appearance.gap_inner = 8;
     assert(hikaru_state_add_view(&gapped, "one", 0, 0));
@@ -963,6 +967,344 @@ static void test_directional_resize_and_gaps(void) {
     assert(hikaru_state_is_valid(&gapped));
 }
 
+static int rectangles_overlap(struct hikaru_box a, struct hikaru_box b) {
+    return a.width > 0 && b.width > 0 && a.height > 0 && b.height > 0 &&
+        a.x < b.x + b.width && b.x < a.x + a.width &&
+        a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+static void assert_visible_tiles(hikaru_state *state, int expected) {
+    struct hikaru_box output;
+    assert(state->output_count > 0);
+    assert(hikaru_state_output_geometry(state, state->outputs[0].id, &output));
+    struct hikaru_box boxes[HIKARU_MAX_VIEWS];
+    int count = 0;
+    for (int index = 0; index < state->view_count; ++index) {
+        const struct hikaru_view *view = &state->views[index];
+        if (view->arrangement != HIKARU_ARRANGE_TILED || view->sheet_index != state->focus.sheet_index ||
+            view->workspace_index != state->focus.workspace_index) {
+            continue;
+        }
+        struct hikaru_view_presentation presentation;
+        assert(hikaru_state_view_presentation(state, view->id, &presentation));
+        if (!presentation.visible) {
+            continue;
+        }
+        assert(presentation.geometry.width > 0 && presentation.geometry.height > 0);
+        assert(presentation.geometry.x >= output.x && presentation.geometry.y >= output.y);
+        assert(presentation.geometry.x <= output.x + output.width - presentation.geometry.width);
+        assert(presentation.geometry.y <= output.y + output.height - presentation.geometry.height);
+        boxes[count++] = presentation.geometry;
+    }
+    assert(count == expected);
+    for (int left = 0; left < count; ++left) {
+        for (int right = left + 1; right < count; ++right) {
+            assert(!rectangles_overlap(boxes[left], boxes[right]));
+        }
+    }
+}
+
+static void test_floating_geometry_contract(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    state.appearance.border_px = 2;
+    assert(hikaru_state_add_view(&state, "term", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    struct hikaru_view_presentation tiled;
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &tiled));
+    assert(tiled.visible && tiled.geometry.width == 800 && tiled.geometry.height == 600);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_TILED);
+    struct hikaru_change_set changes;
+    struct hikaru_action action = { .type = HIKARU_ACTION_TOGGLE_FLOAT };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[0].floating_valid);
+    assert(state.views[0].width == 800 && state.views[0].height == 600);
+    const int inset = hikaru_border_inset(&state, 800, 600);
+    assert(inset == 2);
+    for (int cycle = 0; cycle < 5; ++cycle) {
+        assert(hikaru_state_view_commit_content(&state, state.views[0].id,
+            800 - inset * 2, 600 - inset * 2, 0, 0, 0, 0, &changes));
+        assert(state.views[0].width == 800 && state.views[0].height == 600);
+        struct hikaru_view_presentation again;
+        assert(hikaru_state_view_presentation(&state, state.views[0].id, &again));
+        assert(again.geometry.width == 800 && again.geometry.height == 600);
+        assert(again.geometry.x == tiled.geometry.x && again.geometry.y == tiled.geometry.y);
+    }
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_TILED);
+    assert(state.views[0].width == 800 && state.views[0].height == 600);
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[0].width == 800 && state.views[0].height == 600);
+
+    state.appearance.border_px = 0;
+    assert(hikaru_border_inset(&state, 800, 600) == 0);
+    for (int cycle = 0; cycle < 5; ++cycle) {
+        assert(hikaru_state_view_commit_content(&state, state.views[0].id, 796, 596, 0, 0, 0, 0, &changes));
+        assert(state.views[0].width == 800 && state.views[0].height == 600);
+    }
+    state.appearance.border_px = 2;
+    state.views[0].width = 400;
+    state.views[0].height = 300;
+    assert(hikaru_state_view_commit_content(&state, state.views[0].id, 200, 200, 500, 400, 0, 0, &changes));
+    assert(state.views[0].width == 504 && state.views[0].height == 404);
+    assert(hikaru_state_view_commit_content(&state, state.views[0].id, 200, 200, 500, 400, 0, 0, &changes));
+    assert(state.views[0].width == 504 && state.views[0].height == 404);
+    assert(hikaru_border_inset(&state, 3, 3) == 0);
+}
+
+static void test_adaptive_grid_and_sheet_switch(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(state.sheets[0].layout == HIKARU_LAYOUT_GRID);
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    const int counts[] = {1, 2, 3, 4, 5, 6, 8, 12};
+    for (int sample = 0; sample < 8; ++sample) {
+        hikaru_state grid;
+        hikaru_state_init(&grid);
+        assert(hikaru_state_add_output(&grid, "eDP-1", 1920, 1080));
+        for (int view = 0; view < counts[sample]; ++view) {
+            char title[16];
+            assert(snprintf(title, sizeof(title), "v%d", view) > 0);
+            assert(hikaru_state_add_view(&grid, title, 0, 0));
+        }
+        assert(hikaru_state_set_focus(&grid, 0, 0, 0));
+        assert_visible_tiles(&grid, counts[sample]);
+        struct hikaru_view_presentation first, again;
+        assert(hikaru_state_view_presentation(&grid, grid.views[0].id, &first));
+        assert(hikaru_state_view_presentation(&grid, grid.views[0].id, &again));
+        assert(first.geometry.x == again.geometry.x && first.geometry.y == again.geometry.y &&
+            first.geometry.width == again.geometry.width && first.geometry.height == again.geometry.height);
+        if (counts[sample] == 1) {
+            assert(grid.views[0].arrangement == HIKARU_ARRANGE_TILED);
+            assert(first.geometry.x == 0 && first.geometry.y == 0);
+            assert(first.geometry.width == 1920 && first.geometry.height == 1080);
+        }
+        if (counts[sample] == 2) {
+            struct hikaru_view_presentation second;
+            assert(hikaru_state_view_presentation(&grid, grid.views[1].id, &second));
+            assert(first.geometry.y == second.geometry.y);
+            assert(second.geometry.x > first.geometry.x);
+        }
+        if (counts[sample] == 4) {
+            struct hikaru_view_presentation third;
+            assert(hikaru_state_view_presentation(&grid, grid.views[2].id, &third));
+            assert(third.geometry.y > first.geometry.y);
+            assert(first.geometry.width == 960 && first.geometry.height == 540);
+        }
+    }
+
+    hikaru_state portrait;
+    hikaru_state_init(&portrait);
+    assert(hikaru_state_add_output(&portrait, "eDP-1", 1080, 1920));
+    assert(hikaru_state_add_view(&portrait, "a", 0, 0));
+    assert(hikaru_state_add_view(&portrait, "b", 0, 0));
+    assert(hikaru_state_set_focus(&portrait, 0, 0, 0));
+    struct hikaru_view_presentation top, bottom;
+    assert(hikaru_state_view_presentation(&portrait, portrait.views[0].id, &top));
+    assert(hikaru_state_view_presentation(&portrait, portrait.views[1].id, &bottom));
+    assert(top.geometry.x == bottom.geometry.x);
+    assert(bottom.geometry.y > top.geometry.y);
+    assert_visible_tiles(&portrait, 2);
+
+    hikaru_state narrow;
+    hikaru_state_init(&narrow);
+    assert(hikaru_state_add_output(&narrow, "eDP-1", 180, 900));
+    for (int view = 0; view < 4; ++view) {
+        char title[16];
+        assert(snprintf(title, sizeof(title), "n%d", view) > 0);
+        assert(hikaru_state_add_view(&narrow, title, 0, 0));
+    }
+    assert(hikaru_state_set_focus(&narrow, 0, 0, 0));
+    assert_visible_tiles(&narrow, 4);
+
+    hikaru_state short_output;
+    hikaru_state_init(&short_output);
+    assert(hikaru_state_add_output(&short_output, "eDP-1", 1920, 120));
+    for (int view = 0; view < 3; ++view) {
+        char title[16];
+        assert(snprintf(title, sizeof(title), "s%d", view) > 0);
+        assert(hikaru_state_add_view(&short_output, title, 0, 0));
+    }
+    assert(hikaru_state_set_focus(&short_output, 0, 0, 0));
+    assert_visible_tiles(&short_output, 3);
+
+    hikaru_state overflow;
+    hikaru_state_init(&overflow);
+    assert(hikaru_state_add_output(&overflow, "eDP-1", 200, 180));
+    for (int view = 0; view < 6; ++view) {
+        char title[16];
+        assert(snprintf(title, sizeof(title), "o%d", view) > 0);
+        assert(hikaru_state_add_view(&overflow, title, 0, 0));
+    }
+    assert(hikaru_state_set_focus(&overflow, 0, 0, 0));
+    assert_visible_tiles(&overflow, 1);
+    struct hikaru_change_set changes;
+    struct hikaru_action next = { .type = HIKARU_ACTION_FOCUS_NEXT };
+    for (int step = 0; step < 5; ++step) {
+        assert(hikaru_state_apply_action(&overflow, &next, &changes));
+        assert_visible_tiles(&overflow, 1);
+        struct hikaru_view_presentation focused;
+        assert(hikaru_state_view_presentation(&overflow, overflow.views[overflow.focus.view_index].id, &focused));
+        assert(focused.visible);
+    }
+    assert(overflow.focus.view_index == 5);
+
+    hikaru_state gapped;
+    hikaru_state_init(&gapped);
+    assert(hikaru_state_add_output(&gapped, "eDP-1", 800, 600));
+    gapped.appearance.gap_outer = 40;
+    gapped.appearance.gap_inner = 100;
+    assert(hikaru_state_set_output_insets(&gapped, gapped.outputs[0].id, 20, 0, 0, 10, &changes));
+    for (int view = 0; view < 4; ++view) {
+        char title[16];
+        assert(snprintf(title, sizeof(title), "g%d", view) > 0);
+        assert(hikaru_state_add_view(&gapped, title, 0, 0));
+    }
+    assert(hikaru_state_set_focus(&gapped, 0, 0, 0));
+    assert_visible_tiles(&gapped, 4);
+
+    hikaru_state mixed;
+    hikaru_state_init(&mixed);
+    assert(hikaru_state_add_output(&mixed, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&mixed, "tiled-a", 0, 0));
+    assert(hikaru_state_add_view(&mixed, "tiled-b", 0, 0));
+    assert(hikaru_state_add_view(&mixed, "float", 0, 0));
+    assert(hikaru_state_view_float(&mixed, mixed.views[2].id, 30, 40, 320, 240, &changes));
+    assert(hikaru_state_set_focus(&mixed, 0, 0, 0));
+    assert_visible_tiles(&mixed, 2);
+    struct hikaru_view_presentation floating;
+    assert(hikaru_state_view_presentation(&mixed, mixed.views[2].id, &floating));
+    assert(floating.visible && floating.geometry.width == 320 && floating.geometry.height == 240);
+
+    assert(hikaru_state_set_focus(&mixed, 0, 0, 0));
+    struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
+    assert(hikaru_state_apply_action(&mixed, &fullscreen, &changes));
+    assert(mixed.views[0].arrangement == HIKARU_ARRANGE_FULLSCREEN);
+    struct hikaru_view_presentation full;
+    assert(hikaru_state_view_presentation(&mixed, mixed.views[0].id, &full));
+    assert(full.geometry.width == 1920 && full.geometry.height == 1080);
+    assert(hikaru_state_apply_action(&mixed, &fullscreen, &changes));
+    assert(mixed.views[0].arrangement == HIKARU_ARRANGE_TILED);
+    assert_visible_tiles(&mixed, 2);
+
+    struct hikaru_action maximize = { .type = HIKARU_ACTION_MAXIMIZE };
+    assert(hikaru_state_apply_action(&mixed, &maximize, &changes));
+    assert(mixed.views[0].arrangement == HIKARU_ARRANGE_MAXIMIZED);
+    assert(hikaru_state_apply_action(&mixed, &maximize, &changes));
+    assert(mixed.views[0].arrangement == HIKARU_ARRANGE_TILED);
+
+    const int removed = mixed.views[0].id;
+    assert(hikaru_state_destroy_view(&mixed, 0));
+    assert(hikaru_state_view_index_from_id(&mixed, removed) < 0);
+    assert(hikaru_state_is_valid(&mixed));
+    assert_visible_tiles(&mixed, 1);
+
+    hikaru_state sheets;
+    hikaru_state_init(&sheets);
+    assert(hikaru_state_add_output(&sheets, "eDP-1", 1920, 1080));
+    assert(hikaru_state_ensure_sheets(&sheets, 0, 2));
+    assert(hikaru_state_add_view(&sheets, "sheet-a", 0, 0));
+    assert(hikaru_state_add_view(&sheets, "sheet-b", 0, 1));
+    assert(hikaru_state_set_focus(&sheets, 0, 0, 0));
+    struct hikaru_view_presentation before;
+    assert(hikaru_state_view_presentation(&sheets, sheets.views[0].id, &before));
+    const int saved_width = sheets.views[0].width;
+    const int saved_x = sheets.views[0].floating_x;
+    struct hikaru_box output_before;
+    assert(hikaru_state_output_geometry(&sheets, sheets.outputs[0].id, &output_before));
+    struct hikaru_action sheet = { .type = HIKARU_ACTION_SHEET, .target_id = 1 };
+    assert(hikaru_state_apply_action(&sheets, &sheet, &changes));
+    struct hikaru_view_presentation hidden;
+    assert(hikaru_state_view_presentation(&sheets, sheets.views[0].id, &hidden));
+    assert(!hidden.visible);
+    assert(sheets.views[0].width == saved_width && sheets.views[0].floating_x == saved_x);
+    struct hikaru_view_presentation shown;
+    assert(hikaru_state_view_presentation(&sheets, sheets.views[1].id, &shown));
+    assert(shown.visible && shown.geometry.x == before.geometry.x && shown.geometry.width == before.geometry.width);
+    struct hikaru_box output_after;
+    assert(hikaru_state_output_geometry(&sheets, sheets.outputs[0].id, &output_after));
+    assert(output_after.x == output_before.x && output_after.y == output_before.y);
+    sheet.target_id = 0;
+    assert(hikaru_state_apply_action(&sheets, &sheet, &changes));
+    struct hikaru_view_presentation restored;
+    assert(hikaru_state_view_presentation(&sheets, sheets.views[0].id, &restored));
+    assert(restored.visible && restored.geometry.x == before.geometry.x &&
+        restored.geometry.width == before.geometry.width && restored.geometry.height == before.geometry.height);
+    sheet.target_id = 1;
+    assert(hikaru_state_apply_action(&sheets, &sheet, &changes));
+    struct hikaru_action move = { .type = HIKARU_ACTION_MOVE_SHEET, .target_id = 0 };
+    assert(hikaru_state_set_focus(&sheets, 0, 1, 1));
+    assert(hikaru_state_apply_action(&sheets, &move, &changes));
+    assert(sheets.views[1].sheet_index == 0);
+    assert(hikaru_state_view_presentation(&sheets, sheets.views[1].id, &shown));
+    assert(shown.visible);
+
+    hikaru_state workspaces;
+    hikaru_state_init(&workspaces);
+    assert(hikaru_state_add_workspace(&workspaces, "research"));
+    assert(hikaru_state_add_sheet(&workspaces, 1, "notes"));
+    assert(hikaru_state_add_output(&workspaces, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&workspaces, "home", 0, 0));
+    assert(hikaru_state_add_view(&workspaces, "notes", 1, 1));
+    assert(hikaru_state_set_focus(&workspaces, 0, 0, 0));
+    const int home_width = workspaces.views[0].width;
+    struct hikaru_action workspace = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 1 };
+    assert(hikaru_state_apply_action(&workspaces, &workspace, &changes));
+    assert(workspaces.focus.workspace_index == 1);
+    assert(workspaces.views[0].width == home_width);
+    struct hikaru_view_presentation home;
+    assert(hikaru_state_view_presentation(&workspaces, workspaces.views[0].id, &home));
+    assert(!home.visible);
+    workspace.target_id = 0;
+    assert(hikaru_state_apply_action(&workspaces, &workspace, &changes));
+    assert(hikaru_state_view_presentation(&workspaces, workspaces.views[0].id, &home));
+    assert(home.visible && home.geometry.width == 1920);
+
+    struct hikaru_output_config scaled = {
+        .width = 1920, .height = 1080, .scale = 2.0f, .enabled = true
+    };
+    assert(hikaru_state_view_float(&workspaces, workspaces.views[0].id, 20, 20, 400, 300, &changes));
+    assert(hikaru_state_prepare_output(&workspaces, workspaces.outputs[0].id, &scaled, &changes));
+    assert(hikaru_state_finish_output(&workspaces, &changes, true));
+    assert(workspaces.views[0].width == 400 && workspaces.views[0].height == 300);
+    struct hikaru_box logical;
+    assert(hikaru_state_output_geometry(&workspaces, workspaces.outputs[0].id, &logical));
+    assert(logical.width == 960 && logical.height == 540);
+    struct hikaru_view_presentation scaled_view;
+    assert(hikaru_state_view_presentation(&workspaces, workspaces.views[0].id, &scaled_view));
+    assert(scaled_view.geometry.width == 400 && scaled_view.geometry.height == 300);
+
+    assert(hikaru_state_configure_output(&workspaces, 0, 1280, 720));
+    assert(hikaru_state_is_valid(&workspaces));
+    assert(hikaru_state_destroy_output(&workspaces, 0));
+    assert(workspaces.view_count == 2);
+    assert(hikaru_state_view_presentation(&workspaces, workspaces.views[0].id, &home));
+    assert(!home.visible);
+
+    struct hikaru_action resize = { .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_RESIZE };
+    hikaru_state fixed;
+    hikaru_state_init(&fixed);
+    assert(hikaru_state_add_output(&fixed, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&fixed, "a", 0, 0));
+    assert(hikaru_state_add_view(&fixed, "b", 0, 0));
+    assert(hikaru_state_set_focus(&fixed, 0, 0, 0));
+    struct hikaru_view_presentation before_resize;
+    assert(hikaru_state_view_presentation(&fixed, fixed.views[0].id, &before_resize));
+    assert(hikaru_state_apply_action(&fixed, &resize, &changes));
+    struct hikaru_action symbol = { .type = HIKARU_ACTION_MODE_SYMBOL, .target_id = 'l' };
+    assert(!hikaru_state_apply_action(&fixed, &symbol, &changes));
+    symbol.target_id = 'j';
+    assert(!hikaru_state_apply_action(&fixed, &symbol, &changes));
+    struct hikaru_view_presentation after_resize;
+    assert(hikaru_state_view_presentation(&fixed, fixed.views[0].id, &after_resize));
+    assert(after_resize.geometry.width == before_resize.geometry.width &&
+        after_resize.geometry.height == before_resize.geometry.height);
+    (void)state;
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -974,6 +1316,8 @@ int main(void) {
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();
+    test_floating_geometry_contract();
+    test_adaptive_grid_and_sheet_switch();
     test_layout_sheets_groups_lock();
     test_layout_full_and_group_assign();
     test_move_grab_stays_output_relative();

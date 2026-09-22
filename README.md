@@ -16,18 +16,22 @@ resize mode, layer shell, a lock-gated SHM screencopy global, output-power
 control, and a logind adapter that publishes `LockedHint` only after Core
 LOCKED. Stasis is the idle manager. `hyprland-lock-notify-v1` is not advertised.
 Supported infrastructure is wlroots `>=0.20.2,<0.21` (`wlroots-0.20` pkg-config).
+The default layout is adaptive grid with paged overflow. The default border is
+0. xdg-decoration requests server-side mode and Hikaru draws no titlebar.
+Floating size is an outer box and is not replaced by client content commits.
 On this host, official wlroots 0.20.2 was used from a private prefix. Clang 18
-debug with `-Dxwayland=disabled -Dwarning_level=3 -Dwerror=true` passed 28/28.
-GCC 13.3 with XWayland enabled passed 31/31, including xeyes, xterm, and the
-XWayland clipboard bridge. GCC 13.3 ASan/UBSan
-(`-Db_lundef=false -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true`) passed
-31/31. X11 sanitizer runs still set `LSAN_OPTIONS=detect_leaks=0`. GCC release
-and `-fanalyzer` were not rerun. GitHub Actions now installs Arch `wlroots0.20`;
-that workflow has not been observed on this commit yet.
-See the gate ledger.
+debug with `-Dxwayland=disabled -Dwarning_level=3 -Dwerror=true` passed 28/28
+after the grid and geometry changes. Clang 18 debug with
+`-Dxwayland=enabled -Dwarning_level=3 -Dwerror=true` passed 31/31, including
+xeyes, xterm, and the XWayland clipboard bridge. GCC 13.3 ASan/UBSan
+(`-Db_sanitize=address,undefined -Db_lundef=false -Dxwayland=enabled
+-Dwarning_level=3 -Dwerror=true`) passed 31/31 with
+`LSAN_OPTIONS=detect_leaks=0`. GCC release and `-fanalyzer` were not rerun.
+GitHub Actions has not been observed on this commit yet. The official
+wallpaper PNG is not in the repository. See the gate ledger.
 
-Labels for this migration: BUILD PASSED, HEADLESS TESTS PASSED, SANITIZERS
-PASSED, XWAYLAND TESTS PASSED, HARDWARE VALIDATION REQUIRED.
+Labels for this slice: IMPLEMENTED, AUTOMATED TESTED, PHYSICAL VALIDATION
+REQUIRED. Wallpaper image bytes: BLOCKED. Not daily-driver certified.
 
 The existing C Core now has an installable `hikaru` runtime using wlroots 0.20
 and a `hikaructl` control client. The runtime creates a Wayland display, backend,
