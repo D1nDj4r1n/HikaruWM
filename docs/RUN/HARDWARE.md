@@ -35,7 +35,7 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 10. [ ] Workspace switch (`Super+Alt+1` / `Super+Alt+2` in the sample config) is immediate and does not slide the desktop
 11. [ ] Fullscreen a tiled window, then leave fullscreen: it returns to the grid, not to a stored fullscreen rectangle. Maximize and unmaximize do the same
 12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
-13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg -m fit` shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image
+13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`) shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
 14. [ ] Where the client honors xdg-decoration, there is no client-drawn titlebar or window buttons. A GTK header bar or Firefox toolbar may remain. Optional Ghostty check: `window-decoration = none`
 15. [ ] No compositor border at `border 0`. Set `border 2`, reload, and confirm a frame appears without the shrink loop, then return to `border 0`
 16. [ ] A stationary floating window does not change size across repeated identical client commits

@@ -17,7 +17,7 @@ power requests, and hardware power policy stay in external programs.
 | `hyprland-lock-notify-v1` | Removed | — | Stasis uses `LockedHint` | Registry tests no longer see the global |
 | login1 delay inhibit / `LockedHint` | Optional libsystemd adapter | No session on some test hosts; `InhibitDelayMaxSec` | Present | `test_logind`; hardware lid/suspend |
 | waylock | `hikaru-lock` wrapper | Not in Ubuntu 24.04 | External install | Helper argument test; hardware auth |
-| wbg | Autostart one `wbg -m fit`. Order: `HIKARU_WALLPAPER`, user wallpaper file, installed `hikaru-main.png` | wbg is not in Ubuntu 24.04. The PNG ships in the repository and is installed with Hikaru | External `wbg` install | Helper argument test; asset is a PNG larger than 1 MiB |
+| wbg | Autostart one `wbg` without `-s`. Order: `HIKARU_WALLPAPER`, user wallpaper file, installed `hikaru-main.png` | wbg is not in Ubuntu 24.04. The PNG ships in the repository and is installed with Hikaru. `wbg -m` is not a wbg option and exits | External `wbg` install | Helper argument test; asset is a PNG larger than 1 MiB |
 | Stasis | `data/stasis.rune`; sequential 300/300/1200 s | Not in Ubuntu 24.04; no Hikaru app_id IPC | External install | Helper config tokens; hardware idle |
 | wlopm | Display power from Stasis | Physical DPMS | External install | Config tokens; hardware |
 | brightnessctl | `exec brighter` / `dimmer`; XF86 keys | Hardware min level | External install | Config parser; hardware keys |

@@ -1285,23 +1285,59 @@ static void test_adaptive_grid_and_sheet_switch(void) {
     assert(!home.visible);
 
     struct hikaru_action resize = { .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_RESIZE };
-    hikaru_state fixed;
-    hikaru_state_init(&fixed);
-    assert(hikaru_state_add_output(&fixed, "eDP-1", 1920, 1080));
-    assert(hikaru_state_add_view(&fixed, "a", 0, 0));
-    assert(hikaru_state_add_view(&fixed, "b", 0, 0));
-    assert(hikaru_state_set_focus(&fixed, 0, 0, 0));
-    struct hikaru_view_presentation before_resize;
-    assert(hikaru_state_view_presentation(&fixed, fixed.views[0].id, &before_resize));
-    assert(hikaru_state_apply_action(&fixed, &resize, &changes));
+    hikaru_state columns;
+    hikaru_state_init(&columns);
+    assert(hikaru_state_add_output(&columns, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&columns, "a", 0, 0));
+    assert(hikaru_state_add_view(&columns, "b", 0, 0));
+    assert(hikaru_state_set_focus(&columns, 0, 0, 0));
+    assert(hikaru_state_apply_action(&columns, &resize, &changes));
     struct hikaru_action symbol = { .type = HIKARU_ACTION_MODE_SYMBOL, .target_id = 'l' };
-    assert(!hikaru_state_apply_action(&fixed, &symbol, &changes));
+    assert(hikaru_state_apply_action(&columns, &symbol, &changes));
+    struct hikaru_view_presentation grown;
+    struct hikaru_view_presentation neighbor;
+    assert(hikaru_state_view_presentation(&columns, columns.views[0].id, &grown));
+    assert(hikaru_state_view_presentation(&columns, columns.views[1].id, &neighbor));
+    assert(columns.views[0].arrangement == HIKARU_ARRANGE_TILED);
+    assert(columns.views[1].arrangement == HIKARU_ARRANGE_TILED);
+    assert(grown.geometry.width == 970 && neighbor.geometry.width == 950);
+    assert(grown.geometry.height == 1080 && neighbor.geometry.height == 1080);
+    assert(grown.geometry.x + grown.geometry.width <= neighbor.geometry.x);
+
+    hikaru_state rows;
+    hikaru_state_init(&rows);
+    assert(hikaru_state_add_output(&rows, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&rows, "a", 0, 0));
+    assert(hikaru_state_add_view(&rows, "b", 0, 0));
+    assert(hikaru_state_add_view(&rows, "c", 0, 0));
+    assert(hikaru_state_add_view(&rows, "d", 0, 0));
+    assert(hikaru_state_set_focus(&rows, 0, 0, 0));
+    assert(hikaru_state_apply_action(&rows, &resize, &changes));
     symbol.target_id = 'j';
-    assert(!hikaru_state_apply_action(&fixed, &symbol, &changes));
-    struct hikaru_view_presentation after_resize;
-    assert(hikaru_state_view_presentation(&fixed, fixed.views[0].id, &after_resize));
-    assert(after_resize.geometry.width == before_resize.geometry.width &&
-        after_resize.geometry.height == before_resize.geometry.height);
+    assert(hikaru_state_apply_action(&rows, &symbol, &changes));
+    struct hikaru_view_presentation upper;
+    struct hikaru_view_presentation lower;
+    assert(hikaru_state_view_presentation(&rows, rows.views[0].id, &upper));
+    assert(hikaru_state_view_presentation(&rows, rows.views[2].id, &lower));
+    assert(rows.views[0].arrangement == HIKARU_ARRANGE_TILED);
+    assert(rows.views[2].arrangement == HIKARU_ARRANGE_TILED);
+    assert(upper.geometry.height == 550 && lower.geometry.height == 530);
+    assert(upper.geometry.width == 960 && lower.geometry.width == 960);
+    assert(upper.geometry.y + upper.geometry.height <= lower.geometry.y);
+
+    hikaru_state alone;
+    hikaru_state_init(&alone);
+    assert(hikaru_state_add_output(&alone, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&alone, "only", 0, 0));
+    assert(hikaru_state_set_focus(&alone, 0, 0, 0));
+    assert(hikaru_state_apply_action(&alone, &resize, &changes));
+    symbol.target_id = 'h';
+    assert(hikaru_state_apply_action(&alone, &symbol, &changes));
+    struct hikaru_view_presentation shrunk;
+    assert(hikaru_state_view_presentation(&alone, alone.views[0].id, &shrunk));
+    assert(alone.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(shrunk.geometry.width == 1910 && shrunk.geometry.height == 1080);
+    assert(shrunk.geometry.x == 0 && shrunk.geometry.y == 0);
     (void)state;
 }
 

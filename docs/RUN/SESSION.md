@@ -61,9 +61,12 @@ Default bindings:
 
 Resize mode stays active. `h` shrinks width, `l` grows width, `j` grows
 height, and `k` shrinks height, each by 10 logical pixels. Escape returns to
-normal mode. Tiled split windows only change column width; `j` and `k` do
-nothing there. Floating windows change geometry. Groups, marks, maximize, and
-minimize remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
+normal mode. On the default grid, a key exchanges that space with the
+neighboring tile and both windows stay tiled. A single tiled window, or a
+grid axis with no neighbor, leaves the grid and resizes as a floating window.
+Tiled split windows only change column width; `j` and `k` do nothing there.
+Floating windows change geometry. Groups, marks, maximize, and minimize
+remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
 
 `hikaructl action` exposes the same Core actions, including `focus-left` and
 `move-right`. It cannot run `exec`. `hikaructl output-disable ID` and
@@ -106,15 +109,18 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
 - `hikaru-screenshot` runs `grim` and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
-- `hikaru-autostart` starts one `wbg -m fit` when a wallpaper file exists,
+- `hikaru-autostart` starts one `wbg` when a wallpaper file exists,
   then `stasis -c` with `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`,
   or `/etc/hikaru/stasis.rune`. Wallpaper order is `HIKARU_WALLPAPER` if that
   path is a file, then `$XDG_CONFIG_HOME/hikaru/wallpaper` or
   `~/.config/hikaru/wallpaper`, then `HIKARU_INSTALLED_WALLPAPER` (the
   compositor sets this to the installed `hikaru-main.png` under the configured
-  datadir when the variable is unset). `wbg -m fit` keeps the image aspect
-  ratio. A missing image or a missing `wbg` leaves the opaque compositor
-  background. A second `wbg` is not started. If systemd started Hikaru
+  datadir when the variable is unset). If that path is missing, autostart
+  also looks for `../share/hikaru/wallpapers/hikaru-main.png` beside the
+  `hikaru` executable. `wbg` keeps the image aspect ratio unless `-s` is
+  passed; Hikaru does not pass `-s`. `wbg` does not accept `-m`. A missing
+  image or a missing `wbg` leaves the opaque compositor background. A second
+  `wbg` is not started. If systemd started Hikaru
   (`INVOCATION_ID`), autostart runs `uwsm finalize` when uwsm is installed.
   Missing tools are logged. The sample configuration starts this once after
   `WAYLAND_DISPLAY` exists, and not again on reload.
