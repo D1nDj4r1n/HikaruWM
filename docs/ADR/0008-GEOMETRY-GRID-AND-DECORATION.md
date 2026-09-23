@@ -94,9 +94,12 @@ empty cell. Integer remainders go to the first tiles. One tiled window uses
 the usable area and is not marked fullscreen. Fullscreen and floating stay
 outside the grid.
 
-Keyboard resize of a grid tile returns false. Grid geometry stays fixed until
-a resize that preserves every other tile boundary exists. Split `h`/`l`
-resize is unchanged. Floating resize is unchanged.
+Keyboard resize of a grid tile moves 10 logical pixels to or from the
+neighbor on that axis. The other tiles on the row or column keep their size,
+and every window stays tiled. An axis with only one cell, including a single
+tiled window, detaches that view to floating and applies the same 10-pixel
+change to the outer box. Split `h`/`l` resize is unchanged. Split `j`/`k`
+still does nothing. Floating resize is unchanged.
 
 If a client's minimum exceeds its tile, the tile is not enlarged and
 neighbors are not overlapped. The client remains on the sheet and remains
@@ -128,13 +131,16 @@ destination sheet.
 ## Wallpaper
 
 Wallpaper stays outside Core. `hikaru-autostart` launches at most one `wbg`
-with `-m fit` (aspect preserved, not stretched). Selection order:
+with the image path and no scaling flag. dnkl `wbg` preserves aspect ratio
+unless `-s`/`--stretch` is passed, and it rejects `-m`. Selection order:
 
 1. `HIKARU_WALLPAPER` when it is an existing file.
 2. `$XDG_CONFIG_HOME/hikaru/wallpaper`, or `~/.config/hikaru/wallpaper`.
 3. `HIKARU_INSTALLED_WALLPAPER`, which the compositor sets to
    `{prefix}/{datadir}/hikaru/wallpapers/hikaru-main.png` only when the
-   variable is unset.
+   variable is unset. If that file is absent, autostart uses
+   `../share/hikaru/wallpapers/hikaru-main.png` relative to the `hikaru`
+   executable.
 4. No wbg. The opaque compositor background remains.
 
 The official file is `data/wallpapers/hikaru-main.png`. Meson installs that

@@ -155,8 +155,12 @@ The default layout is an adaptive grid. Rows and columns come from the usable
 logical area, the tiled count, and a minimum tile of 160 logical pixels.
 Extra tiled views stay on the same sheet and are reached from the keyboard.
 One tiled window fills the usable area and is not fullscreen. Layout cycle
-order is split, stack, full, grid. Keyboard resize changes floating geometry
-and split column width. Grid tiles stay fixed under keyboard resize.
+order is split, stack, full, grid. Super+r enters resize mode. `h`/`l` and
+`j`/`k` then change width and height by 10 logical pixels. On a grid with a
+neighbor on that axis the tiles stay tiled and exchange that space. A single
+tiled window leaves the grid and resizes as a floating window, which is the
+same size change a pointer drag already applies. Split `h`/`l` still changes
+column width. Split `j`/`k` does not change the column height.
 
 The default border is 0. A positive border still draws a frame. Decoration
 requests are answered with server-side mode. Hikaru draws no titlebar.
@@ -165,17 +169,20 @@ Application chrome, including GTK header bars, stays with the client.
 A floating window's size is its outer box, including any border. Client
 content commits do not replace an established outer box.
 
-Wallpaper is an external `wbg -m fit` process started by `hikaru-autostart`.
-The image keeps its aspect ratio. Lookup order:
+Wallpaper is an external `wbg` process started by `hikaru-autostart`.
+`wbg` keeps the image aspect ratio. Hikaru does not pass `-s` or `--stretch`.
+`wbg` has no `-m` option; that flag makes it exit before drawing. Lookup order:
 
 1. `HIKARU_WALLPAPER`, when that path is a file
 2. `$XDG_CONFIG_HOME/hikaru/wallpaper` or `~/.config/hikaru/wallpaper`
-3. the installed `hikaru-main.png` (`HIKARU_INSTALLED_WALLPAPER`, set from the build prefix)
+3. the installed `hikaru-main.png` (`HIKARU_INSTALLED_WALLPAPER`, set from the build prefix, or the same file beside the `hikaru` executable)
 4. the opaque compositor background
 
 A missing image or a missing `wbg` leaves the background color. A second
-`wbg` is not started. Running from the build tree without `meson install`
-does not see the installed wallpaper path.
+`wbg` is not started. `wbg` must be installed separately. One tiled window
+covers the usable area, so the image is visible in the outer gap and on empty
+space. Running from the build tree without `meson install` does not see the
+installed wallpaper path.
 
 ## Documentation
 

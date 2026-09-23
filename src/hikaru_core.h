@@ -173,6 +173,7 @@ struct hikaru_view {
     bool urgent;
     int tile_order;
     int tile_span;
+    int tile_span_y;
     /* Last committed xdg window geometry. This is content size, not the outer box. */
     int committed_width;
     int committed_height;

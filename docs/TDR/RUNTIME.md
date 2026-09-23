@@ -59,8 +59,10 @@ The default sheet layout is adaptive grid. Split, stack, and full remain.
 Grid rectangles are logical, use the usable area (output geometry minus outer
 gap and layer insets), and do not overlap. `HIKARU_GRID_MIN_TILE` is 160.
 Overflow stays on the same sheet; focus-next reveals the focused tile.
-Keyboard resize does not change grid tiles. One tiled window fills the usable
-area and is not fullscreen. See
+Keyboard resize on a grid exchanges 10 logical pixels with the neighbor on
+that axis. Both windows stay tiled. With no neighbor, including one tiled
+window, the focused view becomes floating and that axis changes by 10 pixels.
+One tiled window fills the usable area and is not fullscreen. See
 [ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md).
 
 Floating `width`/`height` are the outer box. Client commits record xdg window

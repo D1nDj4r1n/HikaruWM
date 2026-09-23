@@ -91,7 +91,7 @@ INVOCATION_ID=test-session "$autostart_helper"
 wait_for_file "$root/wbg-out"
 wait_for_file "$root/stasis-out"
 wait_for_file "$root/uwsm-out"
-test "$(cat "$root/wbg-out")" = "-m fit $root/config/hikaru/wallpaper"
+test "$(cat "$root/wbg-out")" = "$root/config/hikaru/wallpaper"
 test "$(cat "$root/stasis-out")" = "-c $root/config/hikaru/stasis.rune"
 test "$(cat "$root/uwsm-out")" = "finalize WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XCURSOR_THEME XCURSOR_SIZE"
 
@@ -108,13 +108,13 @@ rm -f "$root/wbg-out"
 export HIKARU_WALLPAPER=$root/override.png
 "$autostart_helper"
 wait_for_file "$root/wbg-out"
-test "$(cat "$root/wbg-out")" = "-m fit $root/override.png"
+test "$(cat "$root/wbg-out")" = "$root/override.png"
 
 export HIKARU_WALLPAPER=$root/missing.png
 rm -f "$root/wbg-out"
 "$autostart_helper"
 wait_for_file "$root/wbg-out"
-test "$(cat "$root/wbg-out")" = "-m fit $root/config/hikaru/wallpaper"
+test "$(cat "$root/wbg-out")" = "$root/config/hikaru/wallpaper"
 unset HIKARU_WALLPAPER
 
 rm -f "$root/config/hikaru/wallpaper" "$root/wbg-out"
@@ -122,11 +122,20 @@ printf 'official\n' > "$root/official.png"
 export HIKARU_INSTALLED_WALLPAPER=$root/official.png
 "$autostart_helper"
 wait_for_file "$root/wbg-out"
-test "$(cat "$root/wbg-out")" = "-m fit $root/official.png"
+test "$(cat "$root/wbg-out")" = "$root/official.png"
 rm -f "$root/official.png" "$root/wbg-out"
 "$autostart_helper"
 test ! -e "$root/wbg-out"
 unset HIKARU_INSTALLED_WALLPAPER
+
+mkdir -p "$root/prefix/bin" "$root/prefix/share/hikaru/wallpapers"
+printf '#!/bin/sh\nexit 0\n' > "$root/prefix/bin/hikaru"
+chmod 755 "$root/prefix/bin/hikaru"
+printf 'official-beside\n' > "$root/prefix/share/hikaru/wallpapers/hikaru-main.png"
+rm -f "$root/config/hikaru/wallpaper" "$root/wbg-out"
+PATH="$root/prefix/bin:$root/bin" "$autostart_helper"
+wait_for_file "$root/wbg-out"
+test "$(cat "$root/wbg-out")" = "$root/prefix/share/hikaru/wallpapers/hikaru-main.png"
 
 mkdir -p "$root/bin-nowbg"
 for tool in pgrep stasis uwsm waylock; do

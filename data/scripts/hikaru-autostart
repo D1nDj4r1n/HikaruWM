@@ -28,6 +28,21 @@ resolve_stasis_conf() {
     return 1
 }
 
+installed_wallpaper_beside_hikaru() {
+    hikaru_bin=$(command -v hikaru 2>/dev/null || true)
+    case "$hikaru_bin" in
+        */*) ;;
+        *) return 1 ;;
+    esac
+    bindir=${hikaru_bin%/*}
+    share=$(CDPATH= cd -- "$bindir/../share/hikaru/wallpapers" 2>/dev/null && pwd) || return 1
+    if [ -f "$share/hikaru-main.png" ]; then
+        printf '%s\n' "$share/hikaru-main.png"
+        return 0
+    fi
+    return 1
+}
+
 resolve_wallpaper() {
     if [ -n "${HIKARU_WALLPAPER:-}" ] && [ -f "$HIKARU_WALLPAPER" ]; then
         printf '%s\n' "$HIKARU_WALLPAPER"
@@ -43,6 +58,10 @@ resolve_wallpaper() {
     fi
     if [ -n "${HIKARU_INSTALLED_WALLPAPER:-}" ] && [ -f "$HIKARU_INSTALLED_WALLPAPER" ]; then
         printf '%s\n' "$HIKARU_INSTALLED_WALLPAPER"
+        return 0
+    fi
+    if beside=$(installed_wallpaper_beside_hikaru); then
+        printf '%s\n' "$beside"
         return 0
     fi
     return 1
@@ -67,8 +86,10 @@ if wallpaper=$(resolve_wallpaper) && [ -f "$wallpaper" ]; then
     if already_running wbg; then
         echo "Hikaru autostart: wbg is already running" >&2
     elif command -v wbg >/dev/null 2>&1; then
-        # fit keeps the image aspect ratio. Stretch is not used.
-        wbg -m fit "$wallpaper" >/dev/null 2>&1 &
+        # dnkl wbg keeps the image aspect unless -s/--stretch is passed.
+        # It has no -m flag; passing one makes wbg exit and the image never appears.
+        echo "Hikaru autostart: wallpaper $wallpaper" >&2
+        wbg "$wallpaper" >/dev/null 2>&1 &
     else
         echo "Hikaru autostart: wallpaper not started (wbg is unavailable); using the compositor background" >&2
     fi
