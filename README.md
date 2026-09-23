@@ -9,6 +9,13 @@ Ghostty is the intended terminal and the primary compatibility target. Hikaru
 does not ship a terminal, a launcher, or a desktop environment. Those programs
 stay outside the compositor.
 
+## Origin
+
+Hikaru is based on [Hikari](https://hikari.acmelabs.space/), a stacking Wayland
+compositor written by [raichoo](https://hub.darcs.net/raichoo/hikari). Views,
+groups, sheets, and the workspace come from that work. The code in this
+repository is Hikaru's own implementation.
+
 Completion status lives in [docs/STATUS/GATES.md](docs/STATUS/GATES.md). No
 gate is `GATE PASSED`. Physical application and hardware acceptance is still
 required. Headless tests do not certify Ghostty, Firefox, a GPU, lock on a
