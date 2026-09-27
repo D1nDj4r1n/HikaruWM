@@ -34,7 +34,9 @@ enum hikaru_layout_mode {
     HIKARU_LAYOUT_SPLIT = 0,
     HIKARU_LAYOUT_STACK,
     HIKARU_LAYOUT_FULL,
-    HIKARU_LAYOUT_GRID
+    HIKARU_LAYOUT_GRID,
+    /* One column per tiled view. The focused column is scrolled into the output. */
+    HIKARU_LAYOUT_SCROLL
 };
 
 enum hikaru_view_arrangement {
@@ -73,6 +75,16 @@ struct hikaru_appearance {
     struct hikaru_color inactive;
     struct hikaru_color unfocused;
     struct hikaru_color urgent;
+    /* Drawn on the focused view when it is wider than border_px. 0 draws none. */
+    int focus_border_px;
+    /* 0 snaps geometry. A positive value lerps position and then stops. */
+    int animation_ms;
+};
+
+enum hikaru_blur {
+    HIKARU_BLUR_OFF = 0,
+    /* Flat opacity on unfocused window buffers. wlroots 0.20 has no blur pass. */
+    HIKARU_BLUR_DIM
 };
 
 enum hikaru_input_mode {
@@ -83,7 +95,8 @@ enum hikaru_input_mode {
     HIKARU_MODE_MARK_JUMP,
     HIKARU_MODE_GROUP,
     HIKARU_MODE_SHEET,
-    HIKARU_MODE_WORKSPACE
+    HIKARU_MODE_WORKSPACE,
+    HIKARU_MODE_OVERVIEW
 };
 
 enum hikaru_lock_phase {
@@ -214,6 +227,9 @@ struct hikaru_view {
     int max_height;
     /* width/height and floating_x/y are an intentional outer floating box. */
     bool floating_valid;
+    /* Membership survives hide. Stashed views are omitted from layout. */
+    bool scratchpad_member;
+    bool scratchpad_stashed;
 };
 
 typedef enum hikaru_output_state {
@@ -363,7 +379,9 @@ enum hikaru_action_type {
     HIKARU_ACTION_RESIZE_EDGES,
     HIKARU_ACTION_FOCUS_DIR,
     HIKARU_ACTION_MOVE_DIR,
-    HIKARU_ACTION_EXEC
+    HIKARU_ACTION_EXEC,
+    HIKARU_ACTION_SCRATCHPAD,
+    HIKARU_ACTION_LAYOUT
 };
 
 struct hikaru_action {
@@ -426,6 +444,13 @@ typedef struct hikaru_state {
     int window_rule_count;
     enum hikaru_shortcut_inhibit shortcut_inhibit;
     int launch_focus;
+    /* -1 when unset. A shown scratchpad restores this view id on hide. */
+    int scratchpad_return_id;
+    int scratchpad_recent_id;
+    /* 0 leaves gamma to an external client. Otherwise kelvin, 1000..25000. */
+    int gamma_temperature;
+    bool allow_tearing;
+    enum hikaru_blur blur;
     int selection_client_id;
     int primary_selection_client_id;
     enum hikaru_input_mode mode;
@@ -461,6 +486,16 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
 int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
+/* Focused views use focus_border_px when it is wider than border_px. */
+int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
+    int outer_width, int outer_height);
+struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
+    int elapsed_ms, int duration_ms);
+/* Writes a color-temperature ramp. 6500 is near identity. 1000 is red. */
+bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
+    size_t size, int temperature);
+/* Fullscreen video or game on this output, and only when allow_tearing is set. */
+bool hikaru_tearing_wanted(const struct hikaru_state *state, int output_id);
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
     struct hikaru_change_set *changes);
 /* Record a client commit. Does not replace an established outer floating box

@@ -22,7 +22,15 @@ static void test_defaults_and_parse(void) {
     struct hikaru_action action = {0};
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
     assert(action.type == HIKARU_ACTION_TERMINAL);
-    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_OVERVIEW);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_minus, &action));
+    assert(action.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(config.appearance.focus_border_px == 1);
+    assert(config.appearance.animation_ms == 0);
+    assert(!config.allow_tearing);
+    assert(config.blur == HIKARU_BLUR_OFF);
+    assert(config.gamma_temperature == 0);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
@@ -450,6 +458,14 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
+    assert(config.command_count == 8);
+    assert(config.appearance.focus_border_px == 1);
+    assert(config.appearance.animation_ms == 0);
+    assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_minus, &action));
+    assert(action.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_OVERVIEW);
     hikaru_state_init(&state);
     assert(hikaru_config_apply_state(&config, &state));
     assert(hikaru_state_is_valid(&state));
@@ -540,10 +556,79 @@ static void test_session_policies(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_session_gaps(void) {
+    struct hikaru_config config;
+    struct hikaru_input_settings other;
+    struct hikaru_input_settings named;
+    struct hikaru_input_settings replaced;
+    hikaru_state state;
+
+    hikaru_config_defaults(&config);
+    assert(hikaru_config_parse(&config,
+        "focus-border 3\n"
+        "animation-ms 120\n"
+        "allow-tearing on\n"
+        "blur dim\n"
+        "gamma-temperature 4000\n"
+        "layout scroll\n"
+        "pointer-accel 0.5\n"
+        "pointer-accel-profile adaptive\n"
+        "tap-to-click on\n"
+        "input * tap off accel -0.2\n"
+        "input \"Logitech MX Master\" left-handed on accel 0.1 accel-profile flat\n"));
+    assert(config.appearance.focus_border_px == 3);
+    assert(config.appearance.animation_ms == 120);
+    assert(config.allow_tearing);
+    assert(config.blur == HIKARU_BLUR_DIM);
+    assert(config.gamma_temperature == 4000);
+    assert(config.layout == HIKARU_LAYOUT_SCROLL);
+    hikaru_config_input_effective(&config, "Other Mouse", &other);
+    assert(!other.tap_to_click);
+    assert(other.has_pointer_accel && other.pointer_accel == -0.2);
+    assert(other.pointer_accel_profile == HIKARU_POINTER_ACCEL_ADAPTIVE);
+    assert(!other.has_left_handed);
+    hikaru_config_input_effective(&config, "Logitech MX Master", &named);
+    assert(!named.tap_to_click);
+    assert(named.has_left_handed && named.left_handed);
+    assert(named.has_pointer_accel && named.pointer_accel == 0.1);
+    assert(named.pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT);
+    assert(hikaru_config_parse(&config,
+        "input * tap off\n"
+        "input * natural-scroll off\n"));
+    hikaru_config_input_effective(&config, "Other Mouse", &replaced);
+    assert(replaced.tap_to_click);
+    assert(!replaced.natural_scroll);
+    assert(!replaced.has_pointer_accel);
+    hikaru_state_init(&state);
+    assert(hikaru_config_parse(&config,
+        "focus-border 4\n"
+        "animation-ms 0\n"
+        "allow-tearing off\n"
+        "blur off\n"
+        "gamma-temperature 0\n"
+        "layout scroll\n"));
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(state.appearance.focus_border_px == 4);
+    assert(state.appearance.animation_ms == 0);
+    assert(!state.allow_tearing);
+    assert(state.blur == HIKARU_BLUR_OFF);
+    assert(state.gamma_temperature == 0);
+    assert(state.sheets[0].layout == HIKARU_LAYOUT_SCROLL);
+    assert(!hikaru_config_parse(&config, "focus-border 33\n"));
+    assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
+    assert(!hikaru_config_parse(&config, "blur gaussian\n"));
+    assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    assert(!hikaru_config_parse(&config, "allow-tearing maybe\n"));
+    assert(!hikaru_config_parse(&config, "input \"unterminated\n"));
+    assert(!hikaru_config_parse(&config, "input * accel 2\n"));
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_output_profiles();
     test_session_policies();
+    test_session_gaps();
     test_apply_and_reload_bounds();
     test_reload_scope();
     test_load_file_boundaries();

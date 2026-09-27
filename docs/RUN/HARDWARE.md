@@ -136,6 +136,22 @@ only in a nested session that must not suspend the host.
 - [ ] Clean logout tears down Stasis and wbg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path
 
+## Session gaps
+
+These follow ADR 0011. None of them has a physical run.
+
+- [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
+- [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
+- [ ] `focus-border 1` with `border 0` draws only on the focused view
+- [ ] Super+r paints that border with the urgent color and Escape clears it
+- [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
+- [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view
+- [ ] wlsunset changes the panel through gamma control, and a security-context client cannot bind that global
+- [ ] `allow-tearing on` during fullscreen video does not fail the output if the backend rejects tearing
+- [ ] An `input` line for one device name changes that device and leaves another pointer alone
+- [ ] `animation-ms 0` does not schedule frames while the desktop is idle
+- [ ] `blur dim` only changes unfocused window opacity
+
 ## PowerTOP
 
 Record idle, terminal, Neovim, Firefox, video, and locked+panels-off once.

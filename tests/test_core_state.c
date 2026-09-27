@@ -1679,6 +1679,126 @@ static void test_map_focus_launch_and_rules(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_session_gaps(void) {
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation first;
+    struct hikaru_view_presentation second;
+    struct hikaru_action scratch = { .type = HIKARU_ACTION_SCRATCHPAD };
+    struct hikaru_action overview = { .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_OVERVIEW };
+    struct hikaru_action parsed;
+    hikaru_state state;
+    uint16_t red[8], green[8], blue[8];
+    struct hikaru_box mid;
+
+    hikaru_state_init(&state);
+    assert(state.appearance.focus_border_px == 1);
+    assert(state.scratchpad_return_id == -1);
+    assert(hikaru_border_inset_for(&state, true, 800, 600) == 1);
+    assert(hikaru_border_inset_for(&state, false, 800, 600) == 0);
+    state.appearance.border_px = 2;
+    assert(hikaru_border_inset_for(&state, true, 800, 600) == 2);
+    state.appearance.border_px = 0;
+    mid = hikaru_lerp_box((struct hikaru_box){0, 0, 0, 0}, (struct hikaru_box){100, 50, 10, 20}, 50, 100);
+    assert(mid.x == 50 && mid.y == 25 && mid.width == 5 && mid.height == 10);
+    assert(hikaru_gamma_ramp(red, green, blue, 8, 1000));
+    assert(red[7] > green[7] && green[7] > blue[7] && blue[7] == 0);
+    assert(hikaru_gamma_ramp(red, green, blue, 8, 6500));
+    assert(red[7] > 60000 && green[7] > 60000 && blue[7] > 60000);
+    assert(!hikaru_gamma_ramp(red, green, blue, 1, 6500));
+
+    assert(hikaru_state_add_output(&state, "DP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&state, "editor", 0, 0));
+    assert(hikaru_state_add_view(&state, "notes", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_apply_action(&state, &scratch, &changes));
+    assert(state.views[0].scratchpad_stashed);
+    assert(state.focus.view_index == 1);
+    assert(hikaru_state_apply_action(&state, &scratch, &changes));
+    assert(!state.views[0].scratchpad_stashed);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.focus.view_index == 0);
+    assert(state.scratchpad_return_id == state.views[1].id);
+    assert(hikaru_state_apply_action(&state, &scratch, &changes));
+    assert(state.views[0].scratchpad_stashed);
+    assert(state.focus.view_index == 1);
+
+    assert(hikaru_state_set_sheet_layout(&state, 0, HIKARU_LAYOUT_SCROLL));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
+    assert(second.visible && second.geometry.width == 1920 && second.geometry.x == 0);
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &first));
+    assert(!first.visible);
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+    state.views[0].scratchpad_stashed = false;
+    state.views[0].scratchpad_member = false;
+    state.views[0].arrangement = HIKARU_ARRANGE_TILED;
+    assert(hikaru_state_set_sheet_layout(&state, 0, HIKARU_LAYOUT_SCROLL));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
+    assert(second.visible);
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &first));
+    assert(!first.visible);
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "DP-1", 3440, 1440));
+    assert(hikaru_state_add_view(&state, "left", 0, 0));
+    assert(hikaru_state_add_view(&state, "right", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_set_sheet_layout(&state, 0, HIKARU_LAYOUT_SCROLL));
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &first));
+    assert(first.visible && first.geometry.width == 2560 && first.geometry.x == 0);
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_sheet(&state, 0, "other"));
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "sheet-a", 0, 0));
+    assert(hikaru_state_add_view(&state, "sheet-b", 0, 1));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
+    assert(!second.visible);
+    assert(hikaru_state_apply_action(&state, &overview, &changes));
+    assert(state.mode == HIKARU_MODE_OVERVIEW);
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &first));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &second));
+    assert(first.visible && second.visible);
+    assert(hikaru_state_set_focus(&state, 0, 1, 1));
+    overview.target_id = HIKARU_MODE_NORMAL;
+    assert(hikaru_state_apply_action(&state, &overview, &changes));
+    assert(state.mode == HIKARU_MODE_NORMAL);
+    assert(state.focus.sheet_index == 1);
+    assert(state.focus.view_index == 1);
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(state.outputs[0].workspace_index != state.outputs[1].workspace_index);
+    assert(hikaru_state_add_view(&state, "term", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_apply_action(&state, &scratch, &changes));
+    assert(hikaru_state_apply_action(&state, &scratch, &changes));
+    assert(!state.views[0].scratchpad_stashed);
+    assert(hikaru_state_destroy_output(&state, 0));
+    assert(state.views[0].scratchpad_stashed);
+    assert(hikaru_state_is_valid(&state));
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "video", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    state.views[0].arrangement = HIKARU_ARRANGE_FULLSCREEN;
+    state.views[0].content_type = 2;
+    assert(!hikaru_tearing_wanted(&state, state.outputs[0].id));
+    state.allow_tearing = true;
+    assert(hikaru_tearing_wanted(&state, state.outputs[0].id));
+    state.views[0].content_type = 0;
+    assert(!hikaru_tearing_wanted(&state, state.outputs[0].id));
+
+    assert(hikaru_action_parse("scratchpad", &parsed) && parsed.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(hikaru_action_parse("layout-scroll", &parsed) && parsed.target_id == HIKARU_LAYOUT_SCROLL);
+    assert(hikaru_action_parse("overview", &parsed) && parsed.target_id == HIKARU_MODE_OVERVIEW);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -1705,6 +1825,7 @@ int main(void) {
     test_minimize_marks_layout_and_content();
     test_client_phases_and_group_focus();
     test_map_focus_launch_and_rules();
+    test_session_gaps();
     hikaru_state state;
 
     hikaru_state_init(&state);

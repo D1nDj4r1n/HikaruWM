@@ -84,6 +84,7 @@ struct hikaru_shell_adapter {
     struct wl_signal changed;
     bool applying_selection;
     bool applying_primary;
+    struct wl_event_source *animation_timer;
 };
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
