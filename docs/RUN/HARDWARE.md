@@ -48,6 +48,10 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
 24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
 25. [ ] Ultrawide (wider than 16:9): one tiled Ghostty is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
+26. [ ] A background window mapping while Ghostty is focused does not take the keyboard; the urgent color is available when `border` is greater than 0. A dialog of the focused window does take the keyboard. Super+Return still focuses the new terminal
+27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off Ghostty unless Firefox was the launched client
+28. [ ] `output CONNECTOR serial SERIAL` still applies after the cable moves to another connector. A different panel on the old connector does not inherit that mode
+29. [ ] `pointer-accel` and `pointer-accel-profile flat` change a mouse and a touchpad. `shortcuts-inhibit fullscreen` lets a fullscreen client take Super and leaves Super to Hikaru otherwise
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

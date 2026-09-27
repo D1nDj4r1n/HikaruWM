@@ -22,7 +22,9 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `layout`, `workspace`, `bind`, `border`, `gap-inner`, `gap-outer`,
 `color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
 `color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
-`natural-scroll`, `disable-while-typing`, `middle-emulation`.
+`natural-scroll`, `disable-while-typing`, `middle-emulation`,
+`pointer-accel`, `pointer-accel-profile`, `shortcuts-inhibit`,
+`window-rule`, and `output` (including `serial`).
 
 Commands are unqualified names plus literal arguments. A font line is not a
 configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard

@@ -858,8 +858,25 @@ static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_inpu
         return;
     }
     libinput_device = wlr_libinput_get_device_handle(device);
+    if (libinput_device == NULL) {
+        return;
+    }
+    if (libinput_device_config_accel_is_available(libinput_device)) {
+        if (adapter->config->has_pointer_accel) {
+            libinput_device_config_accel_set_speed(libinput_device, adapter->config->pointer_accel);
+        }
+        if (adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_ADAPTIVE ||
+            adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT) {
+            const enum libinput_config_accel_profile profile =
+                adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT ?
+                LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+            if ((libinput_device_config_accel_get_profiles(libinput_device) & profile) != 0) {
+                libinput_device_config_accel_set_profile(libinput_device, profile);
+            }
+        }
+    }
     /* Mice report no tap fingers. Leave their scroll and button settings alone. */
-    if (libinput_device == NULL || libinput_device_config_tap_get_finger_count(libinput_device) <= 0) {
+    if (libinput_device_config_tap_get_finger_count(libinput_device) <= 0) {
         return;
     }
     libinput_device_config_tap_set_enabled(libinput_device, adapter->config->tap_to_click ?

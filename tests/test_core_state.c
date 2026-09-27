@@ -194,6 +194,9 @@ static void test_client_ownership(void) {
     assert(hikaru_state_surface_map(&state, dialog, true, &changes));
     assert(state.views[1].id == dialog_view && state.focus.view_index == 1);
     assert(hikaru_state_surface_map(&state, foreign, true, &changes));
+    assert(state.focus.view_index == 1);
+    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(hikaru_state_set_focus(&state, state.views[2].workspace_index, state.views[2].sheet_index, 2));
     assert(!hikaru_state_request_selection(&state, first_client, false, &changes));
     assert(hikaru_state_disconnect_client(&state, first_client, &changes));
     assert(state.selection_client_id == -1);
@@ -1599,6 +1602,83 @@ static void test_ultrawide_grid(void) {
     assert(first.geometry.x == (3840 - 1920) / 2);
 }
 
+static void test_map_focus_launch_and_rules(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+
+    const int editor_client = hikaru_state_connect_client(&state);
+    const int editor_surface = hikaru_state_create_surface(&state, editor_client);
+    assert(hikaru_state_surface_role(&state, editor_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int editor = hikaru_state_manage_view(&state, editor_surface, &changes);
+    assert(hikaru_state_surface_map(&state, editor_surface, true, &changes));
+    const int editor_index = hikaru_state_view_index_from_id(&state, editor);
+    assert(state.focus.view_index == editor_index && !state.views[editor_index].urgent);
+
+    const int other_client = hikaru_state_connect_client(&state);
+    const int other_surface = hikaru_state_create_surface(&state, other_client);
+    assert(hikaru_state_surface_role(&state, other_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int other = hikaru_state_manage_view(&state, other_surface, &changes);
+    assert(hikaru_state_surface_map(&state, other_surface, true, &changes));
+    const int other_index = hikaru_state_view_index_from_id(&state, other);
+    assert(state.focus.view_index == editor_index);
+    assert(state.views[other_index].urgent);
+
+    const int dialog_surface = hikaru_state_create_surface(&state, editor_client);
+    assert(hikaru_state_surface_role(&state, dialog_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int dialog = hikaru_state_manage_view(&state, dialog_surface, &changes);
+    assert(hikaru_state_parent_view(&state, dialog, editor));
+    assert(hikaru_state_surface_map(&state, dialog_surface, true, &changes));
+    const int dialog_index = hikaru_state_view_index_from_id(&state, dialog);
+    assert(state.focus.view_index == dialog_index);
+
+    struct hikaru_action action = { .type = HIKARU_ACTION_TERMINAL };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.launch_focus == 1);
+    const int launched_client = hikaru_state_connect_client(&state);
+    const int launched_client_index = hikaru_state_client_index_from_id(&state, launched_client);
+    assert(state.launch_focus == 0 && state.clients[launched_client_index].focus_on_map);
+    const int launched_surface = hikaru_state_create_surface(&state, launched_client);
+    assert(hikaru_state_surface_role(&state, launched_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int launched = hikaru_state_manage_view(&state, launched_surface, &changes);
+    assert(hikaru_state_surface_map(&state, launched_surface, true, &changes));
+    const int launched_index = hikaru_state_view_index_from_id(&state, launched);
+    assert(state.focus.view_index == launched_index);
+    assert(!state.clients[launched_client_index].focus_on_map);
+    assert(!state.views[launched_index].urgent);
+
+    const int late_surface = hikaru_state_create_surface(&state, launched_client);
+    assert(hikaru_state_surface_role(&state, late_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int late = hikaru_state_manage_view(&state, late_surface, &changes);
+    assert(hikaru_state_surface_map(&state, late_surface, true, &changes));
+    const int late_index = hikaru_state_view_index_from_id(&state, late);
+    assert(state.focus.view_index == launched_index && state.views[late_index].urgent);
+    assert(hikaru_state_parent_view(&state, late, launched));
+    assert(state.focus.view_index == late_index);
+
+    memset(&state.window_rules[0], 0, sizeof(state.window_rules[0]));
+    snprintf(state.window_rules[0].app_id, sizeof(state.window_rules[0].app_id), "firefox");
+    snprintf(state.window_rules[0].workspace, sizeof(state.window_rules[0].workspace), "research");
+    state.window_rules[0].sheet_ordinal = -1;
+    state.window_rules[0].arrangement = HIKARU_RULE_ARRANGE_FLOATING;
+    state.window_rule_count = 1;
+    assert(hikaru_state_view_app_id(&state, other, "firefox", &changes));
+    assert(state.views[other_index].workspace_index == 1);
+    assert(state.views[other_index].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.focus.view_index == late_index);
+    assert(hikaru_state_view_app_id(&state, other, "firefox", &changes));
+    assert(changes.flags == 0);
+    assert(hikaru_state_set_focus(&state, 0, 0, editor_index));
+    assert(hikaru_state_view_app_id(&state, editor, "firefox", &changes));
+    assert(state.focus.workspace_index == 1);
+    assert(state.focus.view_index == editor_index);
+    assert(state.views[editor_index].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -1624,6 +1704,7 @@ int main(void) {
     test_capacity_exhaustion();
     test_minimize_marks_layout_and_content();
     test_client_phases_and_group_focus();
+    test_map_focus_launch_and_rules();
     hikaru_state state;
 
     hikaru_state_init(&state);

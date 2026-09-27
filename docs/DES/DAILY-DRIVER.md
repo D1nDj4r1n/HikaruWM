@@ -2,8 +2,10 @@
 
 Assessment: 2026-09-21. Status: NOT READY FOR PRIMARY SESSION USE.
 Update 2026-09-27: connector `output` lines, a desktop idle file without
-suspend, and `wpctl` volume keys are implemented (ADR 0009). They do not
-change this status. No primary-session certification is claimed.
+suspend, and `wpctl` volume keys are implemented (ADR 0009). Map focus,
+EDID serial match, `app_id` window rules, pointer acceleration, and
+`shortcuts-inhibit` are implemented (ADR 0010). They do not change this
+status. No primary-session certification is claimed.
 
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
@@ -73,25 +75,42 @@ contracts and limits are in TDR and SEC.
 
 ## Useful ideas from other WM and DE projects
 
-These are recommendations for Hikaru, not imported configuration syntax or
-claims of already implemented features. Behavior is the reference; preserve
-Hikaru's architecture and product boundary.
+Behavior is the reference. The 2026-09-27 policies in [ADR 0010](../ADR/0010-SESSION-POLICIES.md) cover part of the rows below. The rest stays open.
 
 | Reference | Useful behavior | Hikaru scope and priority |
 | --- | --- | --- |
-| [Sway output management](https://github.com/swaywm/sway/blob/master/sway/sway-output.5.scd) | Power off a display while retaining its windows/workspaces; identify monitors beyond a changing connector name | P1: separate power state from disable/unplug. Add stable matching and dock/undocked policy with safe fallback. Do not simulate blanking by disabling the output. |
-| [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | P1: a small typed set: layout/options, repeat, tap, natural scroll, disable-while-typing, acceleration. Preserve defaults until each setting has a real device test. |
-| [Sway commands](https://github.com/swaywm/sway/blob/master/sway/sway.5.scd) | Scratchpad and configurable focus behavior | P2: reuse groups/marks for a summonable operations terminal. Specify hide/show, previous focus and output-loss behavior before adding another context model. |
-| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | P1/P2: bounded data-only rules for workspace/sheet/arrangement and a plain focus border. Keep dialogs parent-aware. Capture exclusions are future work and must not use changing titles as a security identity. |
-| [labwc integration](https://labwc.github.io/integration.html) | External tools for monitor profiles, locking, idle and input methods | P1: document one minimal session composition. Adopt only needed companions and the protocols they require; a panel/menu is not required. |
-| [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | P1: keyboard focus persists during incidental touchpad movement; background activation requests cannot redirect typing. Test owned dialogs and output-local focus restoration. |
-| [GNOME keyboard operation](https://help.gnome.org/gnome-help/keyboard-shortcuts-set.html) | Keyboard move, resize, maximize and restore | P1: finish keyboard move/resize with predictable increments, Escape cancellation and visible mode/focus. Keep the binding vocabulary small. |
+| [Sway output management](https://github.com/swaywm/sway/blob/master/sway/sway-output.5.scd) | Power off a display while retaining its windows/workspaces; identify monitors beyond a changing connector name | Power is separate from logical disable. EDID serial match is in ADR 0010. Dock/undock policy and physical hotplug remain unvalidated. Do not simulate blanking by disabling the output. |
+| [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | Layout/options, repeat, tap, natural scroll, disable-while-typing, and optional global pointer acceleration exist. Per-device blocks do not. Device tests are still required. |
+| [Sway commands](https://github.com/swaywm/sway/blob/master/sway/sway.5.scd) | Scratchpad and configurable focus behavior | Groups already hide with Super+g. A scratchpad is not another context until hide/show, previous focus, and output-loss are specified. |
+| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | `app_id` workspace/sheet/arrangement and map focus are in ADR 0010. Titles are not matched. `border 0` stays the sample default. Capture exclusions remain future work. |
+| [labwc integration](https://labwc.github.io/integration.html) | External tools for monitor profiles, locking, idle and input methods | Document one minimal session composition. Adopt only needed companions and the protocols they require; a panel/menu is not required. |
+| [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | Pointer motion on the same output does not move keyboard focus. Background maps and NULL-seat activation set urgent (ADR 0010). A dialog of the focused view takes focus. Real-seat restoration is unvalidated. |
+| [GNOME keyboard operation](https://help.gnome.org/gnome-help/keyboard-shortcuts-set.html) | Keyboard move, resize, maximize and restore | Super+r resizes. Super+Shift+h/j/k/l nudges a floating window or swaps tiles. Escape leaves resize mode. A visible RESIZE indicator is still absent. |
 
 The niri documentation includes versioned and unreleased options. Treat this
 comparison as design input, not a promise that every option exists in a packaged
 version. In particular, title-based capture suppression has race limitations
 documented upstream. Future capture needs an explicit policy boundary regardless
 of the chosen backend.
+
+Still open after ADR 0010. None of these is implemented by the five policies,
+and none of them is certified by a headless test:
+
+- Ghostty and Firefox on a real seat, hotplug, lid close, suspend/resume,
+  GPU presentation, and battery measurements. Status stays NOT READY.
+- Firefox screen sharing. The SHM screencopy global is not a portal. Do not
+  implement xdg-desktop-portal inside Hikaru.
+- IPC replies are capped at 8192 bytes. Titles still need terminal-safe
+  encoding and a privacy bound.
+- A scratchpad. Groups already hide. Specify hide/show, previous focus, and
+  output loss before adding a context.
+- Gamma and night light. Leave them to an external client. `wlr-gamma-control`
+  is not advertised.
+- Per-device libinput blocks. Pointer acceleration is one global pair of keys.
+- A focus border. The sample keeps `border 0`. A visible indicator while
+  RESIZE is also absent.
+- Animations, blur, overview, HDR, tearing control, scroll-tiling, and a
+  sway command language stay out of scope.
 
 Do not add animation/blur systems, a plugin framework, desktop overview, a
 notification daemon, integrated clipboard history, HDR or gaming tuning to close

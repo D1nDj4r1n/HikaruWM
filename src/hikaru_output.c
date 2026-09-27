@@ -753,7 +753,8 @@ void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter) {
             output->state != HIKARU_OUTPUT_CREATED) {
             continue;
         }
-        profile = hikaru_config_find_output(adapter->config, output->name);
+        profile = hikaru_config_find_output(adapter->config, output->name,
+            output->serial[0] != '\0' ? output->serial : NULL);
         if (profile == NULL) {
             continue;
         }
@@ -834,8 +835,13 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
         .enabled = true
     };
     const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    if (output->serial != NULL && output->serial[0] != '\0') {
+        hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
+    }
+    const char *serial = output_index >= 0 && adapter->core->outputs[output_index].serial[0] != '\0' ?
+        adapter->core->outputs[output_index].serial : NULL;
     const struct hikaru_output_profile *profile = adapter->config == NULL || output_index < 0 ?
-        NULL : hikaru_config_find_output(adapter->config, output->name);
+        NULL : hikaru_config_find_output(adapter->config, output->name, serial);
     if (profile != NULL && output_index >= 0) {
         if (apply_profile_config(adapter, output_index, &config, profile, true) || adapter->failed) {
             return;

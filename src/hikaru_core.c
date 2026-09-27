@@ -279,6 +279,20 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->lock < HIKARU_LOCK_NORMAL || state->lock > HIKARU_LOCK_UNLOCKING) {
         return false;
     }
+    if (state->shortcut_inhibit < HIKARU_SHORTCUT_INHIBIT_ON ||
+        state->shortcut_inhibit > HIKARU_SHORTCUT_INHIBIT_OFF ||
+        state->launch_focus < 0 || state->launch_focus > HIKARU_LAUNCH_FOCUS_MAX ||
+        state->window_rule_count < 0 || state->window_rule_count > HIKARU_MAX_WINDOW_RULES) {
+        return false;
+    }
+    for (int index = 0; index < state->window_rule_count; ++index) {
+        const struct hikaru_window_rule *rule = &state->window_rules[index];
+        if (rule->app_id[0] == '\0' || rule->sheet_ordinal < -1 || rule->sheet_ordinal > 8 ||
+            rule->arrangement < HIKARU_RULE_ARRANGE_UNSET ||
+            rule->arrangement > HIKARU_RULE_ARRANGE_FLOATING) {
+            return false;
+        }
+    }
     if (state->security.capture_advertised) {
         return false;
     }
@@ -508,6 +522,11 @@ int hikaru_state_connect_client(struct hikaru_state *state) {
     const int client_id = state->next_client_id++;
     state->clients[state->client_count].id = client_id;
     state->clients[state->client_count].phase = HIKARU_CLIENT_CONNECTING;
+    state->clients[state->client_count].focus_on_map = false;
+    if (state->launch_focus > 0) {
+        state->launch_focus -= 1;
+        state->clients[state->client_count].focus_on_map = true;
+    }
     state->client_count += 1;
     return client_id;
 }
@@ -594,6 +613,9 @@ bool hikaru_state_surface_role(struct hikaru_state *state, int surface_id,
     return true;
 }
 
+static bool hikaru_switch_workspace(struct hikaru_state *state, int workspace_index,
+    struct hikaru_change_set *changes);
+
 static bool hikaru_view_can_focus(const struct hikaru_state *state, int view_index) {
     if (view_index < 0 || view_index >= state->view_count) {
         return false;
@@ -668,7 +690,30 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
         }
         view->mapped = mapped;
         if (mapped && state->focus.output_id >= 0 && state->lock == HIKARU_LOCK_NORMAL) {
-            hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, view_index);
+            const int client_index = hikaru_state_client_index_from_id(state, surface->client_id);
+            const bool launched = client_index >= 0 && state->clients[client_index].focus_on_map;
+            bool parent_focused = false;
+            if (launched) {
+                state->clients[client_index].focus_on_map = false;
+            }
+            if (view->parent_view_id >= 0) {
+                const int parent = hikaru_state_view_index_from_id(state, view->parent_view_id);
+                parent_focused = parent >= 0 && parent == state->focus.view_index;
+            }
+            /* An empty seat takes the first window. A dialog of the focused view
+             * and the client spawned by terminal/exec take the keyboard. Anything
+             * else is marked urgent and leaves the keyboard where it is. */
+            if (state->focus.view_index < 0 || launched || parent_focused) {
+                if (view->workspace_index != state->focus.workspace_index) {
+                    struct hikaru_change_set switched = {0};
+                    hikaru_switch_workspace(state, view->workspace_index, &switched);
+                }
+                if (!hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, view_index)) {
+                    view->urgent = true;
+                }
+            } else {
+                view->urgent = true;
+            }
         }
     }
     hikaru_repair_view_focus(state);
@@ -773,6 +818,18 @@ bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int paren
     state->views[index].parent_view_id = parent_view_id;
     if (parent_view_id >= 0 && state->views[index].arrangement == HIKARU_ARRANGE_TILED) {
         state->views[index].arrangement = HIKARU_ARRANGE_FLOATING;
+    }
+    if (parent_view_id >= 0 && state->views[index].mapped &&
+        state->lock == HIKARU_LOCK_NORMAL && state->focus.output_id >= 0) {
+        const int parent_index = hikaru_state_view_index_from_id(state, parent_view_id);
+        if (parent_index == state->focus.view_index) {
+            if (state->views[index].workspace_index != state->focus.workspace_index) {
+                struct hikaru_change_set switched = {0};
+                hikaru_switch_workspace(state, state->views[index].workspace_index, &switched);
+            }
+            hikaru_state_set_focus(state, state->views[index].workspace_index,
+                state->views[index].sheet_index, index);
+        }
     }
     return true;
 }
@@ -2582,12 +2639,18 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return symbol != 0 && hikaru_apply_mode_symbol(state, symbol, changes);
     }
     if (action->type == HIKARU_ACTION_TERMINAL) {
+        if (state->launch_focus < HIKARU_LAUNCH_FOCUS_MAX) {
+            state->launch_focus += 1;
+        }
         changes->flags = HIKARU_CHANGE_TERMINAL;
         return true;
     }
     if (action->type == HIKARU_ACTION_EXEC) {
         if (action->target_id < 0) {
             return false;
+        }
+        if (state->launch_focus < HIKARU_LAUNCH_FOCUS_MAX) {
+            state->launch_focus += 1;
         }
         changes->flags = HIKARU_CHANGE_EXEC;
         changes->command_index = action->target_id;
@@ -3530,12 +3593,126 @@ bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char
     return true;
 }
 
-bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id) {
+static void hikaru_apply_window_rule(struct hikaru_state *state, int view_index,
+        struct hikaru_change_set *changes) {
+    struct hikaru_view *view = &state->views[view_index];
+    const struct hikaru_window_rule *rule = NULL;
+    for (int index = 0; index < state->window_rule_count; ++index) {
+        if (strcmp(state->window_rules[index].app_id, view->app_id) == 0) {
+            rule = &state->window_rules[index];
+        }
+    }
+    if (rule == NULL) {
+        return;
+    }
+    int workspace = view->workspace_index;
+    int sheet = view->sheet_index;
+    if (rule->workspace[0] != '\0') {
+        int named = -1;
+        for (int index = 0; index < state->workspace_count; ++index) {
+            if (strcmp(state->workspaces[index].name, rule->workspace) == 0) {
+                named = index;
+                break;
+            }
+        }
+        if (named >= 0) {
+            int target_sheet = rule->sheet_ordinal >= 0 ?
+                hikaru_state_sheet_ordinal(state, named, rule->sheet_ordinal) :
+                hikaru_active_sheet_for_workspace(state, named);
+            if (target_sheet < 0) {
+                target_sheet = hikaru_first_sheet(state, named);
+            }
+            if (target_sheet >= 0) {
+                workspace = named;
+                sheet = target_sheet;
+            }
+        }
+    } else if (rule->sheet_ordinal >= 0) {
+        const int target_sheet = hikaru_state_sheet_ordinal(state, view->workspace_index, rule->sheet_ordinal);
+        if (target_sheet >= 0) {
+            sheet = target_sheet;
+        }
+    }
+    if (workspace != view->workspace_index || sheet != view->sheet_index) {
+        const int previous_workspace = view->workspace_index;
+        const int previous_sheet = view->sheet_index;
+        view->workspace_index = workspace;
+        view->sheet_index = sheet;
+        if (state->focus.view_index == view_index) {
+            struct hikaru_change_set switched = {0};
+            bool placed = true;
+            if (workspace != state->focus.workspace_index &&
+                !hikaru_switch_workspace(state, workspace, &switched)) {
+                placed = false;
+            }
+            if (placed && !hikaru_state_set_focus(state, workspace, sheet, view_index)) {
+                placed = false;
+            }
+            if (!placed) {
+                view->workspace_index = previous_workspace;
+                view->sheet_index = previous_sheet;
+                if (state->focus.workspace_index != previous_workspace) {
+                    struct hikaru_change_set back = {0};
+                    hikaru_switch_workspace(state, previous_workspace, &back);
+                }
+                hikaru_state_set_focus(state, previous_workspace, previous_sheet, view_index);
+            } else {
+                changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS;
+                changes->view_id = view->id;
+            }
+        } else {
+            changes->flags |= HIKARU_CHANGE_VIEWS;
+            changes->view_id = view->id;
+        }
+    }
+    if ((rule->arrangement == HIKARU_RULE_ARRANGE_TILED ||
+            rule->arrangement == HIKARU_RULE_ARRANGE_FLOATING) &&
+        (view->arrangement == HIKARU_ARRANGE_TILED || view->arrangement == HIKARU_ARRANGE_FLOATING) &&
+        !(rule->arrangement == HIKARU_RULE_ARRANGE_TILED && view->parent_view_id >= 0)) {
+        const enum hikaru_view_arrangement next = rule->arrangement == HIKARU_RULE_ARRANGE_FLOATING ?
+            HIKARU_ARRANGE_FLOATING : HIKARU_ARRANGE_TILED;
+        if (view->arrangement != next) {
+            view->arrangement = next;
+            view->restored_arrangement = next;
+            changes->flags |= HIKARU_CHANGE_VIEWS;
+            changes->view_id = view->id;
+        }
+    }
+}
+
+bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id,
+        struct hikaru_change_set *changes) {
     const int index = hikaru_state_view_index_from_id(state, view_id);
+    if (index < 0 || changes == NULL) {
+        return false;
+    }
+    *changes = (struct hikaru_change_set){0};
+    char stored[HIKARU_TITLE_LEN];
+    hikaru_copy_name(stored, sizeof(stored), app_id);
+    if (strcmp(state->views[index].app_id, stored) == 0) {
+        return true;
+    }
+    memcpy(state->views[index].app_id, stored, sizeof(stored));
+    hikaru_apply_window_rule(state, index, changes);
+    return true;
+}
+
+bool hikaru_state_set_output_serial(struct hikaru_state *state, int output_id, const char *serial) {
+    const int index = hikaru_state_output_index_from_id(state, output_id);
     if (index < 0) {
         return false;
     }
-    hikaru_copy_name(state->views[index].app_id, sizeof(state->views[index].app_id), app_id);
+    hikaru_copy_name(state->outputs[index].serial, sizeof(state->outputs[index].serial), serial);
+    return true;
+}
+
+bool hikaru_shortcut_inhibit_allowed(const struct hikaru_state *state, bool fullscreen) {
+    if (state == NULL || state->shortcut_inhibit == HIKARU_SHORTCUT_INHIBIT_OFF) {
+        return false;
+    }
+    if (state->shortcut_inhibit == HIKARU_SHORTCUT_INHIBIT_FULLSCREEN) {
+        return fullscreen;
+    }
     return true;
 }
 

@@ -47,8 +47,10 @@ desktop left compiling. The laptop file stays the autostart default.
   suspends.
 - Volume keys spawn `wpctl` against `@DEFAULT_AUDIO_SINK@`. Brightness command
   indexes stay 3 and 4. Missing `wpctl` is logged and is not fatal.
-- No panel, portal, auto-DPI, or EDID identity match. Connector names can
-  change across boots. This is not a daily-driver certification.
+- No panel, portal, or auto-DPI. An optional `serial` token matches the
+  panel's EDID serial ahead of the connector name (ADR 0010). Connector names
+  can still change across boots when the serial is absent. This is not a
+  daily-driver certification.
 
 ## Consequences
 

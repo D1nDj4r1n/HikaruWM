@@ -72,14 +72,20 @@ static void sync_metadata(struct hikaru_xwayland_window *window) {
     if (view_id < 0) {
         return;
     }
+    struct hikaru_change_set changes = {0};
+    const int focus_before = shell->core->focus.view_index;
     hikaru_state_view_title(shell->core, view_id, window->xsurface->title);
     hikaru_state_view_app_id(shell->core, view_id,
-        window->xsurface->class != NULL ? window->xsurface->class : window->xsurface->instance);
+        window->xsurface->class != NULL ? window->xsurface->class : window->xsurface->instance, &changes);
     if (window->xsurface->parent != NULL && window->xsurface->parent->surface != NULL) {
         hikaru_state_parent_view(shell->core, view_id,
             view_id_for_surface(shell, window->xsurface->parent->surface));
     } else {
         hikaru_state_parent_view(shell->core, view_id, -1);
+    }
+    if (changes.flags != 0 || shell->core->focus.view_index != focus_before) {
+        changes.flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS;
+        hikaru_shell_reconcile(shell, &changes);
     }
 }
 
