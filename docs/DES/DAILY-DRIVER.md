@@ -109,7 +109,8 @@ ADR 0011 covers the other gaps with these limits:
   `hikaructl --redact` replaces them with `[redacted]`. That encoding was
   already in the tree; the older 8192-byte note was stale.
 - Scratchpad, scroll layout, and overview are Core policies. Super+minus and
-  Super+o are in the compiled defaults and the sample file.
+  Super+o are in the compiled defaults and the sample file. Super+Alt+s/t/f/g/c
+  select split, stack, full, grid, and scroll. New sheets still start on grid.
 - Night light is `zwlr_gamma_control_manager_v1` for wlsunset or gammastep,
   plus an optional static `gamma-temperature`. Hikaru does not schedule it.
 - `blur dim` is flat buffer opacity. It is not a Gaussian blur.
