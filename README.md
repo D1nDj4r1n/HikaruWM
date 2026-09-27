@@ -183,7 +183,11 @@ The full binding list, lock behavior, and external helpers are in
 The default layout is an adaptive grid. Rows and columns come from the usable
 logical area, the tiled count, and a minimum tile of 160 logical pixels.
 Extra tiled views stay on the same sheet and are reached from the keyboard.
-One tiled window fills the usable area and is not fullscreen. Layout cycle
+One tiled window fills the usable area on a 16:9 or narrower output and is
+not fullscreen. On a wider panel, including 3440×1440 and 5120×1440, that
+window is a centered 16:9 column, so the client is not given a full-width
+buffer. Fullscreen and maximize still cover the panel. Two or more tiled
+windows share the width. Layout cycle
 order is split, stack, full, grid. Super+r enters resize mode. `h`/`l` and
 `j`/`k` then change width and height by 10 logical pixels. On a grid with a
 neighbor on that axis the tiles stay tiled and exchange that space. A single

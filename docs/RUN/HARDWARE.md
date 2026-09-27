@@ -47,6 +47,7 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 22. [ ] Two desktop monitors with explicit `position` and `workspace` keep those assignments across reload; a shared workspace name shows its views on the focused output
 23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
 24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
+25. [ ] Ultrawide (wider than 16:9): one tiled Ghostty is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

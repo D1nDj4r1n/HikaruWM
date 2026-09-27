@@ -1195,16 +1195,37 @@ static int hikaru_grid_slots(int available, int gap, int minimum) {
     return slots;
 }
 
+static bool hikaru_area_wider_than_target(int width, int height) {
+    return width > 0 && height > 0 &&
+        (int64_t)width * HIKARU_GRID_WIDE_DEN > (int64_t)height * HIKARU_GRID_WIDE_NUM;
+}
+
+/* 0 means the tile should keep the width the grid already assigned. */
+static int hikaru_wide_column_cap(int area_width, int area_height, int tile_height) {
+    int cap;
+    if (!hikaru_area_wider_than_target(area_width, area_height) || tile_height < 1) {
+        return 0;
+    }
+    cap = (int)((int64_t)tile_height * HIKARU_GRID_WIDE_NUM / HIKARU_GRID_WIDE_DEN);
+    if (cap < HIKARU_GRID_MIN_TILE || cap >= area_width) {
+        return 0;
+    }
+    return cap;
+}
+
 static void hikaru_grid_choose(int count, int width, int height, int gap, int *columns, int *rows) {
     int best_columns = 1;
     int best_score = INT_MAX;
     int best_waste = INT_MAX;
     bool best_fits = false;
     const int shorter = width < height ? width : height;
-    /* An empty cell costs a quarter of the shorter side. On a 16:9 output
-     * that keeps a complete 2x2 ahead of a squarer 3-column grid whose last
-     * row would hold a single stretched window. */
-    const int empty_penalty = shorter > 4 ? shorter / 4 : 1;
+    /* An empty cell costs a quarter of the shorter side on a 16:9-or-narrower
+     * area. That keeps a complete 2x2 ahead of a 3-column grid whose last row
+     * would hold one stretched window. A wider panel uses an eighth, so a
+     * row of full-height strips does not beat a second row that still meets
+     * the minimum tile. The loop is bounded by the visible count. */
+    const int penalty_div = hikaru_area_wider_than_target(width, height) ? 8 : 4;
+    const int empty_penalty = shorter > penalty_div ? shorter / penalty_div : 1;
     for (int candidate = 1; candidate <= count; ++candidate) {
         const int candidate_rows = (count + candidate - 1) / candidate;
         const int gap_x = hikaru_axis_gap(candidate, gap, width);
@@ -1386,6 +1407,18 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
         .x = x, .y = y, .width = widths[column], .height = heights[row]
     };
     presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
+    /* One tiled window on a panel wider than 16:9 stays a centered 16:9
+     * column. The client is not configured to the full panel width. Several
+     * windows still share the usable width. Fullscreen and maximize are
+     * applied before this function and still cover the output. */
+    if (visible_count == 1) {
+        const int cap = hikaru_wide_column_cap(usable.width, usable.height, presentation->geometry.height);
+        if (cap > 0 && cap < presentation->geometry.width) {
+            presentation->geometry.x += (presentation->geometry.width - cap) / 2;
+            presentation->geometry.width = cap;
+            presentation->tiled_edges &= ~(HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT);
+        }
+    }
     /* Recorded client min/max do not resize neighboring tiles. A client whose
      * minimum exceeds this rectangle stays on the sheet and stays focusable.
      * The surface is not cropped. A client that ignores the configure may

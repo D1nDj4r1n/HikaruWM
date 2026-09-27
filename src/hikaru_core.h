@@ -17,6 +17,10 @@
 /* Preferred minimum logical edge of a tiled grid cell. Smaller outputs still
  * show one cell rather than overlapping or discarding views. */
 #define HIKARU_GRID_MIN_TILE 160
+/* A usable area wider than 16:9 centers one tiled window at this ratio.
+ * Fullscreen and maximize still cover the output. */
+#define HIKARU_GRID_WIDE_NUM 16
+#define HIKARU_GRID_WIDE_DEN 9
 
 #define HIKARU_NAME_LEN 32
 #define HIKARU_TITLE_LEN 256

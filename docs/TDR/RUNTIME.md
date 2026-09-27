@@ -62,7 +62,11 @@ Overflow stays on the same sheet; focus-next reveals the focused tile.
 Keyboard resize on a grid exchanges 10 logical pixels with the neighbor on
 that axis. Both windows stay tiled. With no neighbor, including one tiled
 window, the focused view becomes floating and that axis changes by 10 pixels.
-One tiled window fills the usable area and is not fullscreen. See
+One tiled window fills the usable area on a 16:9-or-narrower output and is
+not fullscreen. On a wider panel it is a centered 16:9 column; fullscreen and
+maximize still cover the output. Several windows on that panel share the
+width, with a smaller empty-cell penalty so they are not one row of strips.
+The choice does not schedule a frame. See
 [ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md).
 
 Floating `width`/`height` are the outer box. Client commits record xdg window

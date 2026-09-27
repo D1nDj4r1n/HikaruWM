@@ -101,6 +101,24 @@ tiled window, detaches that view to floating and applies the same 10-pixel
 change to the outer box. Split `h`/`l` resize is unchanged. Split `j`/`k`
 still does nothing. Floating resize is unchanged.
 
+## Wide panels
+
+A usable area wider than 16:9 (`HIKARU_GRID_WIDE_NUM` / `HIKARU_GRID_WIDE_DEN`)
+is an ultrawide or a 32:9 band. One tiled window is centered at that ratio
+instead of stretching across the panel. 3440×1440 yields a 2560×1440 column.
+3840×1080 yields 1920×1080. 5120×1440 yields 2560×1440. A 16:9 panel, including
+1920×1080 and 2560×1440, still fills. The window stays tiled. Fullscreen and
+maximize still use the whole output. Keyboard resize of that single column
+detaches it to floating at the centered box, then applies the 10-pixel step.
+
+Several tiled windows still share the usable width. The empty-cell penalty on
+a wide panel is one eighth of the shorter side, not one quarter, so five
+windows on 3440×1440 use two rows instead of one row of full-height strips.
+Two windows stay side by side at full height. The decision is the same bounded
+loop as before. A wide panel does not add a timer, a thread, or a frame.
+Clients are configured to the column, so a lone window is not asked for a
+full 32:9 buffer. No idle CPU or memory figure is claimed.
+
 If a client's minimum exceeds its tile, the tile is not enlarged and
 neighbors are not overlapped. The client remains on the sheet and remains
 focusable. The surface is not cropped. A client that ignores the configure
