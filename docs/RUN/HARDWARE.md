@@ -43,6 +43,10 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 18. [ ] Focus stays on the window that was focused across sheet switches, output changes, and float toggles, unless the binding itself moves focus
 19. [ ] Portrait panel, or an external monitor rotated in the firmware: the picture is upright, `hikaructl outputs` shows a quarter-turn transform, and two tiled windows stack on the tall logical area
 20. [ ] Two monitors side by side: each shows its own workspace; `Super+Alt+` the other workspace focuses that monitor without blanking the first; the pointer and `Super+l` / `Super+h` move focus across; a monitor placed above the other is reached with `Super+k`
+21. [ ] Desktop monitor rotated on a stand: `output CONNECTOR transform 90` (name from `hikaructl outputs`) shows an upright picture. DRM panel orientation does not report that stand rotation
+22. [ ] Two desktop monitors with explicit `position` and `workspace` keep those assignments across reload; a shared workspace name shows its views on the focused output
+23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
+24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from
@@ -85,7 +89,8 @@ the greeter default.
 
 ## Idle
 
-Use production `data/stasis.rune` on the laptop. Use `data/stasis.test.rune`
+Use production `data/stasis.rune` on the laptop. Use `data/stasis.desktop.rune`
+on a desktop that must lock and blank without suspend. Use `data/stasis.test.rune`
 only in a nested session that must not suspend the host.
 
 - [ ] Five minutes idle: session locks

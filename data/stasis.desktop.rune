@@ -1,0 +1,67 @@
+@author "Hikaru"
+@description "Hikaru desktop idle plan for Stasis 1.6.x. Timeouts are sequential. This file does not suspend."
+
+# Desktop machines should lock and blank without sleeping a compile or a
+# download. Copy this file to ~/.config/hikaru/stasis.rune or set
+# HIKARU_STASIS_CONF to its path. Autostart does not select it automatically.
+# The installed laptop plan remains data/stasis.rune, which does suspend.
+#
+# Cumulative idle timeline from last verified compositor idle:
+#   300s lock, +300s display off (10 minutes). No suspend step.
+# Do not copy Hyprland or Sway session-utility examples into this file.
+# Stasis tracks lock via a foreground locker and login1 LockedHint.
+# Hikaru publishes LockedHint only after ext-session-lock-v1 locked.
+# prepare_sleep_command is None: Hikaru owns PrepareForSleep lock via the
+# login1 delay inhibitor. Lid policy is logind and does not apply on a
+# chassis with no lid switch.
+
+default:
+    enable_loginctl_integration true
+    enable_dbus_inhibit true
+    pre_suspend_command None
+    prepare_sleep_command None
+    monitor_media false
+    ignore_remote_media true
+    debounce_seconds 5
+    notify_on_unpause false
+    notify_before_action false
+    low_power_when_idle false
+    inhibit_apps [ ]
+    suspend_inhibit_apps [ ]
+    suspend_inhibit_media [ ]
+
+    lock_screen:
+        timeout 300
+        command "hikaru-lock"
+    end
+
+    dpms:
+        timeout 300
+        command "wlopm --off '*'"
+        resume_command "wlopm --on '*'"
+    end
+
+    ac:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+    end
+
+    battery:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+    end
+end

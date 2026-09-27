@@ -20,7 +20,8 @@ required for sanitizer linking on some toolchains.
 
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
 `hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
-`/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`, and example session
+`/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`,
+`/etc/hikaru/stasis.desktop.rune`, and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
 not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
 provided.
