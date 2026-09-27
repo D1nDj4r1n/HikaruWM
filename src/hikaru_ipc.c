@@ -39,6 +39,7 @@ static const char *mode_name(enum hikaru_input_mode mode) {
     case HIKARU_MODE_GROUP: return "group";
     case HIKARU_MODE_SHEET: return "sheet";
     case HIKARU_MODE_WORKSPACE: return "workspace";
+    case HIKARU_MODE_OVERVIEW: return "overview";
     }
     return "unknown";
 }
@@ -49,6 +50,7 @@ static const char *layout_name(enum hikaru_layout_mode layout) {
     case HIKARU_LAYOUT_STACK: return "stack";
     case HIKARU_LAYOUT_FULL: return "full";
     case HIKARU_LAYOUT_GRID: return "grid";
+    case HIKARU_LAYOUT_SCROLL: return "scroll";
     }
     return "unknown";
 }
@@ -132,6 +134,7 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_GROUP_ASSIGN:
     case HIKARU_ACTION_GROUP_TOGGLE:
     case HIKARU_ACTION_LAYOUT_CYCLE:
+    case HIKARU_ACTION_LAYOUT:
     case HIKARU_ACTION_TOGGLE_FLOAT:
     case HIKARU_ACTION_MAXIMIZE:
     case HIKARU_ACTION_FULLSCREEN:
@@ -370,13 +373,13 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             const int scanout_candidate = (view->content_type == 2 || view->content_type == 3) &&
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
-                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d\n",
+                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d\n",
                 view->id, ipc_token(token, view->title, sizeof(view->title), redact),
                 ipc_token(app, view->app_id, sizeof(view->app_id), redact),
                 view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
-                presentation.visible, content, scanout_candidate);
+                presentation.visible, content, scanout_candidate, view->scratchpad_stashed ? 1 : 0);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {

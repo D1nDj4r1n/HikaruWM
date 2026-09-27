@@ -31,8 +31,50 @@ struct hikaru_exec {
  * `*` entirely; fields are not merged. */
 #define HIKARU_MAX_OUTPUT_PROFILES (HIKARU_MAX_OUTPUTS + 1)
 
+enum hikaru_pointer_accel_profile {
+    HIKARU_POINTER_ACCEL_DEFAULT = 0,
+    HIKARU_POINTER_ACCEL_ADAPTIVE,
+    HIKARU_POINTER_ACCEL_FLAT
+};
+
+/* One wildcard plus named libinput devices. A later line for the same name
+ * replaces that profile. Effective settings field-merge global, then `*`,
+ * then the device name. */
+#define HIKARU_MAX_INPUT_PROFILES 16
+#define HIKARU_INPUT_NAME_LEN 128
+
+struct hikaru_input_profile {
+    char name[HIKARU_INPUT_NAME_LEN];
+    bool has_tap;
+    bool tap_to_click;
+    bool has_natural_scroll;
+    bool natural_scroll;
+    bool has_dwt;
+    bool disable_while_typing;
+    bool has_middle;
+    bool middle_emulation;
+    bool has_left_handed;
+    bool left_handed;
+    bool has_accel;
+    double accel;
+    enum hikaru_pointer_accel_profile accel_profile;
+};
+
+struct hikaru_input_settings {
+    bool tap_to_click;
+    bool natural_scroll;
+    bool disable_while_typing;
+    bool middle_emulation;
+    bool has_left_handed;
+    bool left_handed;
+    bool has_pointer_accel;
+    double pointer_accel;
+    enum hikaru_pointer_accel_profile pointer_accel_profile;
+};
+
 struct hikaru_output_profile {
     char name[HIKARU_NAME_LEN];
+    char serial[HIKARU_OUTPUT_SERIAL_LEN];
     bool has_mode;
     int width;
     int height;
@@ -72,6 +114,17 @@ struct hikaru_config {
     bool natural_scroll;
     bool disable_while_typing;
     bool middle_emulation;
+    bool has_pointer_accel;
+    double pointer_accel;
+    enum hikaru_pointer_accel_profile pointer_accel_profile;
+    enum hikaru_shortcut_inhibit shortcut_inhibit;
+    int gamma_temperature;
+    bool allow_tearing;
+    enum hikaru_blur blur;
+    struct hikaru_input_profile input_profiles[HIKARU_MAX_INPUT_PROFILES];
+    int input_profile_count;
+    struct hikaru_window_rule window_rules[HIKARU_MAX_WINDOW_RULES];
+    int window_rule_count;
     struct hikaru_appearance appearance;
     struct hikaru_exec commands[HIKARU_MAX_COMMANDS];
     int command_count;
@@ -92,8 +145,10 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,
     xkb_keysym_t symbol, struct hikaru_action *action);
+/* `serial` may be NULL. A profile serial matches before the connector name.
+ * A serial-specific profile does not apply to a different panel on that connector. */
 const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
-    const char *name);
+    const char *name, const char *serial);
 void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
     const struct hikaru_output_profile *profile);
 /* `uncommitted` is true when Core has not finished a mode for this output.
@@ -102,5 +157,8 @@ void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
 bool hikaru_output_profile_steps(const struct hikaru_output_config *base,
     const struct hikaru_output_profile *profile, bool uncommitted,
     struct hikaru_output_profile_steps *steps);
+/* `device_name` may be NULL. Unset profile fields keep the previous layer. */
+void hikaru_config_input_effective(const struct hikaru_config *config,
+    const char *device_name, struct hikaru_input_settings *out);
 
 #endif

@@ -27,7 +27,7 @@ exposure.
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
-| xdg-activation | `FOCUS_VIEW` only while lock is NORMAL; seat-backed tokens must match this seat | NULL-seat tokens that pass wlroots serial/commit checks can request focus; not a user-consent prompt |
+| xdg-activation | `FOCUS_VIEW` only while lock is NORMAL and the token names this seat | A NULL seat sets urgent and does not move keyboard focus. Not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
 | Memory | ASan/UBSan used against wlroots 0.20.2 | The wlroots/Wayland libraries under test were not rebuilt with sanitizers |
 
@@ -108,12 +108,18 @@ lid/suspend recording. If waylock never presents, logind may sleep after
 
 ## Diagnostic output and client trust
 
-`hikaructl views` includes raw client-supplied titles and app IDs. These may
-contain terminal control bytes or private document names. Escape control bytes
-at the output boundary; use an explicitly selected/redacted diagnostic export.
-An 8192-byte reply also cannot describe every allowed view/surface. Add bounded
-pagination or streaming after asynchronous transport; preserve an explicit
-completion/error marker. Do not silently truncate a supposedly complete dump.
+`hikaructl views` includes client-supplied titles and app IDs. The reply is one
+512 KiB buffer. Each title, app_id, and other client-controlled name is
+percent-encoded so it stays one token: bytes outside printable non-space ASCII,
+plus `%`, `=`, and `\`, become `%XX`. A dump that fits is not silently
+truncated. `hikaructl --redact` replaces those values with `[redacted]` and
+refuses mutation commands. Titles are not redacted by default, because the
+diagnostic needs them. Do not log clipboard contents or screen pixels here.
+
+`zwlr_gamma_control_manager_v1` is filtered from security-context clients, the
+same way output power is. `wp_color_manager_v1` is not capture; sandbox clients
+may bind it for their own buffers. Screencopy remains the controlled SHM path
+and is still not a portal.
 
 Security-context filtering covers marked sandbox clients only. Unmarked
 same-user clients are not isolated by this filter. Locker replacement and IME

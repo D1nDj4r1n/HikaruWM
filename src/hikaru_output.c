@@ -7,7 +7,9 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/render/color.h>
 #include <wlr/render/swapchain.h>
+#include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -606,6 +608,67 @@ static void handle_present(struct wl_listener *listener, void *data) {
     wl_signal_emit_mutable(&binding->adapter->protected_presented, binding);
 }
 
+static struct wlr_color_transform *temperature_transform(struct hikaru_output_adapter *adapter,
+        struct wlr_output *output) {
+    const int temperature = adapter->core->gamma_temperature;
+    if (temperature == 0 || temperature == 6500) {
+        if (adapter->gamma_transform != NULL) {
+            wlr_color_transform_unref(adapter->gamma_transform);
+            adapter->gamma_transform = NULL;
+        }
+        return NULL;
+    }
+    if (adapter->gamma != NULL &&
+        wlr_gamma_control_manager_v1_get_control(adapter->gamma, output) != NULL) {
+        return NULL;
+    }
+    if (adapter->gamma_transform != NULL && adapter->gamma_transform_temperature != temperature) {
+        wlr_color_transform_unref(adapter->gamma_transform);
+        adapter->gamma_transform = NULL;
+    }
+    if (adapter->gamma_transform == NULL) {
+        uint16_t red[256];
+        uint16_t green[256];
+        uint16_t blue[256];
+        if (!hikaru_gamma_ramp(red, green, blue, 256, temperature)) {
+            return NULL;
+        }
+        adapter->gamma_transform = wlr_color_transform_init_lut_3x1d(256, red, green, blue);
+        adapter->gamma_transform_temperature = temperature;
+    }
+    return adapter->gamma_transform;
+}
+
+static bool commit_scene_frame(struct hikaru_output_binding *binding) {
+    const bool tearing = hikaru_tearing_wanted(binding->adapter->core, binding->output_id);
+    struct wlr_color_transform *transform = temperature_transform(binding->adapter, binding->output);
+    if (transform != NULL && binding->output->image_description != NULL) {
+        transform = NULL;
+    }
+    if (!tearing && transform == NULL) {
+        return wlr_scene_output_commit(binding->scene_output, NULL);
+    }
+    struct wlr_output_state state;
+    struct wlr_scene_output_state_options options = {0};
+    bool committed;
+    wlr_output_state_init(&state);
+    options.color_transform = transform;
+    if (!wlr_scene_output_build_state(binding->scene_output, &state, &options)) {
+        wlr_output_state_finish(&state);
+        return wlr_scene_output_commit(binding->scene_output, NULL);
+    }
+    if (tearing) {
+        state.tearing_page_flip = true;
+    }
+    committed = wlr_output_commit_state(binding->output, &state);
+    if (!committed && tearing) {
+        state.tearing_page_flip = false;
+        committed = wlr_output_commit_state(binding->output, &state);
+    }
+    wlr_output_state_finish(&state);
+    return committed;
+}
+
 static void handle_frame(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, frame);
     (void)data;
@@ -617,7 +680,7 @@ static void handle_frame(struct wl_listener *listener, void *data) {
     if (binding->output->needs_frame || pixman_region32_not_empty(&binding->scene_output->damage_ring.current)) {
         binding->rendering_protected = binding->adapter->content_locked &&
             !binding->adapter->content->node.enabled && binding->background->node.enabled;
-        const bool committed = wlr_scene_output_commit(binding->scene_output, NULL);
+        const bool committed = commit_scene_frame(binding);
         binding->rendering_protected = false;
         if (!committed) {
             fail_adapter(binding->adapter, "rendering or committing a frame");
@@ -753,7 +816,8 @@ void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter) {
             output->state != HIKARU_OUTPUT_CREATED) {
             continue;
         }
-        profile = hikaru_config_find_output(adapter->config, output->name);
+        profile = hikaru_config_find_output(adapter->config, output->name,
+            output->serial[0] != '\0' ? output->serial : NULL);
         if (profile == NULL) {
             continue;
         }
@@ -834,8 +898,13 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
         .enabled = true
     };
     const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    if (output->serial != NULL && output->serial[0] != '\0') {
+        hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
+    }
+    const char *serial = output_index >= 0 && adapter->core->outputs[output_index].serial[0] != '\0' ?
+        adapter->core->outputs[output_index].serial : NULL;
     const struct hikaru_output_profile *profile = adapter->config == NULL || output_index < 0 ?
-        NULL : hikaru_config_find_output(adapter->config, output->name);
+        NULL : hikaru_config_find_output(adapter->config, output->name, serial);
     if (profile != NULL && output_index >= 0) {
         if (apply_profile_config(adapter, output_index, &config, profile, true) || adapter->failed) {
             return;
@@ -981,6 +1050,10 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
 }
 
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
+    if (adapter->gamma_transform != NULL) {
+        wlr_color_transform_unref(adapter->gamma_transform);
+        adapter->gamma_transform = NULL;
+    }
     wl_list_remove(&adapter->new_output.link);
     wl_list_init(&adapter->new_output.link);
     wl_list_remove(&adapter->backend_destroy.link);

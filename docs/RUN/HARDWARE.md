@@ -48,6 +48,10 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
 24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
 25. [ ] Ultrawide (wider than 16:9): one tiled Ghostty is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
+26. [ ] A background window mapping while Ghostty is focused does not take the keyboard; the urgent color is available when `border` is greater than 0. A dialog of the focused window does take the keyboard. Super+Return still focuses the new terminal
+27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off Ghostty unless Firefox was the launched client
+28. [ ] `output CONNECTOR serial SERIAL` still applies after the cable moves to another connector. A different panel on the old connector does not inherit that mode
+29. [ ] `pointer-accel` and `pointer-accel-profile flat` change a mouse and a touchpad. `shortcuts-inhibit fullscreen` lets a fullscreen client take Super and leaves Super to Hikaru otherwise
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from
@@ -131,6 +135,23 @@ only in a nested session that must not suspend the host.
 - [ ] wbg shows the local wallpaper or the compositor background if missing
 - [ ] Clean logout tears down Stasis and wbg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path
+
+## Session gaps
+
+These follow ADR 0011. None of them has a physical run.
+
+- [ ] Super+Alt+s, t, f, g, and c select split, stack, full, grid, and scroll on the focused sheet
+- [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
+- [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
+- [ ] `focus-border 1` with `border 0` draws only on the focused view
+- [ ] Super+r paints that border with the urgent color and Escape clears it
+- [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
+- [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view
+- [ ] wlsunset changes the panel through gamma control, and a security-context client cannot bind that global
+- [ ] `allow-tearing on` during fullscreen video does not fail the output if the backend rejects tearing
+- [ ] An `input` line for one device name changes that device and leaves another pointer alone
+- [ ] `animation-ms 0` does not schedule frames while the desktop is idle
+- [ ] `blur dim` only changes unfocused window opacity
 
 ## PowerTOP
 

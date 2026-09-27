@@ -160,8 +160,13 @@ output HDMI-A-1 mode 2560x1440@144 position 1080,0 workspace default
 ```
 
 `DP-1` is the connector name from `hikaructl outputs`. A line for one name
-replaces `output *` rather than merging fields. Omitted fields keep the
-detected mode on connect and the current mode on reload. `Super+Alt+1..4`
+replaces `output *` rather than merging fields. `serial` matches that panel
+after the connector name changes. Omitted fields keep the detected mode on
+connect and the current mode on reload. A new toplevel takes the keyboard
+when it is the first window, a dialog of the focused window, or the client
+started by Super+Return or `exec`. Other new windows are marked urgent.
+`window-rule` places by `app_id`. `pointer-accel` is optional.
+`shortcuts-inhibit` defaults to `on`. `Super+Alt+1..4`
 focuses the output already showing that workspace. Moving the pointer onto
 another output focuses it. `Super+h/j/k/l` crosses onto a neighboring output.
 Physical multi-monitor use is not certified.
@@ -227,7 +232,7 @@ installed wallpaper path.
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |
 | [docs/TDR/RUNTIME.md](docs/TDR/RUNTIME.md) | Runtime, layout, and reload |
-| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md) and [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md) |
+| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), and [session gaps](docs/ADR/0011-SESSION-GAPS.md) |
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |

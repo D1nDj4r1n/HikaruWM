@@ -22,7 +22,10 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `layout`, `workspace`, `bind`, `border`, `gap-inner`, `gap-outer`,
 `color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
 `color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
-`natural-scroll`, `disable-while-typing`, `middle-emulation`.
+`natural-scroll`, `disable-while-typing`, `middle-emulation`,
+`pointer-accel`, `pointer-accel-profile`, `shortcuts-inhibit`,
+`window-rule`, `output` (including `serial`), `focus-border`,
+`animation-ms`, `allow-tearing`, `blur`, `gamma-temperature`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
 configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
@@ -48,13 +51,16 @@ Default bindings:
 | XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
 | Super+q, Super+Shift+q | Close the focused view |
 | Super+Shift+space, Super+s | Toggle floating |
-| Super+space, Super+c | Cycle layout |
+| Super+space, Super+c | Cycle layout (split, stack, full, grid, scroll) |
+| Super+Alt+s / t / f / g / c | Select split, stack, full, grid, or scroll on the focused sheet |
 | Super+f | Fullscreen |
 | Super+h/j/k/l | Spatial focus left/down/up/right |
 | Super+Shift+h/j/k/l | Spatial move |
 | Super+1..9 | Sheets |
 | Super+Shift+1..9 | Move the focused view to that sheet |
 | Super+r | Resize mode |
+| Super+minus | Toggle the scratchpad |
+| Super+o | Workspace overview |
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |

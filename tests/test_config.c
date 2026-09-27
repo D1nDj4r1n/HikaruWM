@@ -22,7 +22,25 @@ static void test_defaults_and_parse(void) {
     struct hikaru_action action = {0};
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
     assert(action.type == HIKARU_ACTION_TERMINAL);
-    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_OVERVIEW);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_minus, &action));
+    assert(action.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_s, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_SPLIT);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_t, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_STACK);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_f, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_FULL);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_g, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_GRID);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_c, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_SCROLL);
+    assert(config.appearance.focus_border_px == 1);
+    assert(config.appearance.animation_ms == 0);
+    assert(!config.allow_tearing);
+    assert(config.blur == HIKARU_BLUR_OFF);
+    assert(config.gamma_temperature == 0);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
@@ -177,11 +195,11 @@ static void test_output_profiles(void) {
         "output HDMI-A-1 mode 2560x1440@144 position 0,0 transform normal workspace development\n"
         "output DP-2 mode 1920x1080@59.94 position 2560,0 transform 270 enable\n"
         "output eDP-1 disable workspace default\n"));
-    star = hikaru_config_find_output(&config, "HDMI-A-2");
+    star = hikaru_config_find_output(&config, "HDMI-A-2", NULL);
     assert(star != NULL && strcmp(star->name, "*") == 0);
     assert(star->has_scale && star->scale == 2.0f);
     assert(star->has_transform && star->transform == HIKARU_TRANSFORM_90);
-    named = hikaru_config_find_output(&config, "DP-1");
+    named = hikaru_config_find_output(&config, "DP-1", NULL);
     assert(named != NULL && strcmp(named->name, "DP-1") == 0);
     assert(!named->has_scale && !named->has_transform && named->enabled < 0);
     overlaid = base;
@@ -189,21 +207,21 @@ static void test_output_profiles(void) {
     assert(overlaid.scale == 1.0f && overlaid.transform == HIKARU_TRANSFORM_NORMAL && overlaid.enabled);
     hikaru_output_config_apply_profile(&overlaid, star);
     assert(overlaid.scale == 2.0f && overlaid.transform == HIKARU_TRANSFORM_90);
-    named = hikaru_config_find_output(&config, "HDMI-A-1");
+    named = hikaru_config_find_output(&config, "HDMI-A-1", NULL);
     assert(named->has_mode && named->width == 2560 && named->height == 1440);
     assert(named->refresh_mhz == 144000 && named->has_position && named->x == 0 && named->y == 0);
     assert(strcmp(named->workspace, "development") == 0);
-    named = hikaru_config_find_output(&config, "DP-2");
+    named = hikaru_config_find_output(&config, "DP-2", NULL);
     assert(named->refresh_mhz == 59940 && named->transform == HIKARU_TRANSFORM_270 && named->enabled == 1);
-    named = hikaru_config_find_output(&config, "eDP-1");
+    named = hikaru_config_find_output(&config, "eDP-1", NULL);
     assert(named->enabled == 0 && strcmp(named->workspace, "default") == 0);
 
     assert(hikaru_config_parse(&config, "output * transform 90\noutput * scale 1.5\n"));
-    star = hikaru_config_find_output(&config, "DP-9");
+    star = hikaru_config_find_output(&config, "DP-9", NULL);
     assert(star != NULL && star->has_scale && !star->has_transform && star->scale == 1.5f);
     assert(config.output_profile_count == 1);
     assert(hikaru_config_parse(&config, "output DP-1 workspace missing\n"));
-    named = hikaru_config_find_output(&config, "DP-1");
+    named = hikaru_config_find_output(&config, "DP-1", NULL);
     assert(named != NULL && strcmp(named->workspace, "missing") == 0);
 
     assert(!hikaru_config_parse(&config, "output\n"));
@@ -252,7 +270,7 @@ static void test_output_profiles(void) {
         assert(hikaru_state_detect_output(&state, "DP-1"));
         output_id = state.outputs[0].id;
         assert(hikaru_state_create_output(&state, output_id));
-        named = hikaru_config_find_output(&config, "DP-1");
+        named = hikaru_config_find_output(&config, "DP-1", NULL);
         assert(hikaru_output_profile_steps(&base, named, true, &steps));
         assert(steps.has_second && steps.first.enabled && !steps.second.enabled);
         assert(steps.first.transform == HIKARU_TRANSFORM_90 && steps.first.custom_position);
@@ -282,7 +300,7 @@ static void test_output_profiles(void) {
         };
         hikaru_state_init(&state);
         assert(hikaru_state_add_output(&state, "HDMI-A-1", 1920, 1080));
-        named = hikaru_config_find_output(&config, "HDMI-A-1");
+        named = hikaru_config_find_output(&config, "HDMI-A-1", NULL);
         assert(hikaru_output_profile_steps(&current, named, false, &steps));
         assert(!steps.has_second && steps.first.enabled && steps.first.custom_position);
         assert(steps.first.y == 1080 && steps.first.transform == HIKARU_TRANSFORM_NORMAL);
@@ -299,7 +317,7 @@ static void test_output_profiles(void) {
         };
         hikaru_state_init(&state);
         assert(hikaru_state_add_output(&state, "HDMI-A-1", 2560, 1440));
-        named = hikaru_config_find_output(&config, "HDMI-A-1");
+        named = hikaru_config_find_output(&config, "HDMI-A-1", NULL);
         assert(hikaru_output_profile_steps(&current, named, false, &steps));
         assert(steps.has_second && steps.first.enabled && !steps.second.enabled);
         assert(steps.first.transform == HIKARU_TRANSFORM_90);
@@ -450,14 +468,187 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
+    assert(config.command_count == 8);
+    assert(config.appearance.focus_border_px == 1);
+    assert(config.appearance.animation_ms == 0);
+    assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_minus, &action));
+    assert(action.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_s, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_SPLIT);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_t, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_STACK);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_f, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_FULL);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_g, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_GRID);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_c, &action));
+    assert(action.type == HIKARU_ACTION_LAYOUT && action.target_id == HIKARU_LAYOUT_SCROLL);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_OVERVIEW);
     hikaru_state_init(&state);
     assert(hikaru_config_apply_state(&config, &state));
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_session_policies(void) {
+    struct hikaru_config config;
+    const struct hikaru_output_profile *profile;
+    hikaru_state state;
+    struct hikaru_change_set changes;
+
+    hikaru_config_defaults(&config);
+    assert(!config.has_pointer_accel);
+    assert(config.pointer_accel_profile == HIKARU_POINTER_ACCEL_DEFAULT);
+    assert(config.shortcut_inhibit == HIKARU_SHORTCUT_INHIBIT_ON);
+    assert(config.window_rule_count == 0);
+    assert(hikaru_config_parse(&config,
+        "workspace default\n"
+        "workspace research\n"
+        "pointer-accel -0.25\n"
+        "pointer-accel-profile flat\n"
+        "shortcuts-inhibit fullscreen\n"
+        "window-rule firefox workspace research sheet 2 floating\n"
+        "window-rule org.gnome.Nautilus tiled\n"
+        "output DP-1 mode 1920x1080\n"
+        "output HDMI-A-1 serial ABC123 mode 3440x1440 workspace research\n"));
+    assert(config.has_pointer_accel && config.pointer_accel == -0.25);
+    assert(config.pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT);
+    assert(config.shortcut_inhibit == HIKARU_SHORTCUT_INHIBIT_FULLSCREEN);
+    assert(config.window_rule_count == 2);
+    assert(strcmp(config.window_rules[0].app_id, "firefox") == 0);
+    assert(strcmp(config.window_rules[0].workspace, "research") == 0);
+    assert(config.window_rules[0].sheet_ordinal == 1);
+    assert(config.window_rules[0].arrangement == HIKARU_RULE_ARRANGE_FLOATING);
+    assert(config.window_rules[1].arrangement == HIKARU_RULE_ARRANGE_TILED);
+    assert(config.window_rules[1].workspace[0] == '\0');
+    profile = hikaru_config_find_output(&config, "HDMI-A-1", NULL);
+    assert(profile == NULL || strcmp(profile->name, "HDMI-A-1") != 0 || profile->serial[0] == '\0');
+    profile = hikaru_config_find_output(&config, "DP-2", "ABC123");
+    assert(profile != NULL && strcmp(profile->serial, "ABC123") == 0);
+    assert(profile->width == 3440 && strcmp(profile->workspace, "research") == 0);
+    profile = hikaru_config_find_output(&config, "HDMI-A-1", "other");
+    assert(profile == NULL);
+    profile = hikaru_config_find_output(&config, "DP-1", "ABC123");
+    assert(profile != NULL && strcmp(profile->serial, "ABC123") == 0);
+    profile = hikaru_config_find_output(&config, "DP-1", NULL);
+    assert(profile != NULL && strcmp(profile->name, "DP-1") == 0 && profile->serial[0] == '\0');
+    assert(hikaru_config_parse(&config,
+        "output DP-1 mode 1920x1080\n"
+        "output DP-1 serial ABC123 mode 3440x1440\n"));
+    assert(config.output_profile_count == 2);
+    assert(hikaru_config_parse(&config, "output DP-1 serial ABC123 mode 1x1\noutput HDMI-A-1 serial ABC123 mode 2x2\n"));
+    assert(config.output_profile_count == 1);
+    profile = hikaru_config_find_output(&config, "eDP-1", "ABC123");
+    assert(profile != NULL && profile->width == 2);
+    assert(!hikaru_config_parse(&config, "pointer-accel 1.5\n"));
+    assert(!hikaru_config_parse(&config, "pointer-accel-profile custom\n"));
+    assert(!hikaru_config_parse(&config, "shortcuts-inhibit maybe\n"));
+    assert(!hikaru_config_parse(&config, "window-rule firefox\n"));
+    assert(!hikaru_config_parse(&config, "window-rule firefox workspace missing\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 serial\n"));
+    hikaru_state_init(&state);
+    assert(hikaru_config_parse(&config,
+        "workspace default\n"
+        "workspace research\n"
+        "shortcuts-inhibit off\n"
+        "window-rule firefox workspace research floating\n"));
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(state.shortcut_inhibit == HIKARU_SHORTCUT_INHIBIT_OFF);
+    assert(state.window_rule_count == 1);
+    assert(!hikaru_shortcut_inhibit_allowed(&state, true));
+    state.shortcut_inhibit = HIKARU_SHORTCUT_INHIBIT_FULLSCREEN;
+    assert(hikaru_shortcut_inhibit_allowed(&state, true));
+    assert(!hikaru_shortcut_inhibit_allowed(&state, false));
+    state.shortcut_inhibit = HIKARU_SHORTCUT_INHIBIT_ON;
+    assert(hikaru_shortcut_inhibit_allowed(&state, false));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_set_output_serial(&state, state.outputs[0].id, "ABC123"));
+    assert(strcmp(state.outputs[0].serial, "ABC123") == 0);
+    assert(hikaru_state_add_view(&state, "editor", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_add_view(&state, "browser", 0, 0));
+    assert(hikaru_state_view_app_id(&state, state.views[1].id, "firefox", &changes));
+    assert(state.views[1].workspace_index == 1);
+    assert(state.views[1].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.focus.view_index == 0);
+    assert(changes.flags & HIKARU_CHANGE_VIEWS);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_session_gaps(void) {
+    struct hikaru_config config;
+    struct hikaru_input_settings other;
+    struct hikaru_input_settings named;
+    struct hikaru_input_settings replaced;
+    hikaru_state state;
+
+    hikaru_config_defaults(&config);
+    assert(hikaru_config_parse(&config,
+        "focus-border 3\n"
+        "animation-ms 120\n"
+        "allow-tearing on\n"
+        "blur dim\n"
+        "gamma-temperature 4000\n"
+        "layout scroll\n"
+        "pointer-accel 0.5\n"
+        "pointer-accel-profile adaptive\n"
+        "tap-to-click on\n"
+        "input * tap off accel -0.2\n"
+        "input \"Logitech MX Master\" left-handed on accel 0.1 accel-profile flat\n"));
+    assert(config.appearance.focus_border_px == 3);
+    assert(config.appearance.animation_ms == 120);
+    assert(config.allow_tearing);
+    assert(config.blur == HIKARU_BLUR_DIM);
+    assert(config.gamma_temperature == 4000);
+    assert(config.layout == HIKARU_LAYOUT_SCROLL);
+    hikaru_config_input_effective(&config, "Other Mouse", &other);
+    assert(!other.tap_to_click);
+    assert(other.has_pointer_accel && other.pointer_accel == -0.2);
+    assert(other.pointer_accel_profile == HIKARU_POINTER_ACCEL_ADAPTIVE);
+    assert(!other.has_left_handed);
+    hikaru_config_input_effective(&config, "Logitech MX Master", &named);
+    assert(!named.tap_to_click);
+    assert(named.has_left_handed && named.left_handed);
+    assert(named.has_pointer_accel && named.pointer_accel == 0.1);
+    assert(named.pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT);
+    assert(hikaru_config_parse(&config,
+        "input * tap off\n"
+        "input * natural-scroll off\n"));
+    hikaru_config_input_effective(&config, "Other Mouse", &replaced);
+    assert(replaced.tap_to_click);
+    assert(!replaced.natural_scroll);
+    assert(!replaced.has_pointer_accel);
+    hikaru_state_init(&state);
+    assert(hikaru_config_parse(&config,
+        "focus-border 4\n"
+        "animation-ms 0\n"
+        "allow-tearing off\n"
+        "blur off\n"
+        "gamma-temperature 0\n"
+        "layout scroll\n"));
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(state.appearance.focus_border_px == 4);
+    assert(state.appearance.animation_ms == 0);
+    assert(!state.allow_tearing);
+    assert(state.blur == HIKARU_BLUR_OFF);
+    assert(state.gamma_temperature == 0);
+    assert(state.sheets[0].layout == HIKARU_LAYOUT_SCROLL);
+    assert(!hikaru_config_parse(&config, "focus-border 33\n"));
+    assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
+    assert(!hikaru_config_parse(&config, "blur gaussian\n"));
+    assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    assert(!hikaru_config_parse(&config, "allow-tearing maybe\n"));
+    assert(!hikaru_config_parse(&config, "input \"unterminated\n"));
+    assert(!hikaru_config_parse(&config, "input * accel 2\n"));
     assert(hikaru_state_is_valid(&state));
 }
 
 int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_output_profiles();
+    test_session_policies();
+    test_session_gaps();
     test_apply_and_reload_bounds();
     test_reload_scope();
     test_load_file_boundaries();
