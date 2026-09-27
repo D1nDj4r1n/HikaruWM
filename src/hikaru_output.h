@@ -16,9 +16,11 @@ struct wlr_scene;
 struct wlr_scene_output;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
+struct hikaru_config;
 
 struct hikaru_output_adapter {
     hikaru_state *core;
+    const struct hikaru_config *config;
     struct wl_display *display;
     struct wlr_allocator *allocator;
     struct wlr_renderer *renderer;
@@ -79,5 +81,6 @@ void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter);
 bool hikaru_output_is_protected(const struct hikaru_output_binding *binding);
 bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled);
 bool hikaru_output_set_power(struct hikaru_output_adapter *adapter, int output_id, bool powered);
+void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter);
 
 #endif

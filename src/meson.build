@@ -82,19 +82,6 @@ if hikaru_has_xwayland
   hikaru_wlroots_args += ['-DHIKARU_HAS_XWAYLAND']
 endif
 
-hikaru_output = static_library(
-  'hikaru_output',
-  'hikaru_output.c',
-  output_power_header,
-  dependencies: [hikaru_dep, wayland_server_dep, wlroots_dep, pixman_dep],
-  c_args: hikaru_wlroots_args
-)
-hikaru_output_dep = declare_dependency(
-  link_with: hikaru_output,
-  dependencies: [hikaru_dep, wayland_server_dep, wlroots_dep, pixman_dep],
-  compile_args: hikaru_wlroots_args
-)
-
 hikaru_config = static_library(
   'hikaru_config',
   'hikaru_config.c',
@@ -104,6 +91,19 @@ hikaru_config = static_library(
 hikaru_config_dep = declare_dependency(
   link_with: hikaru_config,
   dependencies: [hikaru_dep, xkb_dep]
+)
+
+hikaru_output = static_library(
+  'hikaru_output',
+  'hikaru_output.c',
+  output_power_header,
+  dependencies: [hikaru_dep, hikaru_config_dep, wayland_server_dep, wlroots_dep, pixman_dep],
+  c_args: hikaru_wlroots_args
+)
+hikaru_output_dep = declare_dependency(
+  link_with: hikaru_output,
+  dependencies: [hikaru_dep, hikaru_config_dep, wayland_server_dep, wlroots_dep, pixman_dep],
+  compile_args: hikaru_wlroots_args
 )
 
 wayland_protocols = dependency('wayland-protocols')
@@ -342,7 +342,10 @@ install_data(
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
-  meson.project_source_root() / 'data' / 'stasis.rune',
+  [
+    meson.project_source_root() / 'data' / 'stasis.rune',
+    meson.project_source_root() / 'data' / 'stasis.desktop.rune'
+  ],
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(

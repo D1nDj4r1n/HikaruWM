@@ -29,7 +29,7 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
-    assert(config.command_count == 5);
+    assert(config.command_count == 8);
     assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
     assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
@@ -41,6 +41,17 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessDown, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 4);
+    assert(strcmp(config.commands[5].argv[0], "wpctl") == 0);
+    assert(strcmp(config.commands[5].argv[2], "@DEFAULT_AUDIO_SINK@") == 0);
+    assert(strcmp(config.commands[5].argv[3], "5%+") == 0);
+    assert(strcmp(config.commands[6].argv[3], "5%-") == 0);
+    assert(strcmp(config.commands[7].argv[1], "set-mute") == 0);
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioRaiseVolume, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 5);
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioLowerVolume, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 6);
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_Print, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 2);
@@ -119,6 +130,7 @@ static void test_defaults_and_parse(void) {
     assert(!hikaru_config_parse(&config, "font JetBrainsMono\n"));
     assert(!hikaru_config_parse(&config, "unknown-key value\n"));
     assert(!hikaru_config_parse(&config, "layout spiral\n"));
+    assert(strstr(config.error, "grid") != NULL);
     const char *bad_numbers[] = {
         "repeat-rate text\n", "repeat-rate\n", "repeat-rate 201\n",
         "repeat-delay 10ms\n", "repeat-delay -1\n", "sheets 3junk\n",
@@ -129,6 +141,175 @@ static void test_defaults_and_parse(void) {
     }
     assert(hikaru_config_parse(&config, "repeat-rate 0\nrepeat-delay 2000\nsheets 1\n"));
     assert(config.repeat_rate == 0 && config.repeat_delay == 2000 && config.sheets_per_workspace == 1);
+}
+
+static bool finish_output_config(hikaru_state *state, int output_id,
+        const struct hikaru_output_config *config) {
+    struct hikaru_change_set changes;
+    if (!hikaru_state_prepare_output(state, output_id, config, &changes)) {
+        return false;
+    }
+    if (changes.flags == 0 || changes.flags == HIKARU_CHANGE_OUTPUT_LAYOUT) {
+        return true;
+    }
+    return changes.flags == HIKARU_CHANGE_OUTPUT_CONFIGURE &&
+        hikaru_state_finish_output(state, &changes, true);
+}
+
+static void test_output_profiles(void) {
+    struct hikaru_config config;
+    struct hikaru_output_config base = {
+        .width = 1920, .height = 1080, .refresh_mhz = 60000, .scale = 1.0f,
+        .transform = HIKARU_TRANSFORM_NORMAL, .enabled = true
+    };
+    struct hikaru_output_config overlaid;
+    struct hikaru_output_profile_steps steps;
+    const struct hikaru_output_profile *star;
+    const struct hikaru_output_profile *named;
+    char many[768];
+    size_t used = 0;
+
+    assert(hikaru_config_parse(&config,
+        "workspace default\n"
+        "workspace development\n"
+        "output * scale 2 transform 90\n"
+        "output DP-1\n"
+        "output HDMI-A-1 mode 2560x1440@144 position 0,0 transform normal workspace development\n"
+        "output DP-2 mode 1920x1080@59.94 position 2560,0 transform 270 enable\n"
+        "output eDP-1 disable workspace default\n"));
+    star = hikaru_config_find_output(&config, "HDMI-A-2");
+    assert(star != NULL && strcmp(star->name, "*") == 0);
+    assert(star->has_scale && star->scale == 2.0f);
+    assert(star->has_transform && star->transform == HIKARU_TRANSFORM_90);
+    named = hikaru_config_find_output(&config, "DP-1");
+    assert(named != NULL && strcmp(named->name, "DP-1") == 0);
+    assert(!named->has_scale && !named->has_transform && named->enabled < 0);
+    overlaid = base;
+    hikaru_output_config_apply_profile(&overlaid, named);
+    assert(overlaid.scale == 1.0f && overlaid.transform == HIKARU_TRANSFORM_NORMAL && overlaid.enabled);
+    hikaru_output_config_apply_profile(&overlaid, star);
+    assert(overlaid.scale == 2.0f && overlaid.transform == HIKARU_TRANSFORM_90);
+    named = hikaru_config_find_output(&config, "HDMI-A-1");
+    assert(named->has_mode && named->width == 2560 && named->height == 1440);
+    assert(named->refresh_mhz == 144000 && named->has_position && named->x == 0 && named->y == 0);
+    assert(strcmp(named->workspace, "development") == 0);
+    named = hikaru_config_find_output(&config, "DP-2");
+    assert(named->refresh_mhz == 59940 && named->transform == HIKARU_TRANSFORM_270 && named->enabled == 1);
+    named = hikaru_config_find_output(&config, "eDP-1");
+    assert(named->enabled == 0 && strcmp(named->workspace, "default") == 0);
+
+    assert(hikaru_config_parse(&config, "output * transform 90\noutput * scale 1.5\n"));
+    star = hikaru_config_find_output(&config, "DP-9");
+    assert(star != NULL && star->has_scale && !star->has_transform && star->scale == 1.5f);
+    assert(config.output_profile_count == 1);
+    assert(hikaru_config_parse(&config, "output DP-1 workspace missing\n"));
+    named = hikaru_config_find_output(&config, "DP-1");
+    assert(named != NULL && strcmp(named->workspace, "missing") == 0);
+
+    assert(!hikaru_config_parse(&config, "output\n"));
+    assert(strstr(config.error, "output name") != NULL);
+    assert(!hikaru_config_parse(&config, "output DP-1 mode\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 mode 1920x1080 mode 1280x720\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 scale 9\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 transform sideways\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 position 40000,0\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 enable disable\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 workspace\n"));
+    assert(!hikaru_config_parse(&config, "output DP-1 foo\n"));
+    for (int index = 0; index < HIKARU_MAX_OUTPUT_PROFILES; ++index) {
+        const int wrote = snprintf(many + used, sizeof(many) - used, "output OUT-%d scale 1\n", index);
+        assert(wrote > 0 && used + (size_t)wrote < sizeof(many));
+        used += (size_t)wrote;
+    }
+    assert(hikaru_config_parse(&config, many));
+    assert(config.output_profile_count == HIKARU_MAX_OUTPUT_PROFILES);
+    assert(used + 24 < sizeof(many));
+    assert(snprintf(many + used, sizeof(many) - used, "output EXTRA scale 1\n") > 0);
+    assert(!hikaru_config_parse(&config, many));
+    assert(strstr(config.error, "too many") != NULL);
+
+    {
+        struct hikaru_output_profile bad = {0};
+        bad.enabled = -1;
+        bad.has_mode = true;
+        bad.width = 1;
+        bad.height = 1;
+        bad.has_scale = true;
+        bad.scale = 8.0f;
+        assert(!hikaru_output_profile_steps(&base, &bad, false, &steps));
+    }
+
+    assert(hikaru_config_parse(&config,
+        "workspace default\nworkspace development\n"
+        "output DP-1 transform 90 position 1920,0 disable workspace development\n"));
+    {
+        hikaru_state state;
+        struct hikaru_change_set ignored;
+        int output_id;
+        int development = -1;
+        hikaru_state_init(&state);
+        assert(hikaru_config_apply_state(&config, &state));
+        assert(hikaru_state_detect_output(&state, "DP-1"));
+        output_id = state.outputs[0].id;
+        assert(hikaru_state_create_output(&state, output_id));
+        named = hikaru_config_find_output(&config, "DP-1");
+        assert(hikaru_output_profile_steps(&base, named, true, &steps));
+        assert(steps.has_second && steps.first.enabled && !steps.second.enabled);
+        assert(steps.first.transform == HIKARU_TRANSFORM_90 && steps.first.custom_position);
+        assert(!hikaru_state_prepare_output(&state, output_id, &steps.second, &ignored));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_CREATED);
+        assert(finish_output_config(&state, output_id, &steps.first));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+        assert(state.outputs[0].transform == HIKARU_TRANSFORM_90);
+        assert(finish_output_config(&state, output_id, &steps.second));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_DISABLED);
+        assert(state.outputs[0].layout_explicit && state.outputs[0].layout_x == 1920);
+        for (int index = 0; index < state.workspace_count; ++index) {
+            if (strcmp(state.workspaces[index].name, "development") == 0) {
+                development = index;
+            }
+        }
+        assert(development > 0);
+        assert(hikaru_state_reassign_output_workspace(&state, 0, development));
+        assert(state.outputs[0].workspace_index == development);
+    }
+
+    assert(hikaru_config_parse(&config, "output HDMI-A-1 position 0,1080\n"));
+    {
+        hikaru_state state;
+        struct hikaru_output_config current = {
+            .width = 1920, .height = 1080, .scale = 1.0f, .enabled = true
+        };
+        hikaru_state_init(&state);
+        assert(hikaru_state_add_output(&state, "HDMI-A-1", 1920, 1080));
+        named = hikaru_config_find_output(&config, "HDMI-A-1");
+        assert(hikaru_output_profile_steps(&current, named, false, &steps));
+        assert(!steps.has_second && steps.first.enabled && steps.first.custom_position);
+        assert(steps.first.y == 1080 && steps.first.transform == HIKARU_TRANSFORM_NORMAL);
+        assert(finish_output_config(&state, state.outputs[0].id, &steps.first));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+        assert(state.outputs[0].layout_explicit && state.outputs[0].layout_y == 1080);
+    }
+
+    assert(hikaru_config_parse(&config, "output HDMI-A-1 transform 90 disable\n"));
+    {
+        hikaru_state state;
+        struct hikaru_output_config current = {
+            .width = 2560, .height = 1440, .scale = 1.0f, .enabled = true
+        };
+        hikaru_state_init(&state);
+        assert(hikaru_state_add_output(&state, "HDMI-A-1", 2560, 1440));
+        named = hikaru_config_find_output(&config, "HDMI-A-1");
+        assert(hikaru_output_profile_steps(&current, named, false, &steps));
+        assert(steps.has_second && steps.first.enabled && !steps.second.enabled);
+        assert(steps.first.transform == HIKARU_TRANSFORM_90);
+        assert(finish_output_config(&state, state.outputs[0].id, &steps.first));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+        assert(state.outputs[0].transform == HIKARU_TRANSFORM_90);
+        assert(finish_output_config(&state, state.outputs[0].id, &steps.second));
+        assert(state.outputs[0].state == HIKARU_OUTPUT_DISABLED);
+        assert(state.outputs[0].transform == HIKARU_TRANSFORM_90);
+    }
 }
 
 static void test_apply_and_reload_bounds(void) {
@@ -257,12 +438,17 @@ static void test_sample_configuration(const char *path) {
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
-    assert(action.type == HIKARU_ACTION_EXEC);
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
     assert(strcmp(config.commands[action.target_id].argv[0], "brightnessctl") == 0);
     assert(strcmp(config.commands[action.target_id].argv[2], "+5%") == 0);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessDown, &action));
-    assert(action.type == HIKARU_ACTION_EXEC);
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 4);
     assert(strcmp(config.commands[action.target_id].argv[2], "5%-") == 0);
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioRaiseVolume, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 5);
+    assert(strcmp(config.commands[action.target_id].argv[0], "wpctl") == 0);
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
     hikaru_state_init(&state);
     assert(hikaru_config_apply_state(&config, &state));
@@ -271,6 +457,7 @@ static void test_sample_configuration(const char *path) {
 
 int main(int argc, char **argv) {
     test_defaults_and_parse();
+    test_output_profiles();
     test_apply_and_reload_bounds();
     test_reload_scope();
     test_load_file_boundaries();

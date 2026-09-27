@@ -70,7 +70,7 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
 | `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend` | session helpers |
-| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune` | sample config and idle policy |
+| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune` | sample config, laptop idle policy, desktop idle policy |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
@@ -151,11 +151,29 @@ Each connected output takes the next free workspace. The sample configuration
 defines four, so a second screen shows a different workspace from the first.
 The first modeset keeps the panel transform reported by the backend. A
 portrait panel stays portrait: logical width and height swap for a quarter
-turn, and the grid uses that rectangle. `Super+Alt+1..4` focuses the output
-already showing that workspace. Moving the pointer onto another output focuses
-it. `Super+h/j/k/l` crosses onto a neighboring output. Placing one output
-above another is an explicit layout position. Physical multi-monitor use is
-not certified.
+turn, and the grid uses that rectangle. A desktop monitor turned on its stand
+does not report that rotation. Set it in configuration:
+
+```
+output DP-1 transform 90 position 0,0 workspace development
+output HDMI-A-1 mode 2560x1440@144 position 1080,0 workspace default
+```
+
+`DP-1` is the connector name from `hikaructl outputs`. A line for one name
+replaces `output *` rather than merging fields. Omitted fields keep the
+detected mode on connect and the current mode on reload. `Super+Alt+1..4`
+focuses the output already showing that workspace. Moving the pointer onto
+another output focuses it. `Super+h/j/k/l` crosses onto a neighboring output.
+Physical multi-monitor use is not certified.
+
+Audio keys run `wpctl` on `@DEFAULT_AUDIO_SINK@` when PipeWire's `wpctl` is
+installed. Brightness keys still run `brightnessctl`. A missing tool is logged
+and is not fatal.
+
+`stasis.rune` is the laptop idle plan: lock, display off, then suspend.
+`stasis.desktop.rune` locks and blanks and does not suspend. Autostart keeps
+using `stasis.rune` until that file is replaced or `HIKARU_STASIS_CONF` points
+at the desktop plan. This is not a daily-driver certification.
 
 The full binding list, lock behavior, and external helpers are in
 [docs/RUN/SESSION.md](docs/RUN/SESSION.md).
@@ -165,7 +183,11 @@ The full binding list, lock behavior, and external helpers are in
 The default layout is an adaptive grid. Rows and columns come from the usable
 logical area, the tiled count, and a minimum tile of 160 logical pixels.
 Extra tiled views stay on the same sheet and are reached from the keyboard.
-One tiled window fills the usable area and is not fullscreen. Layout cycle
+One tiled window fills the usable area on a 16:9 or narrower output and is
+not fullscreen. On a wider panel, including 3440×1440 and 5120×1440, that
+window is a centered 16:9 column, so the client is not given a full-width
+buffer. Fullscreen and maximize still cover the panel. Two or more tiled
+windows share the width. Layout cycle
 order is split, stack, full, grid. Super+r enters resize mode. `h`/`l` and
 `j`/`k` then change width and height by 10 logical pixels. On a grid with a
 neighbor on that axis the tiles stay tiled and exchange that space. A single
@@ -205,7 +227,7 @@ installed wallpaper path.
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |
 | [docs/TDR/RUNTIME.md](docs/TDR/RUNTIME.md) | Runtime, layout, and reload |
-| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md) |
+| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md) and [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md) |
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |

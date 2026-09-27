@@ -69,3 +69,7 @@ higher version.
   config tokens, brightness bindings, logind adapter init/finish, and suspend
   refusal. waylock, wbg, Stasis, wlopm, lid, resume, TLP, greetd, uwsm, and
   battery behavior remain unvalidated on hardware.
+- `data/stasis.desktop.rune` is an opt-in desktop plan with lock and display
+  power and no suspend step. Autostart still loads `stasis.rune` unless
+  `HIKARU_STASIS_CONF` or the user config path selects the desktop file.
+  See [ADR 0009](0009-DESKTOP-OUTPUT-PROFILES.md).

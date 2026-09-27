@@ -1,4 +1,5 @@
 #include "hikaru_output.h"
+#include "hikaru_config.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -664,6 +665,109 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
     reconcile_layout(adapter);
 }
 
+static bool commit_output_config(struct hikaru_output_adapter *adapter, int output_id,
+        const struct hikaru_output_config *config) {
+    struct hikaru_change_set changes;
+    if (adapter->failed || !hikaru_state_prepare_output(adapter->core, output_id, config, &changes)) {
+        return false;
+    }
+    if (changes.flags == 0) {
+        return true;
+    }
+    return hikaru_output_reconcile(adapter, &changes);
+}
+
+static void pin_profile_workspace(struct hikaru_output_adapter *adapter, int output_index,
+        const struct hikaru_output_profile *profile) {
+    int workspace_index = -1;
+    const struct hikaru_output *output = &adapter->core->outputs[output_index];
+    if (profile->workspace[0] == '\0') {
+        return;
+    }
+    for (int index = 0; index < adapter->core->workspace_count; ++index) {
+        if (strcmp(adapter->core->workspaces[index].name, profile->workspace) == 0) {
+            workspace_index = index;
+            break;
+        }
+    }
+    if (workspace_index < 0) {
+        fprintf(stderr, "Hikaru: output %s profile workspace \"%s\" is not in this session; assignment unchanged\n",
+            output->name, profile->workspace);
+        return;
+    }
+    if (!hikaru_state_reassign_output_workspace(adapter->core, output_index, workspace_index)) {
+        fprintf(stderr, "Hikaru: output %s profile could not assign workspace \"%s\"\n",
+            output->name, profile->workspace);
+    }
+}
+
+static bool apply_profile_config(struct hikaru_output_adapter *adapter, int output_index,
+        const struct hikaru_output_config *base, const struct hikaru_output_profile *profile,
+        bool uncommitted) {
+    struct hikaru_output_profile_steps steps;
+    const int output_id = adapter->core->outputs[output_index].id;
+    const char *name = adapter->core->outputs[output_index].name;
+    if (!hikaru_output_profile_steps(base, profile, uncommitted, &steps)) {
+        fprintf(stderr, "Hikaru: output profile for %s is not a valid configuration\n", name);
+        return false;
+    }
+    if (!commit_output_config(adapter, output_id, &steps.first)) {
+        fprintf(stderr, "Hikaru: output %s profile was rejected\n", name);
+        return false;
+    }
+    if (steps.has_second && !commit_output_config(adapter, output_id, &steps.second)) {
+        fprintf(stderr, "Hikaru: output %s stayed enabled; disable was rejected\n", name);
+    }
+    if (!adapter->failed) {
+        const int index = hikaru_state_output_index_from_id(adapter->core, output_id);
+        if (index >= 0) {
+            pin_profile_workspace(adapter, index, profile);
+        }
+    }
+    return !adapter->failed;
+}
+
+static struct hikaru_output_config output_base_config(const struct hikaru_output *output) {
+    return (struct hikaru_output_config){
+        .width = output->width,
+        .height = output->height,
+        .refresh_mhz = output->refresh_mhz,
+        .scale = output->scale,
+        .transform = output->transform,
+        .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
+        .x = output->layout_x,
+        .y = output->layout_y,
+        .custom_position = output->layout_explicit
+    };
+}
+
+void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter) {
+    if (adapter == NULL || adapter->core == NULL || adapter->config == NULL || adapter->failed) {
+        return;
+    }
+    for (int index = 0; index < adapter->core->output_count; ++index) {
+        const struct hikaru_output *output = &adapter->core->outputs[index];
+        const struct hikaru_output_profile *profile;
+        struct hikaru_output_config base;
+        if (output->state != HIKARU_OUTPUT_ACTIVE && output->state != HIKARU_OUTPUT_DISABLED &&
+            output->state != HIKARU_OUTPUT_CREATED) {
+            continue;
+        }
+        profile = hikaru_config_find_output(adapter->config, output->name);
+        if (profile == NULL) {
+            continue;
+        }
+        base = output_base_config(output);
+        if (!apply_profile_config(adapter, index, &base, profile, output->state == HIKARU_OUTPUT_CREATED)) {
+            if (adapter->failed) {
+                return;
+            }
+            fprintf(stderr, "Hikaru: output %s profile was not applied; this output is unchanged\n",
+                output->name);
+        }
+    }
+}
+
 static void handle_new_output(struct wl_listener *listener, void *data) {
     struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, new_output);
     struct wlr_output *output = data;
@@ -713,7 +817,10 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     wl_list_insert(adapter->outputs.prev, &binding->link);
     struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
     /* Keep the backend panel orientation. A portrait panel is often a landscape
-     * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways. */
+     * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways.
+     * A desktop monitor rotated on a stand does not report that transform.
+     * A matching output profile overlays mode, position, scale, transform,
+     * enable, and workspace onto this base. Omitted fields stay as detected. */
     float scale = output->scale;
     if (!(scale >= 0.25f && scale <= 8.0f)) {
         scale = 1.0f;
@@ -726,6 +833,15 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
         .transform = transform_from_wl(output->transform),
         .enabled = true
     };
+    const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    const struct hikaru_output_profile *profile = adapter->config == NULL || output_index < 0 ?
+        NULL : hikaru_config_find_output(adapter->config, output->name);
+    if (profile != NULL && output_index >= 0) {
+        if (apply_profile_config(adapter, output_index, &config, profile, true) || adapter->failed) {
+            return;
+        }
+        fprintf(stderr, "Hikaru: output %s profile was not applied; using the backend mode\n", output->name);
+    }
     struct hikaru_change_set changes;
     if (!hikaru_state_prepare_output(adapter->core, binding->output_id, &config, &changes) ||
         !hikaru_output_reconcile(adapter, &changes)) {

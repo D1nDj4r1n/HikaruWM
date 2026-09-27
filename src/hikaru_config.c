@@ -77,11 +77,17 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     const char *screenshot[] = {"hikaru-screenshot"};
     const char *brighter[] = {"brightnessctl", "set", "+5%"};
     const char *dimmer[] = {"brightnessctl", "set", "5%-"};
+    const char *louder[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"};
+    const char *quieter[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"};
+    const char *mute[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"};
     add_exec(config, "launcher", launcher, 1);
     add_exec(config, "browser", browser, 1);
     add_exec(config, "screenshot", screenshot, 1);
     add_exec(config, "brighter", brighter, 3);
     add_exec(config, "dimmer", dimmer, 3);
+    add_exec(config, "louder", louder, 4);
+    add_exec(config, "quieter", quieter, 4);
+    add_exec(config, "mute", mute, 3);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
     hikaru_copy(config->workspaces[2], sizeof(config->workspaces[2]), "research");
@@ -93,6 +99,9 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, 0, XKB_KEY_Print, HIKARU_ACTION_EXEC, 2);
     add_binding(config, 0, XKB_KEY_XF86MonBrightnessUp, HIKARU_ACTION_EXEC, 3);
     add_binding(config, 0, XKB_KEY_XF86MonBrightnessDown, HIKARU_ACTION_EXEC, 4);
+    add_binding(config, 0, XKB_KEY_XF86AudioRaiseVolume, HIKARU_ACTION_EXEC, 5);
+    add_binding(config, 0, XKB_KEY_XF86AudioLowerVolume, HIKARU_ACTION_EXEC, 6);
+    add_binding(config, 0, XKB_KEY_XF86AudioMute, HIKARU_ACTION_EXEC, 7);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_q, HIKARU_ACTION_CLOSE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_Q, HIKARU_ACTION_CLOSE, 0);
@@ -240,6 +249,211 @@ static bool parse_color(const char *text, struct hikaru_color *color) {
     color->r = (uint8_t)((value >> 16) & 0xffu);
     color->g = (uint8_t)((value >> 8) & 0xffu);
     color->b = (uint8_t)(value & 0xffu);
+    return true;
+}
+
+static bool parse_scale(const char *text, float *value) {
+    char *end = NULL;
+    errno = 0;
+    const float parsed = strtof(text, &end);
+    if (text == end || *end != '\0' || errno == ERANGE || !(parsed >= 0.25f && parsed <= 8.0f)) {
+        return false;
+    }
+    *value = parsed;
+    return true;
+}
+
+static bool parse_mode(const char *text, int *width, int *height, int *refresh_mhz) {
+    const char *separator = strchr(text, 'x');
+    char width_text[16];
+    char height_text[16];
+    if (separator == NULL || separator == text) {
+        return false;
+    }
+    const size_t width_length = (size_t)(separator - text);
+    if (width_length == 0 || width_length >= sizeof(width_text)) {
+        return false;
+    }
+    memcpy(width_text, text, width_length);
+    width_text[width_length] = '\0';
+    if (!parse_number(width_text, 1, 65535, width)) {
+        return false;
+    }
+    const char *rest = separator + 1;
+    const char *at = strchr(rest, '@');
+    if (at == NULL) {
+        if (!parse_number(rest, 1, 65535, height)) {
+            return false;
+        }
+        *refresh_mhz = 0;
+        return true;
+    }
+    const size_t height_length = (size_t)(at - rest);
+    if (height_length == 0 || height_length >= sizeof(height_text)) {
+        return false;
+    }
+    memcpy(height_text, rest, height_length);
+    height_text[height_length] = '\0';
+    if (!parse_number(height_text, 1, 65535, height)) {
+        return false;
+    }
+    char *end = NULL;
+    errno = 0;
+    const float hertz = strtof(at + 1, &end);
+    if (at[1] == '\0' || end == at + 1 || *end != '\0' || errno == ERANGE ||
+        !(hertz >= 1.0f && hertz <= 1000.0f)) {
+        return false;
+    }
+    const int millihertz = (int)(hertz * 1000.0f + 0.5f);
+    if (millihertz < 1) {
+        return false;
+    }
+    *refresh_mhz = millihertz;
+    return true;
+}
+
+static bool parse_position(const char *text, int *x, int *y) {
+    const char *comma = strchr(text, ',');
+    char x_text[16];
+    if (comma == NULL || comma == text || strchr(comma + 1, ',') != NULL) {
+        return false;
+    }
+    const size_t length = (size_t)(comma - text);
+    if (length == 0 || length >= sizeof(x_text)) {
+        return false;
+    }
+    memcpy(x_text, text, length);
+    x_text[length] = '\0';
+    return parse_number(x_text, -32768, 32767, x) && parse_number(comma + 1, -32768, 32767, y);
+}
+
+static bool parse_transform_name(const char *text, enum hikaru_output_transform *transform) {
+    static const struct {
+        const char *name;
+        enum hikaru_output_transform value;
+    } names[] = {
+        {"normal", HIKARU_TRANSFORM_NORMAL},
+        {"0", HIKARU_TRANSFORM_NORMAL},
+        {"90", HIKARU_TRANSFORM_90},
+        {"180", HIKARU_TRANSFORM_180},
+        {"270", HIKARU_TRANSFORM_270},
+        {"flipped", HIKARU_TRANSFORM_FLIPPED},
+        {"flipped-90", HIKARU_TRANSFORM_FLIPPED_90},
+        {"flipped-180", HIKARU_TRANSFORM_FLIPPED_180},
+        {"flipped-270", HIKARU_TRANSFORM_FLIPPED_270}
+    };
+    for (size_t index = 0; index < sizeof(names) / sizeof(names[0]); ++index) {
+        if (strcmp(text, names[index].name) == 0) {
+            *transform = names[index].value;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool take_token(char **cursor, char **token) {
+    char *text = *cursor;
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+    *token = text;
+    while (*text != '\0' && !isspace((unsigned char)*text)) {
+        text += 1;
+    }
+    if (*text != '\0') {
+        *text++ = '\0';
+        while (isspace((unsigned char)*text)) {
+            text += 1;
+        }
+    }
+    *cursor = text;
+    return true;
+}
+
+static bool parse_output_line(struct hikaru_config *config, char *argument) {
+    char *cursor = argument;
+    char *name = NULL;
+    if (!take_token(&cursor, &name) || !token_ok(name) || strlen(name) >= HIKARU_NAME_LEN) {
+        return fail_parse(config, "invalid output name");
+    }
+    struct hikaru_output_profile profile;
+    memset(&profile, 0, sizeof(profile));
+    profile.enabled = -1;
+    hikaru_copy(profile.name, sizeof(profile.name), name);
+    bool seen_mode = false;
+    bool seen_position = false;
+    bool seen_scale = false;
+    bool seen_transform = false;
+    bool seen_enabled = false;
+    bool seen_workspace = false;
+    while (*cursor != '\0') {
+        char *token = NULL;
+        if (!take_token(&cursor, &token)) {
+            break;
+        }
+        if (strcmp(token, "mode") == 0) {
+            char *value = NULL;
+            if (seen_mode || !take_token(&cursor, &value) ||
+                !parse_mode(value, &profile.width, &profile.height, &profile.refresh_mhz)) {
+                return fail_parse(config, "invalid output mode");
+            }
+            seen_mode = true;
+            profile.has_mode = true;
+        } else if (strcmp(token, "position") == 0) {
+            char *value = NULL;
+            if (seen_position || !take_token(&cursor, &value) ||
+                !parse_position(value, &profile.x, &profile.y)) {
+                return fail_parse(config, "invalid output position");
+            }
+            seen_position = true;
+            profile.has_position = true;
+        } else if (strcmp(token, "scale") == 0) {
+            char *value = NULL;
+            if (seen_scale || !take_token(&cursor, &value) || !parse_scale(value, &profile.scale)) {
+                return fail_parse(config, "invalid output scale");
+            }
+            seen_scale = true;
+            profile.has_scale = true;
+        } else if (strcmp(token, "transform") == 0) {
+            char *value = NULL;
+            if (seen_transform || !take_token(&cursor, &value) ||
+                !parse_transform_name(value, &profile.transform)) {
+                return fail_parse(config, "invalid output transform");
+            }
+            seen_transform = true;
+            profile.has_transform = true;
+        } else if (strcmp(token, "enable") == 0 || strcmp(token, "disable") == 0) {
+            if (seen_enabled) {
+                return fail_parse(config, "invalid output enable");
+            }
+            seen_enabled = true;
+            profile.enabled = strcmp(token, "enable") == 0 ? 1 : 0;
+        } else if (strcmp(token, "workspace") == 0) {
+            char *value = NULL;
+            if (seen_workspace || !take_token(&cursor, &value) || !token_ok(value) ||
+                strlen(value) >= HIKARU_NAME_LEN) {
+                return fail_parse(config, "invalid output workspace");
+            }
+            seen_workspace = true;
+            hikaru_copy(profile.workspace, sizeof(profile.workspace), value);
+        } else {
+            return fail_parse(config, "invalid output option");
+        }
+    }
+    int slot = -1;
+    for (int index = 0; index < config->output_profile_count; ++index) {
+        if (strcmp(config->output_profiles[index].name, profile.name) == 0) {
+            slot = index;
+            break;
+        }
+    }
+    if (slot < 0) {
+        if (config->output_profile_count >= HIKARU_MAX_OUTPUT_PROFILES) {
+            return fail_parse(config, "too many output profiles");
+        }
+        slot = config->output_profile_count++;
+    }
+    config->output_profiles[slot] = profile;
     return true;
 }
 
@@ -555,7 +769,11 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             else if (strcmp(argument, "stack") == 0) config->layout = HIKARU_LAYOUT_STACK;
             else if (strcmp(argument, "full") == 0) config->layout = HIKARU_LAYOUT_FULL;
             else if (strcmp(argument, "grid") == 0) config->layout = HIKARU_LAYOUT_GRID;
-            else return fail_parse(config, "layout must be split, stack, or full");
+            else return fail_parse(config, "layout must be split, stack, full, or grid");
+        } else if (strcmp(start, "output") == 0) {
+            if (!parse_output_line(config, argument)) {
+                return false;
+            }
         } else if (strcmp(start, "workspace") == 0) {
             if (argument[0] == '\0' || config->workspace_count >= HIKARU_MAX_WORKSPACES) {
                 return fail_parse(config, "invalid workspace");
@@ -698,6 +916,77 @@ bool hikaru_config_can_reload(const struct hikaru_config *current, const struct 
         strcmp(current->xkb_layout, next->xkb_layout) == 0 &&
         strcmp(current->xkb_variant, next->xkb_variant) == 0 &&
         strcmp(current->xkb_options, next->xkb_options) == 0;
+}
+
+const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
+        const char *name) {
+    const struct hikaru_output_profile *fallback = NULL;
+    if (config == NULL || name == NULL || name[0] == '\0') {
+        return NULL;
+    }
+    for (int index = 0; index < config->output_profile_count; ++index) {
+        const struct hikaru_output_profile *profile = &config->output_profiles[index];
+        if (strcmp(profile->name, name) == 0) {
+            return profile;
+        }
+        if (strcmp(profile->name, "*") == 0) {
+            fallback = profile;
+        }
+    }
+    return fallback;
+}
+
+void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
+        const struct hikaru_output_profile *profile) {
+    if (config == NULL || profile == NULL) {
+        return;
+    }
+    if (profile->has_mode) {
+        config->width = profile->width;
+        config->height = profile->height;
+        config->refresh_mhz = profile->refresh_mhz;
+    }
+    if (profile->has_position) {
+        config->x = profile->x;
+        config->y = profile->y;
+        config->custom_position = true;
+    }
+    if (profile->has_scale) {
+        config->scale = profile->scale;
+    }
+    if (profile->has_transform) {
+        config->transform = profile->transform;
+    }
+    if (profile->enabled == 0 || profile->enabled == 1) {
+        config->enabled = profile->enabled == 1;
+    }
+}
+
+static bool output_mode_differs(const struct hikaru_output_config *left,
+        const struct hikaru_output_config *right) {
+    return left->width != right->width || left->height != right->height ||
+        left->refresh_mhz != right->refresh_mhz || left->scale != right->scale ||
+        left->transform != right->transform;
+}
+
+bool hikaru_output_profile_steps(const struct hikaru_output_config *base,
+        const struct hikaru_output_profile *profile, bool uncommitted,
+        struct hikaru_output_profile_steps *steps) {
+    if (base == NULL || profile == NULL || steps == NULL) {
+        return false;
+    }
+    memset(steps, 0, sizeof(*steps));
+    steps->first = *base;
+    hikaru_output_config_apply_profile(&steps->first, profile);
+    if (!hikaru_output_config_is_valid(&steps->first)) {
+        return false;
+    }
+    if (!steps->first.enabled && (uncommitted || output_mode_differs(base, &steps->first))) {
+        steps->second = steps->first;
+        steps->first.enabled = true;
+        steps->has_second = true;
+    }
+    return true;
 }
 
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,

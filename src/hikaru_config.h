@@ -27,6 +27,34 @@ struct hikaru_exec {
     int argc;
 };
 
+/* One wildcard plus one profile per connected output. A named profile replaces
+ * `*` entirely; fields are not merged. */
+#define HIKARU_MAX_OUTPUT_PROFILES (HIKARU_MAX_OUTPUTS + 1)
+
+struct hikaru_output_profile {
+    char name[HIKARU_NAME_LEN];
+    bool has_mode;
+    int width;
+    int height;
+    int refresh_mhz;
+    bool has_position;
+    int x;
+    int y;
+    bool has_scale;
+    float scale;
+    bool has_transform;
+    enum hikaru_output_transform transform;
+    /* -1 leaves the base enabled bit unchanged. 0 disables. 1 enables. */
+    int enabled;
+    char workspace[HIKARU_NAME_LEN];
+};
+
+struct hikaru_output_profile_steps {
+    struct hikaru_output_config first;
+    struct hikaru_output_config second;
+    bool has_second;
+};
+
 struct hikaru_config {
     char terminal[HIKARU_COMMAND_LEN];
     char locker[HIKARU_COMMAND_LEN];
@@ -51,6 +79,8 @@ struct hikaru_config {
     int workspace_count;
     struct hikaru_binding bindings[HIKARU_MAX_BINDINGS];
     int binding_count;
+    struct hikaru_output_profile output_profiles[HIKARU_MAX_OUTPUT_PROFILES];
+    int output_profile_count;
     char error[256];
 };
 
@@ -62,5 +92,15 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,
     xkb_keysym_t symbol, struct hikaru_action *action);
+const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
+    const char *name);
+void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
+    const struct hikaru_output_profile *profile);
+/* `uncommitted` is true when Core has not finished a mode for this output.
+ * Disabling then needs an enabled commit of the same mode first: prepare
+ * rejects a disable from CREATED and a disable that also changes mode. */
+bool hikaru_output_profile_steps(const struct hikaru_output_config *base,
+    const struct hikaru_output_profile *profile, bool uncommitted,
+    struct hikaru_output_profile_steps *steps);
 
 #endif
