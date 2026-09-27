@@ -107,6 +107,25 @@ focusable. The surface is not cropped. A client that ignores the configure
 may paint outside its rectangle. Hikaru does not promise correct pixels for
 every non-cooperative client.
 
+## Several outputs and portrait panels
+
+A new output's first configuration keeps the backend transform and a valid
+backend scale. Logical size swaps width and height for quarter-turn transforms
+before dividing by scale. Packed outputs sit to the right of the previous
+logical box. Explicit positions may stack one output above another.
+
+Workspace switch focuses an output that already shows the target workspace.
+It reassigns the focused output only when no enabled output shows that
+workspace. Pointer entry focuses the output under the cursor without changing
+which window is focused on the current output. Directional focus crosses to a
+window or empty output that sits fully past the current edge. The grid is
+unchanged: it consumes the logical usable rectangle, so a portrait box prefers
+a vertical stack when that aspect is closer to square tiles.
+
+Core tests cover a 1920×1080 output beside a transform-90 1920×1080 output
+(logical 1080×1920 at x=1920), pointer entry, workspace focus without stealing,
+a disabled output, and an output placed at y=1080. They do not drive a panel.
+
 ## Sheet and workspace switches
 
 Sheet and workspace changes are immediate Core focus updates. There is no

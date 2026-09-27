@@ -140,11 +140,22 @@ bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
 | Super+Alt+1..4 | switch workspace |
 | Super+s, Super+Shift+space | toggle floating |
 | Super+c, Super+space | cycle layout |
-| Super+h/j/k/l | focus left/down/up/right |
+| Super+h/j/k/l | focus left/down/up/right, including the neighboring output |
+| Super+] / Super+[ | move the focused view to the next or previous output |
 | Super+r | resize mode |
 | Super+Shift+m | request the locker |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
+
+Each connected output takes the next free workspace. The sample configuration
+defines four, so a second screen shows a different workspace from the first.
+The first modeset keeps the panel transform reported by the backend. A
+portrait panel stays portrait: logical width and height swap for a quarter
+turn, and the grid uses that rectangle. `Super+Alt+1..4` focuses the output
+already showing that workspace. Moving the pointer onto another output focuses
+it. `Super+h/j/k/l` crosses onto a neighboring output. Placing one output
+above another is an explicit layout position. Physical multi-monitor use is
+not certified.
 
 The full binding list, lock behavior, and external helpers are in
 [docs/RUN/SESSION.md](docs/RUN/SESSION.md).

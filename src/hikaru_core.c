@@ -1683,13 +1683,47 @@ static bool hikaru_switch_sheet(struct hikaru_state *state, int sheet_index, str
     return true;
 }
 
+static bool hikaru_focus_output_index(struct hikaru_state *state, int output_index,
+        struct hikaru_change_set *changes) {
+    if (output_index < 0 || output_index >= state->output_count) {
+        return false;
+    }
+    if (state->outputs[output_index].id == state->focus.output_id) {
+        return false;
+    }
+    const int workspace = state->outputs[output_index].workspace_index;
+    int sheet = state->workspaces[workspace].last_sheet_index;
+    if (sheet < 0 || sheet >= state->sheet_count ||
+        state->sheets[sheet].workspace_index != workspace) {
+        sheet = hikaru_first_sheet(state, workspace);
+    }
+    const int previous_output = state->focus.output_id;
+    const int previous_workspace = state->focus.workspace_index;
+    state->focus.output_id = state->outputs[output_index].id;
+    state->focus.workspace_index = workspace;
+    struct hikaru_change_set switched = {0};
+    if (sheet < 0 || !hikaru_switch_sheet(state, sheet, &switched)) {
+        state->focus.output_id = previous_output;
+        state->focus.workspace_index = previous_workspace;
+        return false;
+    }
+    changes->flags |= switched.flags;
+    return true;
+}
+
 static bool hikaru_switch_workspace(struct hikaru_state *state, int workspace_index, struct hikaru_change_set *changes) {
     if (workspace_index < 0 || workspace_index >= state->workspace_count ||
         hikaru_first_sheet(state, workspace_index) < 0) {
         return false;
     }
-    int output_index = hikaru_state_output_index_from_id(state, state->focus.output_id);
-    if (output_index >= 0 && !hikaru_state_reassign_output_workspace(state, output_index, workspace_index)) {
+    /* An output that already shows this workspace keeps it. Focus moves there.
+     * Only an unshown workspace is placed on the focused output. */
+    const int holder = hikaru_output_for_workspace(state, workspace_index, state->focus.output_id);
+    const int output_index = hikaru_state_output_index_from_id(state, state->focus.output_id);
+    if (holder >= 0) {
+        state->focus.output_id = state->outputs[holder].id;
+    } else if (output_index >= 0 &&
+        !hikaru_state_reassign_output_workspace(state, output_index, workspace_index)) {
         return false;
     }
     int sheet_index = state->workspaces[workspace_index].last_sheet_index;
@@ -1753,23 +1787,45 @@ static bool hikaru_direction_delta(enum hikaru_direction direction, int dx, int 
     return false;
 }
 
+static bool hikaru_ranges_overlap(int origin, int origin_length, int other, int other_length) {
+    return (int64_t)origin < (int64_t)other + other_length &&
+        (int64_t)other < (int64_t)origin + origin_length;
+}
+
+static int hikaru_perpendicular_distance(struct hikaru_box from, struct hikaru_box to,
+        enum hikaru_direction direction) {
+    const bool horizontal = direction == HIKARU_DIR_LEFT || direction == HIKARU_DIR_RIGHT;
+    const int from_center = horizontal ? hikaru_box_center_y(from) : hikaru_box_center_x(from);
+    const int to_center = horizontal ? hikaru_box_center_y(to) : hikaru_box_center_x(to);
+    return to_center > from_center ? to_center - from_center : from_center - to_center;
+}
+
 static int hikaru_spatial_neighbor(const struct hikaru_state *state, int origin,
-        enum hikaru_direction direction, bool tiled_only) {
+        enum hikaru_direction direction, bool tiled_only, bool same_workspace) {
     struct hikaru_view_presentation from;
     if (origin < 0 || origin >= state->view_count ||
         !hikaru_state_view_presentation(state, state->views[origin].id, &from) || !from.visible) {
         return -1;
     }
     int best = -1;
+    int best_tier = 2;
     int best_primary = 0;
     int best_secondary = 0;
+    int64_t best_gap = 0;
     const int from_x = hikaru_box_center_x(from.geometry);
     const int from_y = hikaru_box_center_y(from.geometry);
     for (int index = 0; index < state->view_count; ++index) {
         struct hikaru_view_presentation presentation;
         int primary = 0;
         int secondary = 0;
-        if (index == origin || state->views[index].workspace_index != state->views[origin].workspace_index) {
+        bool beyond = false;
+        bool overlap = false;
+        int64_t gap = 0;
+        if (index == origin) {
+            continue;
+        }
+        if (same_workspace &&
+            state->views[index].workspace_index != state->views[origin].workspace_index) {
             continue;
         }
         if (tiled_only && state->views[index].arrangement != HIKARU_ARRANGE_TILED) {
@@ -1779,15 +1835,126 @@ static int hikaru_spatial_neighbor(const struct hikaru_state *state, int origin,
             !presentation.visible) {
             continue;
         }
-        if (!hikaru_direction_delta(direction,
-                hikaru_box_center_x(presentation.geometry) - from_x,
-                hikaru_box_center_y(presentation.geometry) - from_y, &primary, &secondary)) {
+        const struct hikaru_box box = presentation.geometry;
+        switch (direction) {
+        case HIKARU_DIR_LEFT:
+            beyond = (int64_t)box.x + box.width <= from.geometry.x;
+            if (beyond) {
+                gap = (int64_t)from.geometry.x - ((int64_t)box.x + box.width);
+                overlap = hikaru_ranges_overlap(from.geometry.y, from.geometry.height, box.y, box.height);
+            }
+            break;
+        case HIKARU_DIR_RIGHT:
+            beyond = (int64_t)box.x >= (int64_t)from.geometry.x + from.geometry.width;
+            if (beyond) {
+                gap = (int64_t)box.x - ((int64_t)from.geometry.x + from.geometry.width);
+                overlap = hikaru_ranges_overlap(from.geometry.y, from.geometry.height, box.y, box.height);
+            }
+            break;
+        case HIKARU_DIR_UP:
+            beyond = (int64_t)box.y + box.height <= from.geometry.y;
+            if (beyond) {
+                gap = (int64_t)from.geometry.y - ((int64_t)box.y + box.height);
+                overlap = hikaru_ranges_overlap(from.geometry.x, from.geometry.width, box.x, box.width);
+            }
+            break;
+        case HIKARU_DIR_DOWN:
+            beyond = (int64_t)box.y >= (int64_t)from.geometry.y + from.geometry.height;
+            if (beyond) {
+                gap = (int64_t)box.y - ((int64_t)from.geometry.y + from.geometry.height);
+                overlap = hikaru_ranges_overlap(from.geometry.x, from.geometry.width, box.x, box.width);
+            }
+            break;
+        default:
+            return -1;
+        }
+        /* A window fully past this edge and still overlapping the other axis
+         * is the neighbor, including one on the next output. Center distance
+         * alone treats a tall portrait panel as "down" from a landscape one. */
+        if (beyond && overlap) {
+            secondary = hikaru_perpendicular_distance(from.geometry, box, direction);
+            if (best_tier != 0 || gap < best_gap || (gap == best_gap && secondary < best_secondary)) {
+                best = index;
+                best_tier = 0;
+                best_gap = gap;
+                best_secondary = secondary;
+            }
             continue;
         }
-        if (best < 0 || primary < best_primary || (primary == best_primary && secondary < best_secondary)) {
+        if (best_tier == 0 ||
+            state->views[index].workspace_index != state->views[origin].workspace_index ||
+            !hikaru_direction_delta(direction,
+                hikaru_box_center_x(box) - from_x, hikaru_box_center_y(box) - from_y,
+                &primary, &secondary)) {
+            continue;
+        }
+        if (best < 0 || best_tier > 1 || primary < best_primary ||
+            (primary == best_primary && secondary < best_secondary)) {
             best = index;
+            best_tier = 1;
             best_primary = primary;
             best_secondary = secondary;
+        }
+    }
+    return best;
+}
+
+/* Neighbor by output box, not by center. A portrait panel beside a landscape
+ * panel has a lower center, but it is still the output to the right. */
+static int hikaru_output_in_direction(const struct hikaru_state *state, enum hikaru_direction direction) {
+    struct hikaru_box from;
+    if (!hikaru_state_output_geometry(state, state->focus.output_id, &from)) {
+        return -1;
+    }
+    int best = -1;
+    int64_t best_gap = 0;
+    bool best_overlap = false;
+    for (int index = 0; index < state->output_count; ++index) {
+        struct hikaru_box box;
+        int64_t gap = 0;
+        bool overlap = false;
+        if (state->outputs[index].id == state->focus.output_id ||
+            !hikaru_state_output_geometry(state, state->outputs[index].id, &box)) {
+            continue;
+        }
+        switch (direction) {
+        case HIKARU_DIR_LEFT:
+            if ((int64_t)box.x + box.width > from.x) {
+                continue;
+            }
+            gap = (int64_t)from.x - ((int64_t)box.x + box.width);
+            overlap = hikaru_ranges_overlap(from.y, from.height, box.y, box.height);
+            break;
+        case HIKARU_DIR_RIGHT:
+            if ((int64_t)box.x < (int64_t)from.x + from.width) {
+                continue;
+            }
+            gap = (int64_t)box.x - ((int64_t)from.x + from.width);
+            overlap = hikaru_ranges_overlap(from.y, from.height, box.y, box.height);
+            break;
+        case HIKARU_DIR_UP:
+            if ((int64_t)box.y + box.height > from.y) {
+                continue;
+            }
+            gap = (int64_t)from.y - ((int64_t)box.y + box.height);
+            overlap = hikaru_ranges_overlap(from.x, from.width, box.x, box.width);
+            break;
+        case HIKARU_DIR_DOWN:
+            if ((int64_t)box.y < (int64_t)from.y + from.height) {
+                continue;
+            }
+            gap = (int64_t)box.y - ((int64_t)from.y + from.height);
+            overlap = hikaru_ranges_overlap(from.x, from.width, box.x, box.width);
+            break;
+        default:
+            return -1;
+        }
+        const bool better = best < 0 || (overlap && !best_overlap) ||
+            (overlap == best_overlap && gap < best_gap);
+        if (better) {
+            best = index;
+            best_gap = gap;
+            best_overlap = overlap;
         }
     }
     return best;
@@ -2266,6 +2433,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         }
         bool found = false;
         double best_distance = 0, selected_x = 0, selected_y = 0;
+        int selected_index = -1;
         for (int index = 0; index < state->output_count; ++index) {
             struct hikaru_box geometry;
             if (!hikaru_state_output_geometry(state, state->outputs[index].id, &geometry)) {
@@ -2282,6 +2450,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
                 best_distance = distance;
                 selected_x = target_x;
                 selected_y = target_y;
+                selected_index = index;
             }
         }
         if (!found) {
@@ -2347,6 +2516,8 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
                 }
             }
             changes->flags |= HIKARU_CHANGE_VIEWS;
+        } else if (state->lock == HIKARU_LOCK_NORMAL && selected_index >= 0) {
+            hikaru_focus_output_index(state, selected_index, changes);
         }
         return true;
     }
@@ -2600,21 +2771,29 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return hikaru_state_view_minimize(state, view->id, !view->minimized, changes);
     }
     if (action->type == HIKARU_ACTION_FOCUS_DIR || action->type == HIKARU_ACTION_MOVE_DIR) {
-        if (state->focus.view_index < 0 || action->target_id < HIKARU_DIR_LEFT ||
-            action->target_id > HIKARU_DIR_RIGHT) {
+        if (action->target_id < HIKARU_DIR_LEFT || action->target_id > HIKARU_DIR_RIGHT) {
             return false;
         }
         const enum hikaru_direction direction = (enum hikaru_direction)action->target_id;
-        struct hikaru_view *view = &state->views[state->focus.view_index];
         if (action->type == HIKARU_ACTION_FOCUS_DIR) {
-            const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, false);
-            if (neighbor < 0 || !hikaru_state_set_focus(state, state->views[neighbor].workspace_index,
-                    state->views[neighbor].sheet_index, neighbor)) {
-                return false;
+            if (state->focus.view_index >= 0) {
+                const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index,
+                    direction, false, false);
+                if (neighbor >= 0) {
+                    if (!hikaru_state_set_focus(state, state->views[neighbor].workspace_index,
+                            state->views[neighbor].sheet_index, neighbor)) {
+                        return false;
+                    }
+                    changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
+                    return true;
+                }
             }
-            changes->flags = HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS;
-            return true;
+            return hikaru_focus_output_index(state, hikaru_output_in_direction(state, direction), changes);
         }
+        if (state->focus.view_index < 0) {
+            return false;
+        }
+        struct hikaru_view *view = &state->views[state->focus.view_index];
         if (view->arrangement == HIKARU_ARRANGE_FULLSCREEN || view->arrangement == HIKARU_ARRANGE_MAXIMIZED) {
             return false;
         }
@@ -2628,7 +2807,7 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
             changes->flags = HIKARU_CHANGE_VIEWS;
             return true;
         }
-        const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, true);
+        const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, true, true);
         if (neighbor < 0 || state->views[neighbor].arrangement != HIKARU_ARRANGE_TILED) {
             return false;
         }
@@ -2817,6 +2996,38 @@ bool hikaru_state_destroy_view(struct hikaru_state *state, int view_index) {
     return true;
 }
 
+static bool hikaru_pointer_inside(double x, double y, struct hikaru_box box) {
+    return x >= box.x && y >= box.y && x < (double)box.x + box.width && y < (double)box.y + box.height;
+}
+
+/* Keyboard focus on another output would otherwise lose to the next pointer
+ * event still sitting on the previous output. */
+static void hikaru_pointer_enter_focus_output(struct hikaru_state *state) {
+    struct hikaru_box geometry;
+    if (state->lock != HIKARU_LOCK_NORMAL ||
+        state->mode == HIKARU_MODE_MOVE || state->mode == HIKARU_MODE_RESIZE ||
+        !hikaru_state_output_geometry(state, state->focus.output_id, &geometry) ||
+        hikaru_pointer_inside(state->input.pointer_x, state->input.pointer_y, geometry)) {
+        return;
+    }
+    state->input.pointer_x = geometry.x + geometry.width / 2.0;
+    state->input.pointer_y = geometry.y + geometry.height / 2.0;
+    if (state->focus.view_index < 0) {
+        return;
+    }
+    struct hikaru_view_presentation presentation;
+    if (!hikaru_state_view_presentation(state, state->views[state->focus.view_index].id, &presentation) ||
+        !presentation.visible || presentation.geometry.width <= 0 || presentation.geometry.height <= 0) {
+        return;
+    }
+    const double center_x = presentation.geometry.x + presentation.geometry.width / 2.0;
+    const double center_y = presentation.geometry.y + presentation.geometry.height / 2.0;
+    if (hikaru_pointer_inside(center_x, center_y, geometry)) {
+        state->input.pointer_x = center_x;
+        state->input.pointer_y = center_y;
+    }
+}
+
 bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int sheet_index, int view_index) {
     if (state == NULL || workspace_index < 0 || workspace_index >= state->workspace_count || sheet_index < 0 || sheet_index >= state->sheet_count) {
         return false;
@@ -2881,6 +3092,7 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
     state->focus.workspace_index = workspace_index;
     state->focus.sheet_index = sheet_index;
     state->focus.view_index = view_index;
+    hikaru_pointer_enter_focus_output(state);
     return true;
 }
 

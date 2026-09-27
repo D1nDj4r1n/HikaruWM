@@ -712,11 +712,19 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     wl_signal_add(&output->events.destroy, &binding->destroy);
     wl_list_insert(adapter->outputs.prev, &binding->link);
     struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
+    /* Keep the backend panel orientation. A portrait panel is often a landscape
+     * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways. */
+    float scale = output->scale;
+    if (!(scale >= 0.25f && scale <= 8.0f)) {
+        scale = 1.0f;
+    }
     const struct hikaru_output_config config = {
         .width = mode != NULL ? mode->width : output->width,
         .height = mode != NULL ? mode->height : output->height,
         .refresh_mhz = mode != NULL ? mode->refresh : output->refresh,
-        .scale = 1.0f, .enabled = true
+        .scale = scale,
+        .transform = transform_from_wl(output->transform),
+        .enabled = true
     };
     struct hikaru_change_set changes;
     if (!hikaru_state_prepare_output(adapter->core, binding->output_id, &config, &changes) ||
