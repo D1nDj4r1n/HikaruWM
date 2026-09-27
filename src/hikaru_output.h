@@ -16,6 +16,8 @@ struct wlr_scene;
 struct wlr_scene_output;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
+struct wlr_gamma_control_manager_v1;
+struct wlr_color_transform;
 struct hikaru_config;
 
 struct hikaru_output_adapter {
@@ -27,6 +29,9 @@ struct hikaru_output_adapter {
     struct wlr_output_layout *layout;
     struct wlr_scene *scene;
     struct wlr_scene_tree *content;
+    struct wlr_gamma_control_manager_v1 *gamma;
+    struct wlr_color_transform *gamma_transform;
+    int gamma_transform_temperature;
     struct wlr_output_manager_v1 *output_manager;
     struct wlr_output_power_manager_v1 *power_manager;
     struct wl_listener power_set_mode;

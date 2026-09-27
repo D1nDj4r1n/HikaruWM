@@ -24,7 +24,8 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
 `natural-scroll`, `disable-while-typing`, `middle-emulation`,
 `pointer-accel`, `pointer-accel-profile`, `shortcuts-inhibit`,
-`window-rule`, and `output` (including `serial`).
+`window-rule`, `output` (including `serial`), `focus-border`,
+`animation-ms`, `allow-tearing`, `blur`, `gamma-temperature`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
 configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
@@ -57,6 +58,8 @@ Default bindings:
 | Super+1..9 | Sheets |
 | Super+Shift+1..9 | Move the focused view to that sheet |
 | Super+r | Resize mode |
+| Super+minus | Toggle the scratchpad |
+| Super+o | Workspace overview |
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |

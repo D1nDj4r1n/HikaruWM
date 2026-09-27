@@ -108,12 +108,18 @@ lid/suspend recording. If waylock never presents, logind may sleep after
 
 ## Diagnostic output and client trust
 
-`hikaructl views` includes raw client-supplied titles and app IDs. These may
-contain terminal control bytes or private document names. Escape control bytes
-at the output boundary; use an explicitly selected/redacted diagnostic export.
-An 8192-byte reply also cannot describe every allowed view/surface. Add bounded
-pagination or streaming after asynchronous transport; preserve an explicit
-completion/error marker. Do not silently truncate a supposedly complete dump.
+`hikaructl views` includes client-supplied titles and app IDs. The reply is one
+512 KiB buffer. Each title, app_id, and other client-controlled name is
+percent-encoded so it stays one token: bytes outside printable non-space ASCII,
+plus `%`, `=`, and `\`, become `%XX`. A dump that fits is not silently
+truncated. `hikaructl --redact` replaces those values with `[redacted]` and
+refuses mutation commands. Titles are not redacted by default, because the
+diagnostic needs them. Do not log clipboard contents or screen pixels here.
+
+`zwlr_gamma_control_manager_v1` is filtered from security-context clients, the
+same way output power is. `wp_color_manager_v1` is not capture; sandbox clients
+may bind it for their own buffers. Screencopy remains the controlled SHM path
+and is still not a portal.
 
 Security-context filtering covers marked sandbox clients only. Unmarked
 same-user clients are not isolated by this filter. Locker replacement and IME

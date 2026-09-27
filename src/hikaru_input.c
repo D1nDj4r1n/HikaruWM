@@ -861,37 +861,42 @@ static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_inpu
     if (libinput_device == NULL) {
         return;
     }
+    struct hikaru_input_settings settings;
+    hikaru_config_input_effective(adapter->config, libinput_device_get_name(libinput_device), &settings);
     if (libinput_device_config_accel_is_available(libinput_device)) {
-        if (adapter->config->has_pointer_accel) {
-            libinput_device_config_accel_set_speed(libinput_device, adapter->config->pointer_accel);
+        if (settings.has_pointer_accel) {
+            libinput_device_config_accel_set_speed(libinput_device, settings.pointer_accel);
         }
-        if (adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_ADAPTIVE ||
-            adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT) {
+        if (settings.pointer_accel_profile == HIKARU_POINTER_ACCEL_ADAPTIVE ||
+            settings.pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT) {
             const enum libinput_config_accel_profile profile =
-                adapter->config->pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT ?
+                settings.pointer_accel_profile == HIKARU_POINTER_ACCEL_FLAT ?
                 LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
             if ((libinput_device_config_accel_get_profiles(libinput_device) & profile) != 0) {
                 libinput_device_config_accel_set_profile(libinput_device, profile);
             }
         }
     }
+    if (settings.has_left_handed && libinput_device_config_left_handed_is_available(libinput_device)) {
+        libinput_device_config_left_handed_set(libinput_device, settings.left_handed ? 1 : 0);
+    }
     /* Mice report no tap fingers. Leave their scroll and button settings alone. */
     if (libinput_device_config_tap_get_finger_count(libinput_device) <= 0) {
         return;
     }
-    libinput_device_config_tap_set_enabled(libinput_device, adapter->config->tap_to_click ?
+    libinput_device_config_tap_set_enabled(libinput_device, settings.tap_to_click ?
         LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
     if (libinput_device_config_scroll_has_natural_scroll(libinput_device)) {
         libinput_device_config_scroll_set_natural_scroll_enabled(libinput_device,
-            adapter->config->natural_scroll ? 1 : 0);
+            settings.natural_scroll ? 1 : 0);
     }
     if (libinput_device_config_dwt_is_available(libinput_device)) {
-        libinput_device_config_dwt_set_enabled(libinput_device, adapter->config->disable_while_typing ?
+        libinput_device_config_dwt_set_enabled(libinput_device, settings.disable_while_typing ?
             LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
     }
     if (libinput_device_config_middle_emulation_is_available(libinput_device)) {
         libinput_device_config_middle_emulation_set_enabled(libinput_device,
-            adapter->config->middle_emulation ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED :
+            settings.middle_emulation ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED :
             LIBINPUT_CONFIG_MIDDLE_EMULATION_DISABLED);
     }
 }

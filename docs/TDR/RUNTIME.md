@@ -55,7 +55,7 @@ and repairs focus; `FOCUS_VIEW`, mark jump, maximize, fullscreen, and float
 restore it. Group toggle hides or shows the focused view's group; if that view
 has no group, it restores the most recently listed hidden group.
 
-The default sheet layout is adaptive grid. Split, stack, and full remain.
+The default sheet layout is adaptive grid. Split, stack, full, and scroll remain.
 Grid rectangles are logical, use the usable area (output geometry minus outer
 gap and layer insets), and do not overlap. `HIKARU_GRID_MIN_TILE` is 160.
 Overflow stays on the same sheet; focus-next reveals the focused tile.
@@ -66,17 +66,23 @@ One tiled window fills the usable area on a 16:9-or-narrower output and is
 not fullscreen. On a wider panel it is a centered 16:9 column; fullscreen and
 maximize still cover the output. Several windows on that panel share the
 width, with a smaller empty-cell penalty so they are not one row of strips.
-The choice does not schedule a frame. See
-[ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md).
+The choice does not schedule a frame. Scroll layout is one column per tiled
+view, using that same 16:9 cap when the area is wider, and centers the focused
+column. See [ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md) and
+[ADR 0011](../ADR/0011-SESSION-GAPS.md).
 
 Floating `width`/`height` are the outer box. Client commits record xdg window
 geometry and must not shrink an established outer box. The shell configures
-content as outer size minus twice `hikaru_border_inset()`. Default border is 0.
+content as outer size minus twice the inset. Unfocused inset is `border`.
+The focused view uses `focus-border` when it is wider. Sample `border` is 0
+and `focus-border` is 1. RESIZE paints that focused border with the urgent color.
 
-Sheet and workspace switches do not animate. A hidden view's scene tree is
-disabled where it already sits. It is not moved to the layout origin, and it
-is not given a 0×0 size configure. Fullscreen and maximize requests are still
-acknowledged.
+`animation-ms` defaults to 0, so sheet and workspace switches do not start a
+timer. A positive value lerps position only, on a 16 ms timer that stops when
+the move finishes. A hidden view's scene tree is disabled where it already
+sits. It is not moved to the layout origin, and it is not given a 0×0 size
+configure. Showing it again jumps. Fullscreen and maximize requests are still
+acknowledged. Overview mode grids non-hidden views on the focused workspace.
 
 ## Clipboard and primary selection
 
@@ -205,7 +211,7 @@ wlroots' XWayland intermediate fork. See
 
 The IPC adapter owns up to 16 live client records, each with a nonblocking,
 close-on-exec Unix socket, read/write event source, one absolute 2000 ms timer,
-a 255-byte request limit, and an 8192-byte reply buffer. Listener work is also
+a 255-byte request limit, and a 512 KiB reply buffer. Listener work is also
 bounded to 16 accept attempts per dispatch. No recurring timer remains after
 all clients disconnect. Permission/peer checks run before a record is admitted.
 

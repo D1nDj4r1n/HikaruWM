@@ -2,10 +2,15 @@
 #include "hikaru_lock.h"
 #include "hikaru_xwayland.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <wayland-server-core.h>
+#include <wlr/types/wlr_color_management_v1.h>
+#include <wlr/types/wlr_gamma_control_v1.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_data_device.h>
@@ -78,6 +83,13 @@ struct hikaru_surface_binding {
     struct wl_listener set_title;
     struct wl_listener set_app_id;
     struct wl_listener set_parent;
+    bool animating;
+    bool dim_applied;
+    int64_t anim_start_ms;
+    int anim_from_x;
+    int anim_from_y;
+    int anim_to_x;
+    int anim_to_y;
     struct wl_listener reposition;
 };
 
@@ -432,11 +444,11 @@ static void content_manager_bind(struct wl_client *client, void *data, uint32_t 
     wl_resource_set_implementation(object, &content_manager_impl, adapter, NULL);
 }
 
-static int border_inset(const struct hikaru_state *state, const struct hikaru_box *geometry) {
+static int border_inset(const struct hikaru_state *state, bool focused, const struct hikaru_box *geometry) {
     if (geometry == NULL) {
         return 0;
     }
-    return hikaru_border_inset(state, geometry->width, geometry->height);
+    return hikaru_border_inset_for(state, focused, geometry->width, geometry->height);
 }
 
 static void color_components(struct hikaru_color color, float out[4]) {
@@ -451,6 +463,9 @@ static struct hikaru_color border_color(const struct hikaru_state *state, const 
     if (view->urgent) {
         return state->appearance.urgent;
     }
+    if (state->mode == HIKARU_MODE_RESIZE && presentation->activated) {
+        return state->appearance.urgent;
+    }
     if (presentation->activated) {
         return state->appearance.focused;
     }
@@ -461,6 +476,151 @@ static struct hikaru_color border_color(const struct hikaru_state *state, const 
 }
 
 static void sync_shortcut_inhibitors(struct hikaru_shell_adapter *adapter);
+
+static int64_t monotonic_ms(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return 0;
+    }
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void set_tree_opacity(struct wlr_scene_tree *tree, float opacity) {
+    struct wlr_scene_node *node;
+    wl_list_for_each(node, &tree->children, link) {
+        if (node->type == WLR_SCENE_NODE_BUFFER) {
+            struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+            if (buffer->opacity != opacity) {
+                wlr_scene_buffer_set_opacity(buffer, opacity);
+            }
+        } else if (node->type == WLR_SCENE_NODE_TREE) {
+            struct wlr_scene_tree *child = wlr_scene_tree_from_node(node);
+            if (child != NULL) {
+                set_tree_opacity(child, opacity);
+            }
+        }
+    }
+}
+
+static void apply_dim(struct hikaru_surface_binding *binding, bool activated) {
+    if (binding->content == NULL) {
+        return;
+    }
+    if (binding->adapter->core->blur == HIKARU_BLUR_DIM) {
+        set_tree_opacity(binding->content, activated ? 1.0f : 0.82f);
+        binding->dim_applied = true;
+    } else if (binding->dim_applied) {
+        set_tree_opacity(binding->content, 1.0f);
+        binding->dim_applied = false;
+    }
+}
+
+static void snap_animations(struct hikaru_shell_adapter *adapter) {
+    struct hikaru_surface_binding *binding;
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        if (!binding->animating || binding->tree == NULL) {
+            binding->animating = false;
+            continue;
+        }
+        wlr_scene_node_set_position(&binding->tree->node, binding->anim_to_x, binding->anim_to_y);
+        binding->animating = false;
+    }
+}
+
+static void schedule_animation_frames(struct hikaru_shell_adapter *adapter) {
+    struct hikaru_output_binding *output;
+    if (adapter->outputs == NULL) {
+        return;
+    }
+    wl_list_for_each(output, &adapter->outputs->outputs, link) {
+        if (output->output != NULL && output->output->enabled) {
+            wlr_output_schedule_frame(output->output);
+        }
+    }
+}
+
+static int animation_tick(void *data) {
+    struct hikaru_shell_adapter *adapter = data;
+    const int duration = adapter->core->appearance.animation_ms;
+    const int64_t now = monotonic_ms();
+    bool pending = false;
+    struct hikaru_surface_binding *binding;
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        int elapsed;
+        struct hikaru_box mid;
+        if (!binding->animating || binding->tree == NULL) {
+            continue;
+        }
+        if (duration <= 0) {
+            wlr_scene_node_set_position(&binding->tree->node, binding->anim_to_x, binding->anim_to_y);
+            binding->animating = false;
+            continue;
+        }
+        elapsed = now - binding->anim_start_ms > 1000000 ? 1000000 : (int)(now - binding->anim_start_ms);
+        mid = hikaru_lerp_box(
+            (struct hikaru_box){ binding->anim_from_x, binding->anim_from_y, 0, 0 },
+            (struct hikaru_box){ binding->anim_to_x, binding->anim_to_y, 0, 0 },
+            elapsed, duration);
+        wlr_scene_node_set_position(&binding->tree->node, mid.x, mid.y);
+        if (elapsed >= duration) {
+            binding->animating = false;
+        } else {
+            pending = true;
+        }
+    }
+    if (pending && adapter->animation_timer != NULL) {
+        schedule_animation_frames(adapter);
+        wl_event_source_timer_update(adapter->animation_timer, 16);
+    }
+    return 0;
+}
+
+static void arm_animation(struct hikaru_shell_adapter *adapter) {
+    bool pending = false;
+    struct hikaru_surface_binding *binding;
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        if (binding->animating) {
+            pending = true;
+            break;
+        }
+    }
+    if (!pending) {
+        return;
+    }
+    if (adapter->animation_timer == NULL) {
+        struct wl_event_loop *loop = wl_display_get_event_loop(adapter->display);
+        if (loop == NULL) {
+            snap_animations(adapter);
+            return;
+        }
+        adapter->animation_timer = wl_event_loop_add_timer(loop, animation_tick, adapter);
+        if (adapter->animation_timer == NULL) {
+            snap_animations(adapter);
+            return;
+        }
+    }
+    schedule_animation_frames(adapter);
+    wl_event_source_timer_update(adapter->animation_timer, 16);
+}
+
+static void place_view_node(struct hikaru_shell_adapter *adapter, struct hikaru_surface_binding *binding,
+        int x, int y) {
+    const bool was_enabled = binding->tree->node.enabled;
+    const int duration = adapter->core->appearance.animation_ms;
+    if (!was_enabled || duration <= 0 ||
+        (binding->tree->node.x == x && binding->tree->node.y == y && !binding->animating)) {
+        wlr_scene_node_set_position(&binding->tree->node, x, y);
+        binding->animating = false;
+    } else if (!binding->animating || binding->anim_to_x != x || binding->anim_to_y != y) {
+        binding->anim_from_x = binding->tree->node.x;
+        binding->anim_from_y = binding->tree->node.y;
+        binding->anim_to_x = x;
+        binding->anim_to_y = y;
+        binding->anim_start_ms = monotonic_ms();
+        binding->animating = true;
+    }
+    wlr_scene_node_set_enabled(&binding->tree->node, true);
+}
 
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         const struct hikaru_change_set *changes) {
@@ -506,6 +666,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
              * Arrangement acks (fullscreen, maximize, activation) still go
              * out. Size and tiling stay at the last real geometry so an
              * inactive sheet is not reconfigured to 0x0. */
+            binding->animating = false;
             wlr_scene_node_set_enabled(&binding->tree->node, false);
             if (binding->xdg != NULL && binding->xdg->initialized && xdg_is_toplevel(binding->xdg) &&
                 view != NULL) {
@@ -530,14 +691,16 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
 #endif
             continue;
         }
-        wlr_scene_node_set_position(&binding->tree->node, presentation.geometry.x, presentation.geometry.y);
-        wlr_scene_node_set_enabled(&binding->tree->node, true);
+        place_view_node(adapter, binding, presentation.geometry.x, presentation.geometry.y);
         const int border = view != NULL && xdg_is_toplevel(binding->xdg) ?
-            border_inset(adapter->core, &presentation.geometry) : 0;
+            border_inset(adapter->core, presentation.activated, &presentation.geometry) : 0;
         const int content_width = presentation.geometry.width - border * 2;
         const int content_height = presentation.geometry.height - border * 2;
         if (binding->content != NULL) {
             wlr_scene_node_set_position(&binding->content->node, border, border);
+            if (view != NULL) {
+                apply_dim(binding, presentation.activated);
+            }
         }
         if (binding->border != NULL) {
             float color[4];
@@ -589,6 +752,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             focused = binding->surface;
         }
     }
+    arm_animation(adapter);
     hikaru_shell_raise_stack(adapter);
     hikaru_shell_layers_restack(adapter);
     {
@@ -797,7 +961,7 @@ static void configure_popup(struct hikaru_surface_binding *binding) {
     }
     struct hikaru_box output;
     if (hikaru_state_output_geometry(binding->adapter->core, presentation.output_id, &output)) {
-        const int border = border_inset(binding->adapter->core, &presentation.geometry);
+        const int border = border_inset(binding->adapter->core, presentation.activated, &presentation.geometry);
         const struct wlr_box bounds = {
             .x = output.x - (presentation.geometry.x + border),
             .y = output.y - (presentation.geometry.y + border),
@@ -850,7 +1014,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
                     WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
             }
             if (hikaru_state_view_presentation(binding->adapter->core, binding->view_id, &presentation)) {
-                const int border = border_inset(binding->adapter->core, &presentation.geometry);
+                const int border = border_inset(binding->adapter->core, presentation.activated, &presentation.geometry);
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
                     presentation.geometry.width - border * 2, presentation.geometry.height - border * 2);
             }
@@ -1549,7 +1713,7 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
             if (binding->view_id >= 0 &&
                 hikaru_state_view_presentation(adapter->core, binding->view_id, &presentation) &&
                 presentation.visible) {
-                const int border = border_inset(adapter->core, &presentation.geometry);
+                const int border = border_inset(adapter->core, presentation.activated, &presentation.geometry);
                 origin_x += border;
                 origin_y += border;
             }
@@ -1821,8 +1985,12 @@ static bool hikaru_global_filter(const struct wl_client *client, const struct wl
         strcmp(name, "zwp_input_method_manager_v2") != 0 &&
         strcmp(name, "wp_security_context_manager_v1") != 0 &&
         strcmp(name, "zwlr_screencopy_manager_v1") != 0 &&
-        strcmp(name, "zwlr_output_power_manager_v1") != 0;
+        strcmp(name, "zwlr_output_power_manager_v1") != 0 &&
+        strcmp(name, "zwlr_gamma_control_manager_v1") != 0;
 }
+
+static void advertise_gamma(struct hikaru_shell_adapter *adapter);
+static void advertise_color(struct hikaru_shell_adapter *adapter);
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         struct wl_display *display, struct wlr_compositor *compositor,
@@ -1933,10 +2101,68 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         hikaru_screencopy_finish(adapter);
         return false;
     }
+    advertise_gamma(adapter);
+    advertise_color(adapter);
     return true;
 }
 
+static void advertise_color(struct hikaru_shell_adapter *adapter) {
+    size_t transfer_count = 0;
+    size_t primaries_count = 0;
+    enum wp_color_manager_v1_transfer_function *transfers = NULL;
+    enum wp_color_manager_v1_primaries *primaries = NULL;
+    const enum wp_color_manager_v1_render_intent intents[] = {
+        WP_COLOR_MANAGER_V1_RENDER_INTENT_PERCEPTUAL,
+        WP_COLOR_MANAGER_V1_RENDER_INTENT_RELATIVE,
+        WP_COLOR_MANAGER_V1_RENDER_INTENT_SATURATION,
+        WP_COLOR_MANAGER_V1_RENDER_INTENT_ABSOLUTE,
+        WP_COLOR_MANAGER_V1_RENDER_INTENT_RELATIVE_BPC
+    };
+    struct wlr_color_manager_v1_options options = {0};
+    struct wlr_color_manager_v1 *manager;
+    if (adapter->outputs == NULL || adapter->outputs->renderer == NULL || adapter->outputs->scene == NULL) {
+        return;
+    }
+    transfers = wlr_color_manager_v1_transfer_function_list_from_renderer(
+        adapter->outputs->renderer, &transfer_count);
+    primaries = wlr_color_manager_v1_primaries_list_from_renderer(
+        adapter->outputs->renderer, &primaries_count);
+    options.render_intents = intents;
+    options.render_intents_len = sizeof(intents) / sizeof(intents[0]);
+    options.transfer_functions = transfers;
+    options.transfer_functions_len = transfer_count;
+    options.primaries = primaries;
+    options.primaries_len = primaries_count;
+    manager = wlr_color_manager_v1_create(adapter->display, 1, &options);
+    free(transfers);
+    free(primaries);
+    if (manager == NULL) {
+        fprintf(stderr, "Hikaru: color-management-v1 is unavailable\n");
+        return;
+    }
+    wlr_scene_set_color_manager_v1(adapter->outputs->scene, manager);
+}
+
+static void advertise_gamma(struct hikaru_shell_adapter *adapter) {
+    struct wlr_gamma_control_manager_v1 *manager;
+    if (adapter->outputs == NULL || adapter->outputs->scene == NULL || adapter->outputs->gamma != NULL) {
+        return;
+    }
+    manager = wlr_gamma_control_manager_v1_create(adapter->display);
+    if (manager == NULL) {
+        fprintf(stderr, "Hikaru: gamma-control-v1 is unavailable\n");
+        return;
+    }
+    manager->fallback_gamma_size = 256;
+    adapter->outputs->gamma = manager;
+    wlr_scene_set_gamma_control_manager_v1(adapter->outputs->scene, manager);
+}
+
 void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
+    if (adapter->animation_timer != NULL) {
+        wl_event_source_remove(adapter->animation_timer);
+        adapter->animation_timer = NULL;
+    }
     hikaru_screencopy_finish(adapter);
     hikaru_shell_layers_finish(adapter);
     remove_listener(&adapter->new_client);
