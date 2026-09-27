@@ -381,7 +381,11 @@ enum hikaru_action_type {
     HIKARU_ACTION_MOVE_DIR,
     HIKARU_ACTION_EXEC,
     HIKARU_ACTION_SCRATCHPAD,
-    HIKARU_ACTION_LAYOUT
+    HIKARU_ACTION_LAYOUT,
+    HIKARU_ACTION_FOCUS_URGENT,
+    HIKARU_ACTION_FOCUS_BACK,
+    HIKARU_ACTION_WORKSPACE_BACK,
+    HIKARU_ACTION_FOCUS_OUTPUT
 };
 
 struct hikaru_action {
@@ -447,6 +451,10 @@ typedef struct hikaru_state {
     /* -1 when unset. A shown scratchpad restores this view id on hide. */
     int scratchpad_return_id;
     int scratchpad_recent_id;
+    /* -1 when unset. focus-back toggles to this view id. */
+    int focus_return_id;
+    /* -1 when unset. workspace-back toggles to this workspace index. */
+    int workspace_return_index;
     /* 0 leaves gamma to an external client. Otherwise kelvin, 1000..25000. */
     int gamma_temperature;
     bool allow_tearing;

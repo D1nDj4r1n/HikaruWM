@@ -141,6 +141,9 @@ only in a nested session that must not suspend the host.
 These follow ADR 0011. None of them has a physical run.
 
 - [ ] Super+Alt+s, t, f, g, and c select split, stack, full, grid, and scroll on the focused sheet
+- [ ] Super+u focuses an urgent window on another workspace and leaves the other windows where they are
+- [ ] Super+` returns to the previously focused view, and Super+Shift+` returns to the previous workspace
+- [ ] Super+Ctrl+] and Super+Ctrl+[ focus the other output without moving the focused view
 - [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
 - [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
 - [ ] `focus-border 1` with `border 0` draws only on the focused view

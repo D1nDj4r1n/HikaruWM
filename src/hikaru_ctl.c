@@ -81,6 +81,7 @@ static int usage(void) {
          "          move-left move-down move-up move-right focus-view ID\n"
          "          sheet N workspace N move-sheet N move-workspace N\n"
          "          move-output-next move-output-previous\n"
+         "          focus-output-next focus-output-previous focus-urgent focus-back workspace-back\n"
          "          mark-set L mark-jump L mark-clear L group-assign L group-toggle [L]\n"
          "          layout-cycle layout-split layout-stack layout-full layout-grid layout-scroll\n"
          "          toggle-float maximize fullscreen minimize\n"

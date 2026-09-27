@@ -61,6 +61,10 @@ Default bindings:
 | Super+r | Resize mode |
 | Super+minus | Toggle the scratchpad |
 | Super+o | Workspace overview |
+| Super+u | Focus the next urgent view, including one on another workspace |
+| Super+` | Return to the previously focused view |
+| Super+Shift+` | Return to the previous workspace |
+| Super+Ctrl+] / Super+Ctrl+[ | Focus the next or previous output without moving the view |
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |
@@ -81,6 +85,12 @@ focus there and leaves both assignments in place. The pointer does the same
 when it enters that screen, except during a move or resize grab and while the
 session is locked. `Super+h/j/k/l` crosses onto the neighboring output.
 `Super+]` and `Super+[` move the focused view between outputs.
+`Super+Ctrl+]` and `Super+Ctrl+[` focus the neighboring output and leave each
+view on its workspace. `Super+u` follows the next urgent view. Super+grave
+returns to the previously focused view. Super+Shift+grave returns to the
+previous workspace. Shifted grave is also bound as `asciitilde`, because that
+is the keysym a US shift level emits. A layout that emits another symbol for
+that key needs its own `bind`.
 
 The first modeset keeps the backend's transform. A panel reported as rotated
 90 or 270 has a portrait logical size, and the grid lays tiles into that

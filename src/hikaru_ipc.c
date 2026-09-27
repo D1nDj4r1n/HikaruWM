@@ -119,6 +119,10 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_FOCUS_NEXT:
     case HIKARU_ACTION_FOCUS_PREVIOUS:
     case HIKARU_ACTION_FOCUS_DIR:
+    case HIKARU_ACTION_FOCUS_URGENT:
+    case HIKARU_ACTION_FOCUS_BACK:
+    case HIKARU_ACTION_WORKSPACE_BACK:
+    case HIKARU_ACTION_FOCUS_OUTPUT:
     case HIKARU_ACTION_MOVE_DIR:
     case HIKARU_ACTION_CLOSE:
     case HIKARU_ACTION_STOP:
@@ -384,8 +388,9 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {
         const int view_id = core->focus.view_index >= 0 ? core->views[core->focus.view_index].id : -1;
-        APPEND("output=%d workspace=%d sheet=%d view=%d\nOK\n",
-            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, view_id);
+        APPEND("output=%d workspace=%d sheet=%d view=%d back=%d workspace_back=%d\nOK\n",
+            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, view_id,
+            core->focus_return_id, core->workspace_return_index);
     } else if (strcmp(command, "workspaces") == 0) {
         for (int index = 0; index < core->workspace_count; ++index) {
             APPEND("workspace id=%d name=%s last_sheet=%d\n",

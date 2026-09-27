@@ -232,7 +232,7 @@ installed wallpaper path.
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |
 | [docs/TDR/RUNTIME.md](docs/TDR/RUNTIME.md) | Runtime, layout, and reload |
-| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), and [session gaps](docs/ADR/0011-SESSION-GAPS.md) |
+| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), [session gaps](docs/ADR/0011-SESSION-GAPS.md), and [keyboard navigation](docs/ADR/0012-KEYBOARD-NAVIGATION.md) |
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |
