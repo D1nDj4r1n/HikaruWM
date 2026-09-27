@@ -68,8 +68,9 @@ that file.
 ## Adaptive Grid
 
 `HIKARU_LAYOUT_GRID` is the default for new sheets, compiled configuration,
-and `data/hikaru.conf`. `layout-cycle` is split, stack, full, grid, then
-split. Split, stack, and full remain selectable.
+and `data/hikaru.conf`. `layout-cycle` is split, stack, full, grid, scroll,
+then split. Super+Alt+s, t, f, g, and c select those layouts on the focused
+sheet. Split, stack, full, grid, and scroll remain selectable.
 
 The grid uses the usable logical rectangle: output logical size, minus outer
 gaps and layer-shell insets. Scale enters only through that logical geometry.

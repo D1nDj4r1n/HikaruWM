@@ -134,6 +134,7 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_GROUP_ASSIGN:
     case HIKARU_ACTION_GROUP_TOGGLE:
     case HIKARU_ACTION_LAYOUT_CYCLE:
+    case HIKARU_ACTION_LAYOUT:
     case HIKARU_ACTION_TOGGLE_FLOAT:
     case HIKARU_ACTION_MAXIMIZE:
     case HIKARU_ACTION_FULLSCREEN:

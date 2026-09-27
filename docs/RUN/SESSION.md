@@ -51,7 +51,8 @@ Default bindings:
 | XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
 | Super+q, Super+Shift+q | Close the focused view |
 | Super+Shift+space, Super+s | Toggle floating |
-| Super+space, Super+c | Cycle layout |
+| Super+space, Super+c | Cycle layout (split, stack, full, grid, scroll) |
+| Super+Alt+s / t / f / g / c | Select split, stack, full, grid, or scroll on the focused sheet |
 | Super+f | Fullscreen |
 | Super+h/j/k/l | Spatial focus left/down/up/right |
 | Super+Shift+h/j/k/l | Spatial move |
