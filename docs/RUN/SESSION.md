@@ -68,6 +68,20 @@ Tiled split windows only change column width; `j` and `k` do nothing there.
 Floating windows change geometry. Groups, marks, maximize, and minimize
 remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
 
+A second output takes the next unused workspace. With the four workspaces in
+the sample file, the internal panel and an external screen show different
+workspaces. Switching to a workspace that the other screen already shows moves
+focus there and leaves both assignments in place. The pointer does the same
+when it enters that screen, except during a move or resize grab and while the
+session is locked. `Super+h/j/k/l` crosses onto the neighboring output.
+`Super+]` and `Super+[` move the focused view between outputs.
+
+The first modeset keeps the backend's transform. A panel reported as rotated
+90 or 270 has a portrait logical size, and the grid lays tiles into that
+rectangle. Outputs pack left to right. A position with a non-zero `y` stacks
+one above the other through wlr-output-management. This is not a hardware
+certification.
+
 `hikaructl action` exposes the same Core actions, including `focus-left` and
 `move-right`. It cannot run `exec`. `hikaructl output-disable ID` and
 `output-enable ID` toggle outputs and are refused while locked.

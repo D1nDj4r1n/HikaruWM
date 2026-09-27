@@ -26,6 +26,7 @@ This baseline records the current repository after runtime and output integratio
 - The current regression test covers core initialization, focus, mark clearing, output configuration, disable, destruction, and reassignment.
 - Output IDs are stable across compaction and not reused after reconnect. Core configuration transactions reject invalid requests, detect stale completion tokens, and retain the previous committed configuration on rejection.
 - The shared wlroots adapter handles real headless output add/destroy and backend request-state events. Tests verify output publication, resize, refresh, transforms, fractional geometry, disable/re-enable, capacity rejection, and twenty reconnect cycles.
+- A new output's first modeset keeps the backend transform and a valid backend scale. Workspace switch focuses an output that already shows the target workspace. Pointer entry and directional focus cross outputs. Core tests cover a portrait logical box and an output stacked on `y`. Physical panels are not certified.
 - Core focus includes a stable output ID. Removing the focused output preserves its workspace on a surviving output; removing the last output clears view focus without deleting contexts, views, or marks. Focus and view mutations enforce workspace/sheet ownership.
 - The scene renders a background only when there is output work. Tests inspect submitted pixels and observe no further buffer submissions during a bounded idle interval or after a no-op configuration. This is not a CPU, GPU, or battery benchmark.
 

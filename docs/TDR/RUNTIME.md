@@ -329,12 +329,47 @@ return false. Up or down on a full-height tiled column returns false.
 Floating windows modify geometry, with a 64-pixel minimum, then clamp.
 Tiled windows in split layout adjust `tile_span` against the horizontal
 neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false in split:
-that layout is columns. Adaptive grid does not change tile size from `h`/`j`/
-`k`/`l`; the grid stays fixed so one tile cannot invalidate the others.
-Keyboard resize does not float the window. Pointer move and resize grabs still
-float it.
+that layout is columns. Adaptive grid exchanges 10 logical pixels with the
+neighbor on that axis and both windows stay tiled. A grid axis with no
+neighbor, including a single tiled window, detaches that view to floating and
+resizes the outer box. Pointer move and resize grabs still float the window.
 Fullscreen and maximized views are not resized in this mode. New floating
 windows are not rearranged when another client maps.
+
+## Several outputs and portrait panels
+
+Each new output takes the lowest unused workspace. With the compiled defaults
+that is a different workspace per output until four are in use. A further
+output shares workspace 0 only when every workspace is already shown. Views of
+one workspace are presented on one output: the focused output if it shows that
+workspace, otherwise the first output that does.
+
+The first modeset copies the backend transform and a valid backend scale. A
+portrait panel is commonly a landscape mode plus transform 90 or 270. Logical
+width and height swap for 90, 270, flipped-90, and flipped-270, then divide by
+scale. Packed layout places the next automatic output to the right of that
+logical box, top-aligned. An output placed above or below another uses an
+explicit position (`x`/`y` from wlr-output-management).
+
+Switching to a workspace that an enabled output already shows moves focus to
+that output and leaves every assignment unchanged. A workspace that no enabled
+output shows is placed on the focused output, which is the single-output
+behavior. A disabled output does not count as showing its workspace.
+
+Pointer motion, outside a move or resize grab and while lock is NORMAL, focuses
+the output under the cursor and that output's workspace. It does not retarget
+a window on the same output. `focus-left` / `focus-down` / `focus-up` /
+`focus-right` can move to a visible window on another output when that window
+lies fully past the current edge and still overlaps the other axis. If no such
+window exists, focus moves to an empty neighboring output. From an empty
+output the same keys move back. Keyboard focus that lands on another output
+moves the Core pointer onto that output, so the next pointer event does not
+immediately return to the previous head. A move or resize grab does not warp
+the pointer. Lock does not follow the pointer onto another workspace.
+
+The adaptive grid uses the destination output's logical usable area, so two
+tiled windows on a 1080×1920 logical box stack vertically. Physical hotplug,
+panel orientation, and mixed-scale seats remain unvalidated.
 
 ## Layer shell, screencopy, and output power
 

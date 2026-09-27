@@ -41,6 +41,8 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 16. [ ] A stationary floating window does not change size across repeated identical client commits
 17. [ ] No horizontal transition while switching sheets or workspaces (same observation as 9 and 10, judged on the pixels)
 18. [ ] Focus stays on the window that was focused across sheet switches, output changes, and float toggles, unless the binding itself moves focus
+19. [ ] Portrait panel, or an external monitor rotated in the firmware: the picture is upright, `hikaructl outputs` shows a quarter-turn transform, and two tiled windows stack on the tall logical area
+20. [ ] Two monitors side by side: each shows its own workspace; `Super+Alt+` the other workspace focuses that monitor without blanking the first; the pointer and `Super+l` / `Super+h` move focus across; a monitor placed above the other is reached with `Super+k`
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

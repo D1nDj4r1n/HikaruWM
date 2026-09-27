@@ -1341,6 +1341,154 @@ static void test_adaptive_grid_and_sheet_switch(void) {
     (void)state;
 }
 
+static void test_portrait_and_multi_output_focus(void) {
+    hikaru_state state;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "external"));
+    assert(hikaru_state_add_sheet(&state, 1, "portrait"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_output(&state, "DP-1", 1920, 1080));
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    struct hikaru_output_config portrait = {
+        .width = 1920, .height = 1080, .refresh_mhz = 0, .scale = 1.0f,
+        .transform = HIKARU_TRANSFORM_90, .enabled = true
+    };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_prepare_output(&state, state.outputs[1].id, &portrait, &changes));
+    assert(hikaru_state_finish_output(&state, &changes, true));
+    struct hikaru_box geometry;
+    assert(hikaru_state_output_geometry(&state, state.outputs[1].id, &geometry));
+    assert(geometry.x == 1920 && geometry.y == 0);
+    assert(geometry.width == 1080 && geometry.height == 1920);
+    assert(hikaru_state_add_view(&state, "home", 0, 0));
+    assert(hikaru_state_add_view(&state, "upper", 1, 1));
+    assert(hikaru_state_add_view(&state, "lower", 1, 1));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    struct hikaru_view_presentation upper;
+    struct hikaru_view_presentation lower;
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &upper));
+    assert(hikaru_state_view_presentation(&state, state.views[2].id, &lower));
+    assert(upper.visible && lower.visible);
+    assert(upper.geometry.x == 1920 && lower.geometry.x == 1920);
+    assert(upper.geometry.width == 1080 && lower.geometry.width == 1080);
+    assert(upper.geometry.height == 960 && lower.geometry.height == 960);
+    assert(upper.geometry.y + upper.geometry.height <= lower.geometry.y);
+    assert(lower.geometry.y + lower.geometry.height <= 1920);
+
+    struct hikaru_action down = { .type = HIKARU_ACTION_FOCUS_DIR, .target_id = HIKARU_DIR_DOWN };
+    assert(!hikaru_state_apply_action(&state, &down, &changes));
+    assert(state.focus.output_id == state.outputs[0].id);
+    struct hikaru_action right = { .type = HIKARU_ACTION_FOCUS_DIR, .target_id = HIKARU_DIR_RIGHT };
+    assert(hikaru_state_apply_action(&state, &right, &changes));
+    assert(state.focus.view_index == 1);
+    assert(state.focus.workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(hikaru_state_apply_action(&state, &down, &changes));
+    assert(state.focus.view_index == 2 && state.focus.output_id == state.outputs[1].id);
+    struct hikaru_action left = { .type = HIKARU_ACTION_FOCUS_DIR, .target_id = HIKARU_DIR_LEFT };
+    assert(hikaru_state_apply_action(&state, &left, &changes));
+    assert(state.focus.view_index == 0 && state.focus.output_id == state.outputs[0].id);
+    assert(state.outputs[0].workspace_index == 0 && state.outputs[1].workspace_index == 1);
+
+    struct hikaru_action pointer = { .type = HIKARU_ACTION_POINTER_MOVE, .x = 1930, .y = 10 };
+    assert(hikaru_state_apply_action(&state, &pointer, &changes));
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(state.focus.workspace_index == 1);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    struct hikaru_action workspace = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 0 };
+    assert(hikaru_state_apply_action(&state, &workspace, &changes));
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.focus.workspace_index == 0);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(state.input.pointer_x < 1920);
+    workspace.target_id = 1;
+    assert(hikaru_state_apply_action(&state, &workspace, &changes));
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(state.input.pointer_x >= 1920);
+
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    const int locked_output = state.focus.output_id;
+    pointer.x = 100;
+    pointer.y = 100;
+    assert(hikaru_state_apply_action(&state, &pointer, &changes));
+    assert(state.focus.output_id == locked_output);
+    assert(state.lock == HIKARU_LOCK_LOCKED);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+
+    hikaru_state one;
+    hikaru_state_init(&one);
+    assert(hikaru_state_add_workspace(&one, "research"));
+    assert(hikaru_state_add_sheet(&one, 1, "notes"));
+    assert(hikaru_state_add_output(&one, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_view(&one, "home", 0, 0));
+    assert(hikaru_state_add_view(&one, "notes", 1, 1));
+    assert(hikaru_state_set_focus(&one, 0, 0, 0));
+    workspace.target_id = 1;
+    assert(hikaru_state_apply_action(&one, &workspace, &changes));
+    assert(one.outputs[0].workspace_index == 1);
+    assert(one.focus.workspace_index == 1);
+    workspace.target_id = 0;
+    assert(hikaru_state_apply_action(&one, &workspace, &changes));
+    assert(one.outputs[0].workspace_index == 0);
+
+    hikaru_state disabled;
+    hikaru_state_init(&disabled);
+    assert(hikaru_state_add_workspace(&disabled, "external"));
+    assert(hikaru_state_add_sheet(&disabled, 1, "notes"));
+    assert(hikaru_state_add_output(&disabled, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&disabled, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&disabled, "home", 0, 0));
+    assert(hikaru_state_add_view(&disabled, "notes", 1, 1));
+    assert(hikaru_state_set_focus(&disabled, 0, 0, 0));
+    assert(hikaru_state_disable_output(&disabled, 1));
+    assert(disabled.outputs[0].workspace_index == 0);
+    workspace.target_id = 1;
+    assert(hikaru_state_apply_action(&disabled, &workspace, &changes));
+    assert(disabled.outputs[0].workspace_index == 1);
+    assert(disabled.focus.output_id == disabled.outputs[0].id);
+
+    hikaru_state stacked;
+    hikaru_state_init(&stacked);
+    assert(hikaru_state_add_workspace(&stacked, "below"));
+    assert(hikaru_state_add_sheet(&stacked, 1, "lower"));
+    assert(hikaru_state_add_output(&stacked, "eDP-1", 1920, 1080));
+    assert(hikaru_state_add_output(&stacked, "DP-1", 1920, 1080));
+    struct hikaru_output_config below = {
+        .width = 1920, .height = 1080, .refresh_mhz = 0, .scale = 1.0f,
+        .enabled = true, .x = 0, .y = 1080, .custom_position = true
+    };
+    assert(hikaru_state_prepare_output(&stacked, stacked.outputs[1].id, &below, &changes));
+    assert(changes.flags == HIKARU_CHANGE_OUTPUT_LAYOUT);
+    assert(hikaru_state_output_geometry(&stacked, stacked.outputs[1].id, &geometry));
+    assert(geometry.x == 0 && geometry.y == 1080);
+    assert(hikaru_state_add_view(&stacked, "home", 0, 0));
+    assert(hikaru_state_add_view(&stacked, "lower", 1, 1));
+    assert(hikaru_state_set_focus(&stacked, 0, 0, 0));
+    assert(hikaru_state_apply_action(&stacked, &down, &changes));
+    assert(stacked.focus.workspace_index == 1);
+    assert(stacked.focus.output_id == stacked.outputs[1].id);
+    assert(stacked.outputs[0].workspace_index == 0);
+    assert(stacked.outputs[1].workspace_index == 1);
+    struct hikaru_action up = { .type = HIKARU_ACTION_FOCUS_DIR, .target_id = HIKARU_DIR_UP };
+    assert(hikaru_state_apply_action(&stacked, &up, &changes));
+    assert(stacked.focus.workspace_index == 0);
+    assert(stacked.focus.output_id == stacked.outputs[0].id);
+    assert(stacked.outputs[1].workspace_index == 1);
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_is_valid(&one));
+    assert(hikaru_state_is_valid(&disabled));
+    assert(hikaru_state_is_valid(&stacked));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -1359,6 +1507,7 @@ int main(void) {
     test_move_grab_stays_output_relative();
     test_arrangement_restore_and_titles();
     test_output_layout_and_move();
+    test_portrait_and_multi_output_focus();
     test_output_reenable_workspace_and_same_workspace_move();
     test_output_power_preserves_workspace();
     test_capacity_exhaustion();
