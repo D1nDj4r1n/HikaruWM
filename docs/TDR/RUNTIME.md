@@ -371,6 +371,33 @@ The adaptive grid uses the destination output's logical usable area, so two
 tiled windows on a 1080×1920 logical box stack vertically. Physical hotplug,
 panel orientation, and mixed-scale seats remain unvalidated.
 
+## Output profiles
+
+`output NAME ...` is configuration data. `NAME` is a connector (`DP-1`,
+`HDMI-A-1`, `eDP-1`) or `*`. A named profile replaces `*` for that connector;
+omitted fields are not filled from `*`. The last line for one name replaces
+the earlier line. See [ADR 0009](../ADR/0009-DESKTOP-OUTPUT-PROFILES.md).
+
+On hotplug the base is the preferred mode, the backend transform, and a valid
+backend scale. On reload the base is that output's current Core configuration,
+so an omitted field is not reset to the preferred mode. A profile may set
+`mode WxH` or `mode WxH@Hz` (Hz stored times 1000; omitted Hz matches any
+refresh of that size), `position X,Y`, `scale`, `transform`, `enable` or
+`disable`, and `workspace NAME`.
+
+`disable` cannot be the first prepare while the output is still `CREATED`, and
+it cannot change mode, refresh, scale, or transform in the same prepare. Those
+cases commit the desired mode enabled, then commit that same mode disabled.
+The enabled commit can flash. An invalid overlay is logged. On hotplug Hikaru
+then tries the backend base. On reload that output is left as it was. One
+rejected head does not fail the reload. An unknown workspace name is logged
+after the mode commit and does not change assignment.
+
+A desktop monitor rotated on a stand stays `normal` until a profile or
+wlr-output-management sets a transform. A laptop panel that already reports
+90 or 270 keeps that transform when no profile field overrides it. Connector
+names are not stable EDID identities. No physical modeset is claimed.
+
 ## Layer shell, screencopy, and output power
 
 Layer surfaces live in four scene trees under the ordinary content tree, so
@@ -410,6 +437,10 @@ seconds, display off 300 seconds later (10 minutes cumulative), and
 `hikaru-suspend` 1200 seconds after that (30 minutes cumulative).
 `hikaru-suspend` checks `hikaructl security` once and refuses unless
 `lock=locked`. Spawning waylock is not a completed lock.
+`data/stasis.rune` is the laptop plan and includes that suspend step.
+`data/stasis.desktop.rune` is lock and display-off only. Autostart does not
+switch files by chassis. A desktop copies the desktop file to the stasis path
+or sets `HIKARU_STASIS_CONF`.
 
 When libsystemd is present, `hikaru_logind` watches the system bus. While Core
 is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`

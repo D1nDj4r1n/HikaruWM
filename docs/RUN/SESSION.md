@@ -147,10 +147,14 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
 
 Idle timeouts in `data/stasis.rune` are sequential Stasis 1.6 steps: 300
 seconds to lock, 300 more to power outputs off, restore on activity, and 1200
-more to request suspend (cumulative 5 / 10 / 30 minutes). Closing the laptop
-lid is logind policy. Stasis `prepare_sleep_command` is `None`; Hikaru
-requests the locker on logind `PrepareForSleep`. Example drop-ins, greetd,
-and uwsm files live in
+more to request suspend (cumulative 5 / 10 / 30 minutes). That file is the
+laptop plan and stays the autostart default. `data/stasis.desktop.rune` is
+the same lock and display-off steps with no suspend. Copy it to
+`~/.config/hikaru/stasis.rune` or set `HIKARU_STASIS_CONF` on a desktop that
+must not sleep while idle. Closing the laptop lid is logind policy. A desktop
+has no lid switch; the example lid lines do not suspend a chassis that has
+none. Stasis `prepare_sleep_command` is `None`; Hikaru requests the locker on
+logind `PrepareForSleep`. Example drop-ins, greetd, and uwsm files live in
 [data/session](../../data/session) and are not applied by meson install.
 Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
 these scripts.
@@ -166,8 +170,11 @@ See [session and power requirements](../DES/SESSION-POWER.md) and
    want those host tools. Build or otherwise obtain `waylock`, `wbg`, `stasis`,
    `uwsm`, and `tuigreet`; they are not in noble.
 2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
-3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` if you need
-   local timeouts. Confirm `xkb-layout` matches an installed layout.
+3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` on a laptop if
+   you need local timeouts. On a desktop, copy `data/stasis.desktop.rune`
+   instead so idle locks and blanks without suspend. Confirm `xkb-layout`
+   matches an installed layout. For a rotated external monitor, uncomment an
+   `output` line and set the connector name from `hikaructl outputs`.
 4. A normal install already provides `hikaru-main.png` as the wallpaper.
    `~/.config/hikaru/wallpaper` or `HIKARU_WALLPAPER` replaces it. If `wbg`
    or every image path is missing, the compositor background remains.

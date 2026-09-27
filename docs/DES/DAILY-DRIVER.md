@@ -1,6 +1,9 @@
 # Daily-driver scope and acceptance
 
 Assessment: 2026-09-21. Status: NOT READY FOR PRIMARY SESSION USE.
+Update 2026-09-27: connector `output` lines, a desktop idle file without
+suspend, and `wpctl` volume keys are implemented (ADR 0009). They do not
+change this status. No primary-session certification is claimed.
 
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source

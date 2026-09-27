@@ -18,9 +18,10 @@ power requests, and hardware power policy stay in external programs.
 | login1 delay inhibit / `LockedHint` | Optional libsystemd adapter | No session on some test hosts; `InhibitDelayMaxSec` | Present | `test_logind`; hardware lid/suspend |
 | waylock | `hikaru-lock` wrapper | Not in Ubuntu 24.04 | External install | Helper argument test; hardware auth |
 | wbg | Autostart one `wbg` without `-s`. Order: `HIKARU_WALLPAPER`, user wallpaper file, installed `hikaru-main.png` | wbg is not in Ubuntu 24.04. The PNG ships in the repository and is installed with Hikaru. `wbg -m` is not a wbg option and exits | External `wbg` install | Helper argument test; asset is a PNG larger than 1 MiB |
-| Stasis | `data/stasis.rune`; sequential 300/300/1200 s | Not in Ubuntu 24.04; no Hikaru app_id IPC | External install | Helper config tokens; hardware idle |
+| Stasis | `data/stasis.rune` laptop 300/300/1200 s; `data/stasis.desktop.rune` lock and blank only | Not in Ubuntu 24.04; no Hikaru app_id IPC; autostart does not switch by chassis | External install; copy the desktop file to use it | Helper config tokens; hardware idle |
 | wlopm | Display power from Stasis | Physical DPMS | External install | Config tokens; hardware |
 | brightnessctl | `exec brighter` / `dimmer`; XF86 keys | Hardware min level | External install | Config parser; hardware keys |
+| wpctl | `exec louder` / `quieter` / `mute` on `@DEFAULT_AUDIO_SINK@` | PipeWire not required to start | External install | Config parser; hardware keys |
 | TLP | Example only; TLP 1.6.1 keys | TLP 1.10 profile keys commented | Host review | `tlp-stat` on hardware |
 | systemd-logind | Example drop-in; IdleAction=ignore | Lid/docked unvalidated | Host review | Hardware lid |
 | uwsm / greetd+tuigreet | Example desktop and toml | Not applied by meson | Host review | Hardware login |

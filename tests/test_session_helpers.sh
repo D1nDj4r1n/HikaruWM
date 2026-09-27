@@ -170,3 +170,12 @@ grep -vq hypridle "$stasis_conf"
 grep -vq hyprlock "$stasis_conf"
 grep -vq hyprctl "$stasis_conf"
 grep -vq lid_close_action "$stasis_conf"
+
+desktop_conf=$(dirname "$stasis_conf")/stasis.desktop.rune
+test -f "$desktop_conf"
+grep -q 'timeout 300' "$desktop_conf"
+grep -q 'command "hikaru-lock"' "$desktop_conf"
+grep -q "wlopm --off '*'" "$desktop_conf"
+grep -q 'prepare_sleep_command None' "$desktop_conf"
+grep -vq 'hikaru-suspend' "$desktop_conf"
+grep -vq 'timeout 1200' "$desktop_conf"

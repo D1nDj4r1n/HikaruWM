@@ -82,6 +82,11 @@ static bool runtime_reload(void *data) {
     hikaru_input_apply_repeat(&runtime->input);
     hikaru_input_apply_pointer(&runtime->input);
     hikaru_input_apply_cursor(&runtime->input);
+    if (runtime->outputs_initialized) {
+        /* Profiles use the published config. One rejected head is logged and
+         * does not roll back the rest of the reload. */
+        hikaru_output_apply_profiles(&runtime->outputs);
+    }
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
     fprintf(stderr, "Hikaru: configuration reloaded\n");
@@ -273,6 +278,9 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.outputs_initialized = true;
+    /* new_output can run inside wlr_backend_start. The profile table must
+     * already be visible, without changing the adapter init signature. */
+    runtime.outputs.config = &runtime.config;
     /* wlroots 0.20.2 advertises wp_presentation version 2. Scene surfaces
      * report feedback themselves; there is no scene presentation setter. */
     struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend, 2);
