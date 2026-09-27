@@ -65,7 +65,10 @@ xdg-desktop-portal and does not add a second capture path.
   alone does not fail the output adapter.
 - Allowlisted action names: `scratchpad`, `overview`, `layout-split`,
   `layout-stack`, `layout-full`, `layout-grid`, `layout-scroll`. IPC `action`
-  uses the same parser. It still cannot execute a shell command.
+  uses the same parser and accepts those layout names. It still cannot
+  execute a shell command. Compiled defaults and `data/hikaru.conf` bind
+  Super+Alt+s/t/f/g/c to split, stack, full, grid, and scroll. Super+c and
+  Super+space still cycle, including scroll. New sheets still start on grid.
 
 ## Non-goals
 

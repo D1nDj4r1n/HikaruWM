@@ -1794,7 +1794,21 @@ static void test_session_gaps(void) {
     assert(!hikaru_tearing_wanted(&state, state.outputs[0].id));
 
     assert(hikaru_action_parse("scratchpad", &parsed) && parsed.type == HIKARU_ACTION_SCRATCHPAD);
+    assert(hikaru_action_parse("layout-split", &parsed) && parsed.target_id == HIKARU_LAYOUT_SPLIT);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_SPLIT);
+    assert(hikaru_action_parse("layout-stack", &parsed) && parsed.target_id == HIKARU_LAYOUT_STACK);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_STACK);
+    assert(hikaru_action_parse("layout-full", &parsed) && parsed.target_id == HIKARU_LAYOUT_FULL);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_FULL);
+    assert(hikaru_action_parse("layout-grid", &parsed) && parsed.target_id == HIKARU_LAYOUT_GRID);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_GRID);
     assert(hikaru_action_parse("layout-scroll", &parsed) && parsed.target_id == HIKARU_LAYOUT_SCROLL);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_SCROLL);
     assert(hikaru_action_parse("overview", &parsed) && parsed.target_id == HIKARU_MODE_OVERVIEW);
     assert(hikaru_state_is_valid(&state));
 }
