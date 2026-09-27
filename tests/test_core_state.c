@@ -665,14 +665,22 @@ static void test_capacity_exhaustion(void) {
     snapshot = state;
     assert(!hikaru_state_add_workspace(&state, "overflow"));
     assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
-    while (state.sheet_count < HIKARU_MAX_SHEETS) {
+    while (state.sheet_count < HIKARU_MAX_SHEETS_PER_WORKSPACE) {
         char name[4];
         fill_capacity_name(name, sizeof(name), 's', state.sheet_count);
         assert(hikaru_state_add_sheet(&state, 0, name));
     }
     snapshot = state;
     assert(!hikaru_state_add_sheet(&state, 0, "overflow"));
+    assert(!hikaru_state_ensure_sheets(&state, 0, HIKARU_MAX_SHEETS_PER_WORKSPACE + 1));
     assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
+    for (int workspace = 1; workspace < state.workspace_count; ++workspace) {
+        assert(hikaru_state_ensure_sheets(&state, workspace, HIKARU_MAX_SHEETS_PER_WORKSPACE));
+    }
+    snapshot = state;
+    assert(!hikaru_state_add_sheet(&state, 1, "overflow"));
+    assert(memcmp(&snapshot, &state, sizeof(state)) == 0);
+    assert(state.sheet_count == HIKARU_MAX_SHEETS);
     assert(hikaru_state_is_valid(&state));
 }
 

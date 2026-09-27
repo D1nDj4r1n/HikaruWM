@@ -85,6 +85,16 @@ static bool hikaru_output_logical_size(const struct hikaru_output_config *config
     return *width >= 1 && *height >= 1;
 }
 
+static int hikaru_workspace_sheet_count(const struct hikaru_state *state, int workspace_index) {
+    int count = 0;
+    for (int index = 0; index < state->sheet_count; ++index) {
+        if (state->sheets[index].workspace_index == workspace_index) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
 static int hikaru_first_sheet(const struct hikaru_state *state, int workspace_index) {
     for (int index = 0; index < state->sheet_count; ++index) {
         if (state->sheets[index].workspace_index == workspace_index) {
@@ -313,7 +323,8 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
     }
     for (int index = 0; index < state->window_rule_count; ++index) {
         const struct hikaru_window_rule *rule = &state->window_rules[index];
-        if (rule->app_id[0] == '\0' || rule->sheet_ordinal < -1 || rule->sheet_ordinal > 8 ||
+        if (rule->app_id[0] == '\0' || rule->sheet_ordinal < -1 ||
+            rule->sheet_ordinal >= HIKARU_MAX_SHEETS_PER_WORKSPACE ||
             rule->arrangement < HIKARU_RULE_ARRANGE_UNSET ||
             rule->arrangement > HIKARU_RULE_ARRANGE_FLOATING) {
             return false;
@@ -417,6 +428,9 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
                 return false;
             }
         } else if (last < 0 || last >= state->sheet_count || state->sheets[last].workspace_index != i) {
+            return false;
+        }
+        if (hikaru_workspace_sheet_count(state, i) > HIKARU_MAX_SHEETS_PER_WORKSPACE) {
             return false;
         }
     }
@@ -2693,13 +2707,15 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         return ok;
     }
     if (state->mode == HIKARU_MODE_SHEET) {
-        const int ordinal = symbol >= '1' && symbol <= '9' ? symbol - '1' : -1;
+        const int ordinal = symbol >= '1' && symbol <= (char)('0' + HIKARU_MAX_SHEETS_PER_WORKSPACE) ?
+            symbol - '1' : -1;
         const int sheet = hikaru_state_sheet_ordinal(state, state->focus.workspace_index, ordinal);
         hikaru_state_set_mode(state, HIKARU_MODE_NORMAL, changes);
         return sheet >= 0 && hikaru_switch_sheet(state, sheet, changes);
     }
     if (state->mode == HIKARU_MODE_WORKSPACE) {
-        const int workspace = symbol >= '1' && symbol <= '8' ? symbol - '1' : -1;
+        const int workspace = symbol >= '1' && symbol <= (char)('0' + HIKARU_MAX_WORKSPACES) ?
+            symbol - '1' : -1;
         hikaru_state_set_mode(state, HIKARU_MODE_NORMAL, changes);
         return hikaru_switch_workspace(state, workspace, changes);
     }
@@ -3468,7 +3484,8 @@ bool hikaru_state_add_sheet(struct hikaru_state *state, int workspace_index, con
         return false;
     }
 
-    if (state->sheet_count >= HIKARU_MAX_SHEETS) {
+    if (state->sheet_count >= HIKARU_MAX_SHEETS ||
+        hikaru_workspace_sheet_count(state, workspace_index) >= HIKARU_MAX_SHEETS_PER_WORKSPACE) {
         return false;
     }
 
@@ -4085,7 +4102,8 @@ int hikaru_state_mark_view(const struct hikaru_state *state, const char *name) {
 }
 
 bool hikaru_state_ensure_sheets(struct hikaru_state *state, int workspace_index, int count) {
-    if (state == NULL || workspace_index < 0 || workspace_index >= state->workspace_count || count < 1) {
+    if (state == NULL || workspace_index < 0 || workspace_index >= state->workspace_count ||
+        count < 1 || count > HIKARU_MAX_SHEETS_PER_WORKSPACE) {
         return false;
     }
     int existing = 0;

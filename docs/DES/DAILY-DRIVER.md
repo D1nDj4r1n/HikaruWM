@@ -33,8 +33,9 @@ recoverability take priority over desktop feature count.
 
 Keep the existing contexts initially: development for editor/build sessions,
 research for browser/docs, communication for calls/messages, and default for
-general/operations work. This is a workflow convention, not automatic placement
-implemented today. Avoid per-project workspace explosion; sheets distinguish
+general/operations work. This is a workflow convention, not automatic placement.
+A session holds at most six workspaces, and each workspace holds at most six
+sheets. Two further workspace names can be added in configuration. Sheets distinguish
 active tasks. Shortcuts must leave normal Neovim/terminal Ctrl/Alt bindings
 available. Directional focus/resize may use Super+h/j/k/l after conflict checks.
 

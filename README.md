@@ -136,8 +136,8 @@ bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
 | Super+Return | terminal (`ghostty` in the sample) |
 | Super+d | launcher (`wmenu-run`) |
 | Super+b | browser (`firefox`) |
-| Super+1..9 | switch sheet |
-| Super+Alt+1..4 | switch workspace |
+| Super+1..6 | switch sheet |
+| Super+Alt+1..6 | switch workspace. The sample defines four, including `research` |
 | Super+s, Super+Shift+space | toggle floating |
 | Super+c, Super+space | cycle layout |
 | Super+h/j/k/l | focus left/down/up/right, including the neighboring output |
@@ -232,7 +232,7 @@ installed wallpaper path.
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |
 | [docs/TDR/RUNTIME.md](docs/TDR/RUNTIME.md) | Runtime, layout, and reload |
-| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), [session gaps](docs/ADR/0011-SESSION-GAPS.md), and [keyboard navigation](docs/ADR/0012-KEYBOARD-NAVIGATION.md) |
+| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), [session gaps](docs/ADR/0011-SESSION-GAPS.md), [keyboard navigation](docs/ADR/0012-KEYBOARD-NAVIGATION.md), and [workspace and sheet caps](docs/ADR/0013-WORKSPACE-SHEET-CAP.md) |
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |
