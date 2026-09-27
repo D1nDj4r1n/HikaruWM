@@ -111,6 +111,10 @@ ADR 0011 covers the other gaps with these limits:
 - Scratchpad, scroll layout, and overview are Core policies. Super+minus and
   Super+o are in the compiled defaults and the sample file. Super+Alt+s/t/f/g/c
   select split, stack, full, grid, and scroll. New sheets still start on grid.
+- Super+u focuses the next urgent view and follows its workspace. Super+grave
+  returns to the previous view. Super+Shift+grave returns to the previous
+  workspace. Super+Ctrl+] and Super+Ctrl+[ focus another output without
+  moving a view. See ADR 0012. Physical use is unvalidated.
 - Night light is `zwlr_gamma_control_manager_v1` for wlsunset or gammastep,
   plus an optional static `gamma-temperature`. Hikaru does not schedule it.
 - `blur dim` is flat buffer opacity. It is not a Gaussian blur.

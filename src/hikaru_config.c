@@ -163,6 +163,12 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     }
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketright, HIKARU_ACTION_MOVE_OUTPUT, -1);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketleft, HIKARU_ACTION_MOVE_OUTPUT, -2);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_bracketright, HIKARU_ACTION_FOCUS_OUTPUT, -1);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_bracketleft, HIKARU_ACTION_FOCUS_OUTPUT, -2);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_u, HIKARU_ACTION_FOCUS_URGENT, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_grave, HIKARU_ACTION_FOCUS_BACK, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_grave, HIKARU_ACTION_WORKSPACE_BACK, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_asciitilde, HIKARU_ACTION_WORKSPACE_BACK, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_minus, HIKARU_ACTION_SCRATCHPAD, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_o, HIKARU_ACTION_MODE, HIKARU_MODE_OVERVIEW);
 }

@@ -1813,6 +1813,157 @@ static void test_session_gaps(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_keyboard_navigation(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_action parsed;
+
+    hikaru_state_init(&state);
+    assert(state.focus_return_id == -1);
+    assert(state.workspace_return_index == -1);
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "editor", 0, 0));
+    assert(hikaru_state_add_view(&state, "notes", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(state.focus_return_id == -1);
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+    assert(state.focus_return_id == state.views[0].id);
+    assert(hikaru_action_parse("focus-back", &parsed) && parsed.type == HIKARU_ACTION_FOCUS_BACK);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 0);
+    assert(state.focus_return_id == state.views[1].id);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 1);
+    assert(hikaru_state_is_valid(&state));
+
+    const int editor_id = state.views[0].id;
+    assert(hikaru_state_destroy_view(&state, 0));
+    assert(state.focus_return_id == -1);
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 0);
+    assert(state.views[0].id != editor_id);
+    assert(hikaru_state_is_valid(&state));
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "term", 0, 0));
+    assert(hikaru_state_add_view(&state, "browser", 1, 1));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    state.views[1].urgent = true;
+    assert(hikaru_action_parse("focus-urgent", &parsed) && parsed.type == HIKARU_ACTION_FOCUS_URGENT);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 1);
+    assert(state.focus.workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(!state.views[1].urgent);
+    assert(state.views[0].workspace_index == 0);
+    assert(state.views[1].workspace_index == 1);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(state.focus_return_id == state.views[0].id);
+    assert(hikaru_action_parse("focus-back", &parsed));
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 0);
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+
+    state.views[1].minimized = true;
+    state.views[1].urgent = true;
+    assert(hikaru_action_parse("focus-urgent", &parsed));
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 1);
+    assert(!state.views[1].minimized);
+    assert(!state.views[1].urgent);
+
+    state.views[0].urgent = true;
+    state.views[0].scratchpad_member = true;
+    state.views[0].scratchpad_stashed = true;
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 1);
+    assert(state.views[0].urgent);
+    state.views[0].scratchpad_stashed = false;
+    state.views[0].scratchpad_member = false;
+    state.views[0].urgent = false;
+
+    const int group = hikaru_state_ensure_group(&state, "batch");
+    assert(group >= 0);
+    assert(hikaru_state_assign_group(&state, state.views[0].id, group));
+    state.groups[hikaru_state_group_index_from_id(&state, group)].hidden = true;
+    state.views[0].urgent = true;
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 1);
+    state.groups[hikaru_state_group_index_from_id(&state, group)].hidden = false;
+    state.views[0].urgent = false;
+    state.views[0].group_id = -1;
+
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    state.views[0].urgent = true;
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.views[0].urgent);
+    assert(state.lock == HIKARU_LOCK_LOCKED);
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "home", 0, 0));
+    assert(hikaru_state_add_view(&state, "away", 1, 1));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    struct hikaru_action workspace = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 1 };
+    assert(hikaru_state_apply_action(&state, &workspace, &changes));
+    assert(state.focus.workspace_index == 1);
+    assert(state.workspace_return_index == 0);
+    assert(state.focus_return_id == state.views[0].id);
+    assert(hikaru_action_parse("workspace-back", &parsed) && parsed.type == HIKARU_ACTION_WORKSPACE_BACK);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.workspace_index == 0);
+    assert(state.focus.view_index == 0);
+    assert(state.workspace_return_index == 1);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.workspace_index == 1);
+    assert(state.focus.view_index == 1);
+    assert(hikaru_state_is_valid(&state));
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "external"));
+    assert(hikaru_state_add_sheet(&state, 1, "desk"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "left", 0, 0));
+    assert(hikaru_state_add_view(&state, "right", 1, 1));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_action_parse("focus-output-next", &parsed) && parsed.type == HIKARU_ACTION_FOCUS_OUTPUT);
+    assert(parsed.target_id == -1);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.output_id == state.outputs[1].id);
+    assert(state.focus.view_index == 1);
+    assert(state.views[0].workspace_index == 0);
+    assert(state.views[1].workspace_index == 1);
+    assert(state.outputs[0].workspace_index == 0);
+    assert(state.outputs[1].workspace_index == 1);
+    assert(hikaru_action_parse("focus-output-previous", &parsed));
+    assert(parsed.target_id == -2);
+    assert(hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.output_id == state.outputs[0].id);
+    assert(state.focus.view_index == 0);
+    assert(state.views[0].workspace_index == 0);
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "only", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_action_parse("focus-output-next", &parsed));
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(state.focus.view_index == 0);
+    parsed.type = HIKARU_ACTION_FOCUS_URGENT;
+    assert(!hikaru_state_apply_action(&state, &parsed, &changes));
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -1840,6 +1991,7 @@ int main(void) {
     test_client_phases_and_group_focus();
     test_map_focus_launch_and_rules();
     test_session_gaps();
+    test_keyboard_navigation();
     hikaru_state state;
 
     hikaru_state_init(&state);
