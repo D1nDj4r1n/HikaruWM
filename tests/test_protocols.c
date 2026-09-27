@@ -778,7 +778,10 @@ int main(int argc, char **argv) {
     wl_surface_damage_buffer(surface2, 0, 0, 64, 64);
     wl_surface_commit(surface2);
     assert(wl_display_roundtrip(display) >= 0);
-    wait_flag(display, &extra.activated);
+    pump_ms(display, 100);
+    /* A second toplevel does not take the keyboard. The first window stays activated. */
+    assert(client.activated);
+    assert(!extra.activated);
 
     struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(client.activation);
     assert(xdg_activation_token_v1_add_listener(token, &activation_token_listener, &client) == 0);
@@ -788,8 +791,8 @@ int main(int argc, char **argv) {
     assert(client.activation_token != NULL && client.activation_token[0] != '\0');
     extra.configured = false;
     client.configured = false;
-    xdg_activation_v1_activate(client.activation, client.activation_token, client.surface);
-    wait_flag(display, &client.activated);
+    /* No set_serial: the token has no seat. Activation must not move keyboard focus. */
+    xdg_activation_v1_activate(client.activation, client.activation_token, surface2);
     pump_ms(display, 100);
     if (extra.configured) {
         xdg_surface_ack_configure(xdg2, extra.serial);

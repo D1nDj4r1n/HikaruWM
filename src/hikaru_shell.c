@@ -460,6 +460,8 @@ static struct hikaru_color border_color(const struct hikaru_state *state, const 
     return state->appearance.unfocused;
 }
 
+static void sync_shortcut_inhibitors(struct hikaru_shell_adapter *adapter);
+
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         const struct hikaru_change_set *changes) {
     if (changes == NULL) {
@@ -614,6 +616,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         }
     }
     hikaru_shell_refresh_aux(adapter);
+    sync_shortcut_inhibitors(adapter);
     wl_signal_emit_mutable(&adapter->changed, NULL);
 }
 
@@ -1005,8 +1008,13 @@ static void handle_title(struct wl_listener *listener, void *data) {
 static void handle_app_id(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_app_id);
     (void)data;
-    if (xdg_is_toplevel(binding->xdg)) {
-        hikaru_state_view_app_id(binding->adapter->core, binding->view_id, binding->xdg->toplevel->app_id);
+    if (!xdg_is_toplevel(binding->xdg)) {
+        return;
+    }
+    struct hikaru_change_set changes;
+    if (hikaru_state_view_app_id(binding->adapter->core, binding->view_id,
+            binding->xdg->toplevel->app_id, &changes) && changes.flags != 0) {
+        hikaru_shell_reconcile(binding->adapter, &changes);
     }
 }
 
@@ -1400,8 +1408,16 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     if (binding == NULL || binding->view_id < 0) {
         return;
     }
-    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
     struct hikaru_change_set changes;
+    /* A token with no seat passed wlroots commit checks but was not tied to
+     * this seat's input. Mark the view and leave the keyboard alone. */
+    if (event->token->seat == NULL) {
+        if (hikaru_state_view_set_urgent(adapter->core, binding->view_id, true, &changes)) {
+            hikaru_shell_reconcile(adapter, &changes);
+        }
+        return;
+    }
+    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
     if (hikaru_state_apply_action(adapter->core, &action, &changes)) {
         hikaru_shell_reconcile(adapter, &changes);
     } else if (hikaru_state_view_set_urgent(adapter->core, binding->view_id, true, &changes)) {
@@ -1409,13 +1425,36 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     }
 }
 
+static bool surface_is_fullscreen(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface) {
+    struct hikaru_surface_tree tree;
+    const int surface_id = hikaru_shell_surface_id(adapter, surface);
+    if (surface_id < 0 || !hikaru_state_surface_tree(adapter->core, surface_id, &tree)) {
+        return false;
+    }
+    const int index = hikaru_state_view_index_from_id(adapter->core, tree.view_id);
+    return index >= 0 && adapter->core->views[index].arrangement == HIKARU_ARRANGE_FULLSCREEN;
+}
+
+static void sync_shortcut_inhibitors(struct hikaru_shell_adapter *adapter) {
+    struct wlr_keyboard_shortcuts_inhibitor_v1 *inhibitor;
+    if (adapter == NULL || adapter->shortcuts == NULL) {
+        return;
+    }
+    wl_list_for_each(inhibitor, &adapter->shortcuts->inhibitors, link) {
+        const bool want = hikaru_shortcut_inhibit_allowed(adapter->core,
+            surface_is_fullscreen(adapter, inhibitor->surface));
+        if (want && !inhibitor->active) {
+            wlr_keyboard_shortcuts_inhibitor_v1_activate(inhibitor);
+        } else if (!want && inhibitor->active) {
+            wlr_keyboard_shortcuts_inhibitor_v1_deactivate(inhibitor);
+        }
+    }
+}
+
 static void handle_new_inhibitor(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_inhibitor);
-    struct wlr_keyboard_shortcuts_inhibitor_v1 *inhibitor = data;
-    (void)adapter;
-    if (inhibitor != NULL) {
-        wlr_keyboard_shortcuts_inhibitor_v1_activate(inhibitor);
-    }
+    (void)data;
+    sync_shortcut_inhibitors(adapter);
 }
 
 static void handle_idle_inhibitor_destroy(struct wl_listener *listener, void *data) {

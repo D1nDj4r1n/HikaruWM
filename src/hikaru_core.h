@@ -24,6 +24,11 @@
 
 #define HIKARU_NAME_LEN 32
 #define HIKARU_TITLE_LEN 256
+/* EDID serials are short. Longer strings are truncated on both sides of a match. */
+#define HIKARU_OUTPUT_SERIAL_LEN 64
+#define HIKARU_MAX_WINDOW_RULES 32
+/* One credit per terminal/exec. A failed spawn can still grant the next client. */
+#define HIKARU_LAUNCH_FOCUS_MAX 8
 
 enum hikaru_layout_mode {
     HIKARU_LAYOUT_SPLIT = 0,
@@ -137,6 +142,28 @@ enum hikaru_surface_phase {
 struct hikaru_client {
     int id;
     enum hikaru_client_phase phase;
+    /* Set on the client that connects after terminal/exec. Cleared on its first map. */
+    bool focus_on_map;
+};
+
+enum hikaru_rule_arrangement {
+    HIKARU_RULE_ARRANGE_UNSET = 0,
+    HIKARU_RULE_ARRANGE_TILED,
+    HIKARU_RULE_ARRANGE_FLOATING
+};
+
+struct hikaru_window_rule {
+    char app_id[HIKARU_TITLE_LEN];
+    char workspace[HIKARU_NAME_LEN];
+    /* -1 leaves the sheet alone. Otherwise a 0-based ordinal in the workspace. */
+    int sheet_ordinal;
+    enum hikaru_rule_arrangement arrangement;
+};
+
+enum hikaru_shortcut_inhibit {
+    HIKARU_SHORTCUT_INHIBIT_ON = 0,
+    HIKARU_SHORTCUT_INHIBIT_FULLSCREEN,
+    HIKARU_SHORTCUT_INHIBIT_OFF
 };
 
 struct hikaru_surface_node {
@@ -267,6 +294,7 @@ struct hikaru_change_set {
 
 struct hikaru_output {
     char name[HIKARU_NAME_LEN];
+    char serial[HIKARU_OUTPUT_SERIAL_LEN];
     int width;
     int height;
     int refresh_mhz;
@@ -394,6 +422,10 @@ typedef struct hikaru_state {
     int group_count;
     int next_group_id;
     int next_stack_rank;
+    struct hikaru_window_rule window_rules[HIKARU_MAX_WINDOW_RULES];
+    int window_rule_count;
+    enum hikaru_shortcut_inhibit shortcut_inhibit;
+    int launch_focus;
     int selection_client_id;
     int primary_selection_client_id;
     enum hikaru_input_mode mode;
@@ -445,7 +477,11 @@ bool hikaru_state_view_minimize(struct hikaru_state *state, int view_id, bool mi
 bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int content_type,
     struct hikaru_change_set *changes);
 bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
-bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id);
+bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id,
+    struct hikaru_change_set *changes);
+bool hikaru_state_set_output_serial(struct hikaru_state *state, int output_id, const char *serial);
+/* `fullscreen` is the focused surface's view arrangement, not a global mode. */
+bool hikaru_shortcut_inhibit_allowed(const struct hikaru_state *state, bool fullscreen);
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
     struct hikaru_view_presentation *presentation);
 bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, bool has_source,

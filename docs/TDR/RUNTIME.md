@@ -102,8 +102,14 @@ See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
 ## Input and text
 
 Keyboard groups, XKB, repeat, pointer, touch, and tablet tools attach through
-the input adapter. Compositor bindings are skipped while the focused surface
-inhibits shortcuts. Pointer constraints are activated only by the input adapter
+the input adapter. `pointer-accel` is a libinput speed from -1 to 1.
+`pointer-accel-profile` is `adaptive` or `flat`. Either key is omitted until
+set; touchpad tap, natural scroll, disable-while-typing, and middle emulation
+stay touchpad-only. Compositor bindings are skipped while the focused surface
+has an active shortcut inhibitor. `shortcuts-inhibit on` activates every
+inhibitor. `fullscreen` activates one only while that view is fullscreen and
+deactivates it when the view leaves fullscreen. `off` leaves inhibitors
+inactive. The default is `on`. Pointer constraints are activated only by the input adapter
 when the constrained surface has pointer focus. Locked constraints do not
 update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
 pointer events are still sent. Confined constraints clip layout motion to the
@@ -115,9 +121,20 @@ to the grab or gesture client while locked.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still
-linked in wlroots. `xdg-activation-v1` applies Core `FOCUS_VIEW` for a mapped
-view. Tokens with a seat must match this seat; NULL-seat tokens that survived
-wlroots commit are allowed. Activation is refused while lock is not NORMAL.
+linked in wlroots. A newly mapped toplevel takes keyboard focus when no view
+is focused, when it is a dialog whose parent is the focused view, or when its
+client connected after `terminal` or `exec`. Other maps set `urgent` and leave
+the keyboard. One launch credit is consumed by the next client connection, up
+to eight pending credits. A failed spawn can still grant the next client.
+`xdg-activation-v1` applies Core `FOCUS_VIEW` when the token names this seat.
+A NULL seat sets urgent and does not move focus. Activation is refused while
+lock is not NORMAL.
+
+`window-rule APP_ID` may set `workspace NAME`, `sheet N` (1-based), and
+`tiled` or `floating`. The rule runs when `app_id` changes. It does not match
+the title. An unfocused view is placed without switching the keyboard. A
+focused view follows. Fullscreen and maximize are left alone. The same
+`app_id` does not reapply. An unknown workspace name rejects the file.
 
 `text-input-v3` enter/leave is scoped to the focused surface's client.
 `input-method-v2` is an external client; Hikaru does not implement an IME.
@@ -380,7 +397,12 @@ panel orientation, and mixed-scale seats remain unvalidated.
 `output NAME ...` is configuration data. `NAME` is a connector (`DP-1`,
 `HDMI-A-1`, `eDP-1`) or `*`. A named profile replaces `*` for that connector;
 omitted fields are not filled from `*`. The last line for one name replaces
-the earlier line. See [ADR 0009](../ADR/0009-DESKTOP-OUTPUT-PROFILES.md).
+the earlier line when both lines have an empty serial. `serial TOKEN` matches
+the backend EDID serial before the connector name, including after the cable
+moves. That profile does not apply to a different panel on the same connector.
+The last line for one serial replaces the earlier line. A `*` line with an
+empty serial is the fallback. See [ADR 0009](../ADR/0009-DESKTOP-OUTPUT-PROFILES.md)
+and [ADR 0010](../ADR/0010-SESSION-POLICIES.md).
 
 On hotplug the base is the preferred mode, the backend transform, and a valid
 backend scale. On reload the base is that output's current Core configuration,

@@ -31,8 +31,15 @@ struct hikaru_exec {
  * `*` entirely; fields are not merged. */
 #define HIKARU_MAX_OUTPUT_PROFILES (HIKARU_MAX_OUTPUTS + 1)
 
+enum hikaru_pointer_accel_profile {
+    HIKARU_POINTER_ACCEL_DEFAULT = 0,
+    HIKARU_POINTER_ACCEL_ADAPTIVE,
+    HIKARU_POINTER_ACCEL_FLAT
+};
+
 struct hikaru_output_profile {
     char name[HIKARU_NAME_LEN];
+    char serial[HIKARU_OUTPUT_SERIAL_LEN];
     bool has_mode;
     int width;
     int height;
@@ -72,6 +79,12 @@ struct hikaru_config {
     bool natural_scroll;
     bool disable_while_typing;
     bool middle_emulation;
+    bool has_pointer_accel;
+    double pointer_accel;
+    enum hikaru_pointer_accel_profile pointer_accel_profile;
+    enum hikaru_shortcut_inhibit shortcut_inhibit;
+    struct hikaru_window_rule window_rules[HIKARU_MAX_WINDOW_RULES];
+    int window_rule_count;
     struct hikaru_appearance appearance;
     struct hikaru_exec commands[HIKARU_MAX_COMMANDS];
     int command_count;
@@ -92,8 +105,10 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,
     xkb_keysym_t symbol, struct hikaru_action *action);
+/* `serial` may be NULL. A profile serial matches before the connector name.
+ * A serial-specific profile does not apply to a different panel on that connector. */
 const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
-    const char *name);
+    const char *name, const char *serial);
 void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
     const struct hikaru_output_profile *profile);
 /* `uncommitted` is true when Core has not finished a mode for this output.
