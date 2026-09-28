@@ -53,6 +53,12 @@ static void test_defaults_and_parse(void) {
     assert(!config.allow_tearing);
     assert(config.blur == HIKARU_BLUR_OFF);
     assert(config.gamma_temperature == 0);
+    assert(config.focus_follows_mouse);
+    assert(!config.night_light);
+    assert(config.night_light_from == 20 * 60 && config.night_light_to == 6 * 60);
+    assert(config.night_light_temperature == 4000);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_MOVE);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
@@ -505,6 +511,11 @@ static void test_sample_configuration(const char *path) {
     assert(config.appearance.focus_border_px == 1);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
+    assert(config.focus_follows_mouse && config.night_light);
+    assert(config.night_light_from == 20 * 60 && config.night_light_to == 6 * 60);
+    assert(config.night_light_temperature == 4000);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_MOVE);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_minus, &action));
     assert(action.type == HIKARU_ACTION_SCRATCHPAD);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_s, &action));
@@ -674,11 +685,26 @@ static void test_session_gaps(void) {
     assert(!state.allow_tearing);
     assert(state.blur == HIKARU_BLUR_OFF);
     assert(state.gamma_temperature == 0);
+    assert(state.focus_follows_mouse && !state.night_light);
     assert(state.sheets[0].layout == HIKARU_LAYOUT_SCROLL);
     assert(!hikaru_config_parse(&config, "focus-border 33\n"));
     assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 25:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 20:00\nnight-light-to 20:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-temperature 500\n"));
+    assert(!hikaru_config_parse(&config, "focus-follows-mouse maybe\n"));
+    assert(hikaru_config_parse(&config,
+        "night-light on\n"
+        "night-light-from 20:00\n"
+        "night-light-to 06:00\n"
+        "night-light-temperature 3500\n"
+        "focus-follows-mouse off\n"));
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(state.night_light && state.night_light_temperature == 3500 && !state.focus_follows_mouse);
+    assert(hikaru_effective_gamma_temperature(&state, 21 * 60) == 3500);
+    assert(hikaru_effective_gamma_temperature(&state, 12 * 60) == 6500);
     assert(!hikaru_config_parse(&config, "allow-tearing maybe\n"));
     assert(!hikaru_config_parse(&config, "input \"unterminated\n"));
     assert(!hikaru_config_parse(&config, "input * accel 2\n"));

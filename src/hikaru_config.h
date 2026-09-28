@@ -119,6 +119,11 @@ struct hikaru_config {
     enum hikaru_pointer_accel_profile pointer_accel_profile;
     enum hikaru_shortcut_inhibit shortcut_inhibit;
     int gamma_temperature;
+    bool focus_follows_mouse;
+    bool night_light;
+    int night_light_from;
+    int night_light_to;
+    int night_light_temperature;
     bool allow_tearing;
     enum hikaru_blur blur;
     struct hikaru_input_profile input_profiles[HIKARU_MAX_INPUT_PROFILES];

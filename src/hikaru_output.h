@@ -47,6 +47,7 @@ struct hikaru_output_adapter {
     uint64_t protection_generation;
     bool content_locked;
     bool failed;
+    struct wl_event_source *night_timer;
 };
 
 struct hikaru_output_binding {
@@ -87,5 +88,7 @@ bool hikaru_output_is_protected(const struct hikaru_output_binding *binding);
 bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled);
 bool hikaru_output_set_power(struct hikaru_output_adapter *adapter, int output_id, bool powered);
 void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter);
+/* Arm or remove the single timer that wakes at the next night-light boundary. */
+void hikaru_output_arm_night_light(struct hikaru_output_adapter *adapter);
 
 #endif

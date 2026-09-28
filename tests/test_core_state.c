@@ -1972,6 +1972,103 @@ static void test_keyboard_navigation(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_pointer_drag_and_move_mode(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation presentation;
+    struct hikaru_action action;
+    int tiled_order;
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "one", 0, 0));
+    assert(hikaru_state_add_view(&state, "two", 0, 0));
+    assert(hikaru_state_view_float(&state, state.views[0].id, 30, 40, 200, 120, &changes));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 50, .y = 50 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 790, .y = 50 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[0].floating_x == 770);
+    assert(state.views[0].floating_y == 40);
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
+    assert(presentation.geometry.x == 770 && presentation.geometry.y == 40);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.mode == HIKARU_MODE_NORMAL);
+    assert(state.views[0].floating_x == 600);
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
+    assert(presentation.geometry.x == 600);
+
+    tiled_order = state.views[1].tile_order;
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE_SYMBOL, .target_id = 'l' };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.mode == HIKARU_MODE_MOVE);
+    assert(state.views[1].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[1].tile_order == tiled_order);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[1].floating_x == 24);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = state.views[0].id };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    state.focus_follows_mouse = false;
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = state.views[0].id };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    state.focus_follows_mouse = true;
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = state.views[0].id };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.view_index == 0);
+
+    state.night_light = true;
+    state.night_light_from = 20 * 60;
+    state.night_light_to = 6 * 60;
+    state.night_light_temperature = 4000;
+    assert(hikaru_effective_gamma_temperature(&state, 21 * 60) == 4000);
+    assert(hikaru_effective_gamma_temperature(&state, 5 * 60) == 4000);
+    assert(hikaru_effective_gamma_temperature(&state, 12 * 60) == 6500);
+    assert(hikaru_effective_gamma_temperature(&state, 6 * 60) == 6500);
+    assert(hikaru_effective_gamma_temperature(&state, 20 * 60) == 4000);
+    assert(hikaru_night_light_delay_ms(&state, 19 * 60 + 59, 50) == 10000);
+    state.night_light = false;
+    state.gamma_temperature = 4500;
+    assert(hikaru_effective_gamma_temperature(&state, 21 * 60) == 4500);
+    assert(hikaru_night_light_delay_ms(&state, 100, 0) == -1);
+    assert(hikaru_action_parse("mode-move", &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_MOVE);
+
+    assert(hikaru_state_view_arrangement(&state, state.views[0].id, HIKARU_ARRANGE_FULLSCREEN, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.mode == HIKARU_MODE_NORMAL);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FULLSCREEN);
+    assert(hikaru_state_view_float(&state, state.views[0].id, 30, 40, 200, 120, &changes));
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 50, .y = 50 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 790, .y = 50 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].floating_x == 770);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(state.mode == HIKARU_MODE_NORMAL);
+    assert(state.input.grab_view_id == -1);
+    assert(state.views[0].floating_x == 600);
+    assert(changes.flags & HIKARU_CHANGE_MODE);
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 790, .y = 80 };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].floating_x == 600);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -2000,6 +2097,7 @@ int main(void) {
     test_map_focus_launch_and_rules();
     test_session_gaps();
     test_keyboard_navigation();
+    test_pointer_drag_and_move_mode();
     hikaru_state state;
 
     hikaru_state_init(&state);

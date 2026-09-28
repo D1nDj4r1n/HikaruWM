@@ -386,7 +386,9 @@ enum hikaru_action_type {
     HIKARU_ACTION_FOCUS_URGENT,
     HIKARU_ACTION_FOCUS_BACK,
     HIKARU_ACTION_WORKSPACE_BACK,
-    HIKARU_ACTION_FOCUS_OUTPUT
+    HIKARU_ACTION_FOCUS_OUTPUT,
+    /* Focus the view under the pointer when focus_follows_mouse is set. */
+    HIKARU_ACTION_POINTER_FOCUS
 };
 
 struct hikaru_action {
@@ -458,6 +460,13 @@ typedef struct hikaru_state {
     int workspace_return_index;
     /* 0 leaves gamma to an external client. Otherwise kelvin, 1000..25000. */
     int gamma_temperature;
+    /* When set, pointer motion focuses the view under the cursor. */
+    bool focus_follows_mouse;
+    /* Local clock window. Outside it the effective temperature is 6500. */
+    bool night_light;
+    int night_light_from;
+    int night_light_to;
+    int night_light_temperature;
     bool allow_tearing;
     enum hikaru_blur blur;
     int selection_client_id;
@@ -503,6 +512,11 @@ struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
 /* Writes a color-temperature ramp. 6500 is near identity. 1000 is red. */
 bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     size_t size, int temperature);
+/* minute_of_day is 0..1439. Night light off returns gamma_temperature.
+ * Inside the window returns night_light_temperature. Outside returns 6500. */
+int hikaru_effective_gamma_temperature(const struct hikaru_state *state, int minute_of_day);
+/* Milliseconds until the next night-light boundary. -1 when the schedule is off. */
+int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_day, int second);
 /* Fullscreen video or game on this output, and only when allow_tearing is set. */
 bool hikaru_tearing_wanted(const struct hikaru_state *state, int output_id);
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
