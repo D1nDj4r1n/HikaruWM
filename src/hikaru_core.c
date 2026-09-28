@@ -241,6 +241,9 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->scratchpad_recent_id = -1;
     state->focus_return_id = -1;
     state->workspace_return_index = -1;
+    state->night_light_from = 20 * 60;
+    state->night_light_to = 6 * 60;
+    state->night_light_temperature = 4000;
     state->appearance.focus_border_px = 1;
     state->workspace_count = 1;
     state->sheet_count = 1;
@@ -299,7 +302,11 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->appearance.animation_ms < 0 || state->appearance.animation_ms > 1000 ||
         state->blur < HIKARU_BLUR_OFF || state->blur > HIKARU_BLUR_DIM ||
         (state->gamma_temperature != 0 &&
-            (state->gamma_temperature < 1000 || state->gamma_temperature > 25000))) {
+            (state->gamma_temperature < 1000 || state->gamma_temperature > 25000)) ||
+        state->night_light_from < 0 || state->night_light_from > 1439 ||
+        state->night_light_to < 0 || state->night_light_to > 1439 ||
+        state->night_light_from == state->night_light_to ||
+        state->night_light_temperature < 1000 || state->night_light_temperature > 25000) {
         return false;
     }
     if (state->scratchpad_return_id < -1 ||
@@ -957,6 +964,53 @@ bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
         blue[index] = (uint16_t)(unit * scale_b * 65535.0 + 0.5);
     }
     return true;
+}
+
+static bool hikaru_night_light_active(int from_minute, int to_minute, int now_minute) {
+    if (from_minute == to_minute || now_minute < 0 || now_minute > 1439) {
+        return false;
+    }
+    if (from_minute < to_minute) {
+        return now_minute >= from_minute && now_minute < to_minute;
+    }
+    return now_minute >= from_minute || now_minute < to_minute;
+}
+
+int hikaru_effective_gamma_temperature(const struct hikaru_state *state, int minute_of_day) {
+    if (state == NULL) {
+        return 0;
+    }
+    if (!state->night_light) {
+        return state->gamma_temperature;
+    }
+    if (hikaru_night_light_active(state->night_light_from, state->night_light_to, minute_of_day)) {
+        return state->night_light_temperature;
+    }
+    return 6500;
+}
+
+int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_day, int second) {
+    int target;
+    int delta;
+    long seconds;
+    if (state == NULL || !state->night_light || minute_of_day < 0 || minute_of_day > 1439 ||
+        second < 0 || second > 59 || state->night_light_from == state->night_light_to) {
+        return -1;
+    }
+    target = hikaru_night_light_active(state->night_light_from, state->night_light_to, minute_of_day) ?
+        state->night_light_to : state->night_light_from;
+    delta = target - minute_of_day;
+    if (delta <= 0) {
+        delta += 24 * 60;
+    }
+    seconds = (long)delta * 60L - second;
+    if (seconds < 1) {
+        seconds = 1;
+    }
+    if (seconds > 24L * 60L * 60L) {
+        seconds = 24L * 60L * 60L;
+    }
+    return (int)(seconds * 1000L);
 }
 
 bool hikaru_tearing_wanted(const struct hikaru_state *state, int output_id) {
@@ -1819,29 +1873,34 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
 
     if (view->arrangement == HIKARU_ARRANGE_FLOATING || view->parent_view_id >= 0) {
         const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
+        const bool tracking = state->mode == HIKARU_MODE_MOVE && state->input.grab_view_id == view->id;
         int width = view->width > 0 ? view->width : 640;
         int height = view->height > 0 ? view->height : 480;
-        if (width > usable.width) {
-            width = usable.width;
-        }
-        if (height > usable.height) {
-            height = usable.height;
-        }
-        const int origin_x = usable.x - output_geometry.x;
-        const int origin_y = usable.y - output_geometry.y;
         int x = view->floating_x;
         int y = view->floating_y;
-        if (x < origin_x) {
-            x = origin_x;
-        }
-        if (y < origin_y) {
-            y = origin_y;
-        }
-        if (x + width > origin_x + usable.width) {
-            x = origin_x + usable.width - width;
-        }
-        if (y + height > origin_y + usable.height) {
-            y = origin_y + usable.height - height;
+        /* A move grab follows the pointer. Clamping here pins a large window
+         * and makes the mouse drag look stuck. Drop clamps on the way out. */
+        if (!tracking) {
+            if (width > usable.width) {
+                width = usable.width;
+            }
+            if (height > usable.height) {
+                height = usable.height;
+            }
+            const int origin_x = usable.x - output_geometry.x;
+            const int origin_y = usable.y - output_geometry.y;
+            if (x < origin_x) {
+                x = origin_x;
+            }
+            if (y < origin_y) {
+                y = origin_y;
+            }
+            if (x + width > origin_x + usable.width) {
+                x = origin_x + usable.width - width;
+            }
+            if (y + height > origin_y + usable.height) {
+                y = origin_y + usable.height - height;
+            }
         }
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
@@ -2635,22 +2694,31 @@ static int hikaru_resize_grid(struct hikaru_state *state, int view_index, char s
 
 static bool hikaru_resize_floating(struct hikaru_state *state, struct hikaru_view *view, char symbol);
 
+static void hikaru_adopt_floating_box(struct hikaru_state *state, struct hikaru_view *view) {
+    if (view->arrangement == HIKARU_ARRANGE_FLOATING) {
+        view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+        view->floating_valid = true;
+        return;
+    }
+    struct hikaru_view_presentation presentation;
+    if (hikaru_state_view_presentation(state, view->id, &presentation) && presentation.visible &&
+        presentation.geometry.width > 0 && presentation.geometry.height > 0) {
+        struct hikaru_box output;
+        if (hikaru_state_output_geometry(state, presentation.output_id, &output)) {
+            view->floating_x = presentation.geometry.x - output.x;
+            view->floating_y = presentation.geometry.y - output.y;
+            view->width = presentation.geometry.width;
+            view->height = presentation.geometry.height;
+            view->floating_valid = true;
+        }
+    }
+    view->arrangement = HIKARU_ARRANGE_FLOATING;
+    view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+}
+
 static bool hikaru_resize_detach(struct hikaru_state *state, struct hikaru_view *view, char symbol) {
     if (view->arrangement == HIKARU_ARRANGE_TILED) {
-        struct hikaru_view_presentation presentation;
-        if (hikaru_state_view_presentation(state, view->id, &presentation) && presentation.visible &&
-            presentation.geometry.width > 0 && presentation.geometry.height > 0) {
-            struct hikaru_box output;
-            if (hikaru_state_output_geometry(state, presentation.output_id, &output)) {
-                view->floating_x = presentation.geometry.x - output.x;
-                view->floating_y = presentation.geometry.y - output.y;
-                view->width = presentation.geometry.width;
-                view->height = presentation.geometry.height;
-                view->floating_valid = true;
-            }
-        }
-        view->arrangement = HIKARU_ARRANGE_FLOATING;
-        view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+        hikaru_adopt_floating_box(state, view);
     }
     return hikaru_resize_floating(state, view, symbol);
 }
@@ -2727,6 +2795,29 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         else if (symbol == 'l') move.target_id = HIKARU_DIR_RIGHT;
         else return false;
         return hikaru_state_apply_action(state, &move, changes);
+    }
+    if (state->mode == HIKARU_MODE_MOVE) {
+        if (state->focus.view_index < 0) {
+            return false;
+        }
+        struct hikaru_view *view = &state->views[state->focus.view_index];
+        int dx = 0;
+        int dy = 0;
+        if (view->arrangement == HIKARU_ARRANGE_FULLSCREEN) {
+            return false;
+        }
+        if (symbol == 'h') dx = -24;
+        else if (symbol == 'l') dx = 24;
+        else if (symbol == 'k') dy = -24;
+        else if (symbol == 'j') dy = 24;
+        else return false;
+        hikaru_adopt_floating_box(state, view);
+        view->floating_x += dx;
+        view->floating_y += dy;
+        view->floating_valid = true;
+        hikaru_begin_grab(state, view);
+        changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE;
+        return true;
     }
     if (state->mode == HIKARU_MODE_RESIZE) {
         if (state->focus.view_index < 0 ||
@@ -2839,6 +2930,9 @@ bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
     } else if (strcmp(name, "mode-resize") == 0) {
         action->type = HIKARU_ACTION_MODE;
         action->target_id = HIKARU_MODE_RESIZE;
+    } else if (strcmp(name, "mode-move") == 0) {
+        action->type = HIKARU_ACTION_MODE;
+        action->target_id = HIKARU_MODE_MOVE;
     } else if (strcmp(name, "overview") == 0) {
         action->type = HIKARU_ACTION_MODE;
         action->target_id = HIKARU_MODE_OVERVIEW;
@@ -3020,7 +3114,8 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         state->input.pointer_y = selected_y;
         changes->flags = HIKARU_CHANGE_CURSOR;
         const int grab = hikaru_state_view_index_from_id(state, state->input.grab_view_id);
-        if (grab >= 0 && (state->mode == HIKARU_MODE_MOVE || state->mode == HIKARU_MODE_RESIZE)) {
+        if (state->lock == HIKARU_LOCK_NORMAL && grab >= 0 &&
+            (state->mode == HIKARU_MODE_MOVE || state->mode == HIKARU_MODE_RESIZE)) {
             struct hikaru_view *view = &state->views[grab];
             const int dx = (int)selected_x - state->input.grab_origin_x;
             const int dy = (int)selected_y - state->input.grab_origin_y;
@@ -3062,6 +3157,8 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
                 }
             }
             view->arrangement = HIKARU_ARRANGE_FLOATING;
+            view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+            view->floating_valid = true;
             view->floating_x = dest_index >= 0 ? layout_x - dest.x : layout_x;
             view->floating_y = dest_index >= 0 ? layout_y - dest.y : layout_y;
             view->width = width;
@@ -3081,6 +3178,14 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         }
         return true;
     }
+    if (action->type == HIKARU_ACTION_POINTER_FOCUS) {
+        int view_index;
+        if (!state->focus_follows_mouse || state->mode != HIKARU_MODE_NORMAL) {
+            return false;
+        }
+        view_index = hikaru_state_view_index_from_id(state, action->target_id);
+        return hikaru_focus_view_follow(state, view_index, changes);
+    }
     if (state->focus.output_id < 0) {
         return false;
     }
@@ -3091,6 +3196,12 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         }
         if (mode == HIKARU_MODE_MOVE || mode == HIKARU_MODE_RESIZE) {
             if (state->focus.view_index < 0) {
+                return false;
+            }
+            /* Fullscreen stays fullscreen. A later pointer delta would otherwise
+             * rewrite the arrangement to floating. */
+            if (mode == HIKARU_MODE_MOVE &&
+                state->views[state->focus.view_index].arrangement == HIKARU_ARRANGE_FULLSCREEN) {
                 return false;
             }
             hikaru_begin_grab(state, &state->views[state->focus.view_index]);
@@ -4315,6 +4426,7 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
         state->lock != HIKARU_LOCK_LOCKING) {
         return false;
     }
+    bool cancelled_grab = false;
     if (phase == HIKARU_LOCK_NORMAL) {
         state->lock = HIKARU_LOCK_NORMAL;
         state->security.session_contents_exposed = true;
@@ -4327,6 +4439,19 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
         hikaru_state_set_focus(state, state->focus.workspace_index, state->focus.sheet_index, view_index);
         hikaru_repair_view_focus(state);
     } else {
+        if (state->mode == HIKARU_MODE_MOVE || state->mode == HIKARU_MODE_RESIZE) {
+            if (state->mode == HIKARU_MODE_MOVE) {
+                const int grab = hikaru_state_view_index_from_id(state, state->input.grab_view_id);
+                if (grab >= 0 && (state->views[grab].arrangement == HIKARU_ARRANGE_FLOATING ||
+                        state->views[grab].parent_view_id >= 0)) {
+                    hikaru_clamp_floating(state, &state->views[grab]);
+                }
+            }
+            state->input.grab_view_id = -1;
+            state->input.resize_edges = 0;
+            state->mode = HIKARU_MODE_NORMAL;
+            cancelled_grab = true;
+        }
         state->lock = phase;
         state->security.session_contents_exposed = false;
         if (state->focus.view_index >= 0) {
@@ -4335,6 +4460,9 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
         }
     }
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_LOCK | HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_VIEWS };
+    if (cancelled_grab) {
+        changes->flags |= HIKARU_CHANGE_MODE;
+    }
     return true;
 }
 
@@ -4379,6 +4507,13 @@ bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mo
     }
     previous = state->mode;
     if (mode == HIKARU_MODE_NORMAL) {
+        if (previous == HIKARU_MODE_MOVE) {
+            const int grab = hikaru_state_view_index_from_id(state, state->input.grab_view_id);
+            if (grab >= 0 && (state->views[grab].arrangement == HIKARU_ARRANGE_FLOATING ||
+                    state->views[grab].parent_view_id >= 0)) {
+                hikaru_clamp_floating(state, &state->views[grab]);
+            }
+        }
         state->input.grab_view_id = -1;
         state->input.resize_edges = 0;
     }

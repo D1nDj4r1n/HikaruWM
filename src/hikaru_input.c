@@ -405,6 +405,88 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
     }
 }
 
+static bool pointer_interactive(const hikaru_state *core) {
+    return core->mode == HIKARU_MODE_MOVE || core->mode == HIKARU_MODE_RESIZE;
+}
+
+static const char *grab_cursor_name(const hikaru_state *core) {
+    const uint32_t edges = core->input.resize_edges;
+    const bool left = (edges & HIKARU_EDGE_LEFT) != 0;
+    const bool right = (edges & HIKARU_EDGE_RIGHT) != 0;
+    const bool top = (edges & HIKARU_EDGE_TOP) != 0;
+    const bool bottom = (edges & HIKARU_EDGE_BOTTOM) != 0;
+    if (core->mode != HIKARU_MODE_RESIZE) {
+        return "fleur";
+    }
+    if (top && left) return "top_left_corner";
+    if (top && right) return "top_right_corner";
+    if (bottom && left) return "bottom_left_corner";
+    if (bottom && right) return "bottom_right_corner";
+    if (left || right) return "left_side";
+    if (top || bottom) return "top_side";
+    return "fleur";
+}
+
+static void position_grab_cursor(struct hikaru_input_adapter *adapter) {
+    hikaru_state *core = adapter->shell->core;
+    if (core->input.pointer_count > 0 || core->input.touch_count > 0) {
+        wlr_cursor_warp_closest(adapter->cursor, NULL, core->input.pointer_x, core->input.pointer_y);
+    }
+    wlr_seat_pointer_notify_clear_focus(adapter->shell->seat);
+    if (core->input.pointer_count > 0) {
+        wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, grab_cursor_name(core));
+    }
+}
+
+static bool logo_drag_modifier(struct hikaru_input_adapter *adapter) {
+    struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->shell->seat);
+    uint32_t modifiers;
+    if (keyboard == NULL) {
+        return false;
+    }
+    modifiers = wlr_keyboard_get_modifiers(keyboard);
+    modifiers &= WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT;
+    return (modifiers & WLR_MODIFIER_LOGO) != 0 &&
+        (modifiers & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == 0;
+}
+
+static bool begin_pointer_drag(struct hikaru_input_adapter *adapter) {
+    hikaru_state *core = adapter->shell->core;
+    struct hikaru_surface_tree tree;
+    int index;
+    struct hikaru_action action;
+    if (core->lock != HIKARU_LOCK_NORMAL || core->input.pointer_surface_id < 0 ||
+        !hikaru_state_surface_tree(core, core->input.pointer_surface_id, &tree)) {
+        return false;
+    }
+    index = hikaru_state_view_index_from_id(core, tree.view_id);
+    if (index < 0 || !core->views[index].mapped || core->views[index].scratchpad_stashed ||
+        core->views[index].arrangement == HIKARU_ARRANGE_FULLSCREEN) {
+        return false;
+    }
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = tree.view_id };
+    if (!apply_action(adapter, &action)) {
+        return false;
+    }
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_MOVE };
+    return apply_action(adapter, &action) && core->mode == HIKARU_MODE_MOVE;
+}
+
+static void focus_follows_pointer(struct hikaru_input_adapter *adapter) {
+    hikaru_state *core = adapter->shell->core;
+    struct hikaru_surface_tree tree;
+    struct hikaru_action action;
+    if (!core->focus_follows_mouse || core->mode != HIKARU_MODE_NORMAL ||
+        core->lock != HIKARU_LOCK_NORMAL ||
+        adapter->shell->seat->pointer_state.button_count > 0 ||
+        core->input.pointer_surface_id < 0 ||
+        !hikaru_state_surface_tree(core, core->input.pointer_surface_id, &tree)) {
+        return;
+    }
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = tree.view_id };
+    apply_action(adapter, &action);
+}
+
 static void handle_motion(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, motion);
     const struct wlr_pointer_motion_event *event = data;
@@ -421,7 +503,15 @@ static void handle_motion(struct wl_listener *listener, void *data) {
         .x = adapter->shell->core->input.pointer_x + event->delta_x,
         .y = adapter->shell->core->input.pointer_y + event->delta_y };
     apply_confine(adapter, &action.x, &action.y);
-    if (apply_action(adapter, &action)) reconcile_pointer(adapter, event->time_msec);
+    if (!apply_action(adapter, &action)) {
+        return;
+    }
+    if (pointer_interactive(adapter->shell->core)) {
+        position_grab_cursor(adapter);
+        return;
+    }
+    reconcile_pointer(adapter, event->time_msec);
+    focus_follows_pointer(adapter);
 }
 
 static void handle_absolute(struct wl_listener *listener, void *data) {
@@ -433,7 +523,15 @@ static void handle_absolute(struct wl_listener *listener, void *data) {
     wlr_cursor_absolute_to_layout_coords(adapter->cursor, &event->pointer->base,
         event->x, event->y, &action.x, &action.y);
     apply_confine(adapter, &action.x, &action.y);
-    if (apply_action(adapter, &action)) reconcile_pointer(adapter, event->time_msec);
+    if (!apply_action(adapter, &action)) {
+        return;
+    }
+    if (pointer_interactive(adapter->shell->core)) {
+        position_grab_cursor(adapter);
+        return;
+    }
+    reconcile_pointer(adapter, event->time_msec);
+    focus_follows_pointer(adapter);
 }
 
 static bool track_button(struct hikaru_input_binding *binding, uint32_t button, bool pressed) {
@@ -475,9 +573,15 @@ static void handle_button(struct wl_listener *listener, void *data) {
     if (mode == HIKARU_MODE_MOVE || mode == HIKARU_MODE_RESIZE) {
         if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
             const struct hikaru_action action = { .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
+            adapter->shell->pointer_pressed = false;
             apply_action(adapter, &action);
             reconcile_pointer(adapter, event->time_msec);
         }
+        return;
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && event->button == BTN_LEFT &&
+        logo_drag_modifier(adapter) && begin_pointer_drag(adapter)) {
+        position_grab_cursor(adapter);
         return;
     }
     if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
@@ -508,6 +612,12 @@ static void handle_button(struct wl_listener *listener, void *data) {
      * release. The client that received the press still needs that release. */
     const uint32_t serial = wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec,
         event->button, event->state);
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && serial != 0) {
+        adapter->shell->pointer_press_serial = serial;
+        adapter->shell->pointer_pressed = true;
+    } else if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+        adapter->shell->pointer_pressed = false;
+    }
     if (serial == 0 && event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
         adapter->shell->seat->pointer_state.focused_client != NULL) {
         bool tracked = false;
@@ -530,6 +640,9 @@ static void handle_axis(struct wl_listener *listener, void *data) {
     const struct wlr_pointer_axis_event *event = data;
     if (!isfinite(event->delta)) return;
     notify_idle(adapter);
+    if (pointer_interactive(adapter->shell->core)) {
+        return;
+    }
     wlr_seat_pointer_notify_axis(adapter->shell->seat, event->time_msec, event->orientation,
         event->delta, event->delta_discrete, event->source, event->relative_direction);
 }
@@ -704,6 +817,9 @@ static void handle_touch_frame(struct wl_listener *listener, void *data) {
 static void handle_cursor_request(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, request_cursor);
     const struct wlr_seat_pointer_request_set_cursor_event *event = data;
+    if (pointer_interactive(adapter->shell->core)) {
+        return;
+    }
     if (event->seat_client == adapter->shell->seat->pointer_state.focused_client &&
         wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
         wlr_cursor_set_surface(adapter->cursor, event->surface, event->hotspot_x, event->hotspot_y);
@@ -713,6 +829,9 @@ static void handle_cursor_request(struct wl_listener *listener, void *data) {
 static void handle_cursor_shape(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, cursor_shape);
     const struct wlr_cursor_shape_manager_v1_request_set_shape_event *event = data;
+    if (pointer_interactive(adapter->shell->core)) {
+        return;
+    }
     if (event->seat_client == adapter->shell->seat->pointer_state.focused_client &&
         wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
         wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, wlr_cursor_shape_v1_name(event->shape));
@@ -727,6 +846,10 @@ static void handle_shell_changed(struct wl_listener *listener, void *data) {
         /* Retire client-provided cursor content before the protected frame. */
         wlr_cursor_unset_image(adapter->cursor);
         adapter->cursor_locked = locked;
+    }
+    if (pointer_interactive(adapter->shell->core)) {
+        position_grab_cursor(adapter);
+        return;
     }
     for (int index = 0; index < adapter->shell->core->output_count; ++index) {
         const float scale = adapter->shell->core->outputs[index].scale;

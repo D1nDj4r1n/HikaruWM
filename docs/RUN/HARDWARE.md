@@ -155,6 +155,11 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] An `input` line for one device name changes that device and leaves another pointer alone
 - [ ] `animation-ms 0` does not schedule frames while the desktop is idle
 - [ ] `blur dim` only changes unfocused window opacity
+- [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
+- [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
+- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; Escape drops it inside the output
+- [ ] With `focus-follows-mouse on`, moving the pointer onto a window focuses it, and a held button does not
+- [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 
 ## PowerTOP
 

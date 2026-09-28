@@ -608,9 +608,68 @@ static void handle_present(struct wl_listener *listener, void *data) {
     wl_signal_emit_mutable(&binding->adapter->protected_presented, binding);
 }
 
+static int local_minute_and_second(int *second) {
+    time_t now = time(NULL);
+    struct tm local;
+    if (localtime_r(&now, &local) == NULL) {
+        *second = 0;
+        return 0;
+    }
+    *second = local.tm_sec;
+    return local.tm_hour * 60 + local.tm_min;
+}
+
+static void schedule_output_frames(struct hikaru_output_adapter *adapter) {
+    struct hikaru_output_binding *binding;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        if (binding->output != NULL && binding->output->enabled) {
+            wlr_output_schedule_frame(binding->output);
+        }
+    }
+}
+
+static int night_light_tick(void *data) {
+    struct hikaru_output_adapter *adapter = data;
+    schedule_output_frames(adapter);
+    hikaru_output_arm_night_light(adapter);
+    return 0;
+}
+
+void hikaru_output_arm_night_light(struct hikaru_output_adapter *adapter) {
+    int second = 0;
+    int delay;
+    struct wl_event_loop *loop;
+    if (adapter == NULL || adapter->display == NULL) {
+        return;
+    }
+    if (adapter->core == NULL || !adapter->core->night_light) {
+        if (adapter->night_timer != NULL) {
+            wl_event_source_remove(adapter->night_timer);
+            adapter->night_timer = NULL;
+        }
+        return;
+    }
+    delay = hikaru_night_light_delay_ms(adapter->core, local_minute_and_second(&second), second);
+    if (delay < 1) {
+        delay = 1000;
+    }
+    loop = wl_display_get_event_loop(adapter->display);
+    if (loop == NULL) {
+        return;
+    }
+    if (adapter->night_timer == NULL) {
+        adapter->night_timer = wl_event_loop_add_timer(loop, night_light_tick, adapter);
+    }
+    if (adapter->night_timer != NULL) {
+        wl_event_source_timer_update(adapter->night_timer, delay);
+    }
+}
+
 static struct wlr_color_transform *temperature_transform(struct hikaru_output_adapter *adapter,
         struct wlr_output *output) {
-    const int temperature = adapter->core->gamma_temperature;
+    int second = 0;
+    const int temperature = hikaru_effective_gamma_temperature(adapter->core,
+        local_minute_and_second(&second));
     if (temperature == 0 || temperature == 6500) {
         if (adapter->gamma_transform != NULL) {
             wlr_color_transform_unref(adapter->gamma_transform);
@@ -1050,6 +1109,10 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
 }
 
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
+    if (adapter->night_timer != NULL) {
+        wl_event_source_remove(adapter->night_timer);
+        adapter->night_timer = NULL;
+    }
     if (adapter->gamma_transform != NULL) {
         wlr_color_transform_unref(adapter->gamma_transform);
         adapter->gamma_transform = NULL;

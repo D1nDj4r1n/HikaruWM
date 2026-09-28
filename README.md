@@ -143,6 +143,8 @@ bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
 | Super+h/j/k/l | focus left/down/up/right, including the neighboring output |
 | Super+] / Super+[ | move the focused view to the next or previous output |
 | Super+r | resize mode |
+| Super+Shift+r | move mode. `h`/`j`/`k`/`l` slide the focused view as floating |
+| Super+left drag | drag the view under the pointer. Release drops it |
 | Super+Shift+m | request the locker |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
@@ -166,9 +168,14 @@ connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
 started by Super+Return or `exec`. Other new windows are marked urgent.
 `window-rule` places by `app_id`. `pointer-accel` is optional.
-`shortcuts-inhibit` defaults to `on`. `Super+Alt+1..4`
-focuses the output already showing that workspace. Moving the pointer onto
-another output focuses it. `Super+h/j/k/l` crosses onto a neighboring output.
+`shortcuts-inhibit` defaults to `on`. `focus-follows-mouse` defaults to `on`:
+the view under the cursor takes the keyboard when no button is held.
+`Super+Alt+1..6` focuses the output already showing that workspace. Moving the
+pointer onto another output focuses it. `Super+h/j/k/l` crosses onto a
+neighboring output. Super+left drag moves the view under the pointer and
+drops it on release. A client `xdg_toplevel.move` uses the same grab. The
+night-light schedule in the sample warms the panel from 20:00 to 06:00 unless
+an external gamma client owns the output.
 Physical multi-monitor use is not certified.
 
 Audio keys run `wpctl` on `@DEFAULT_AUDIO_SINK@` when PipeWire's `wpctl` is
@@ -232,7 +239,7 @@ installed wallpaper path.
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |
 | [docs/TDR/RUNTIME.md](docs/TDR/RUNTIME.md) | Runtime, layout, and reload |
-| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), [session gaps](docs/ADR/0011-SESSION-GAPS.md), [keyboard navigation](docs/ADR/0012-KEYBOARD-NAVIGATION.md), and [workspace and sheet caps](docs/ADR/0013-WORKSPACE-SHEET-CAP.md) |
+| [docs/ADR/](docs/ADR/) | Architecture decisions, including [geometry and grid](docs/ADR/0008-GEOMETRY-GRID-AND-DECORATION.md), [desktop output profiles](docs/ADR/0009-DESKTOP-OUTPUT-PROFILES.md), [session policies](docs/ADR/0010-SESSION-POLICIES.md), [session gaps](docs/ADR/0011-SESSION-GAPS.md), [keyboard navigation](docs/ADR/0012-KEYBOARD-NAVIGATION.md), [workspace and sheet caps](docs/ADR/0013-WORKSPACE-SHEET-CAP.md), and [pointer move](docs/ADR/0014-POINTER-WINDOW-MOVE.md) |
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |

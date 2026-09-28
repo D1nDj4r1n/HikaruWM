@@ -74,6 +74,11 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
     config->appearance.focus_border_px = 1;
     config->appearance.animation_ms = 0;
+    config->focus_follows_mouse = true;
+    config->night_light = false;
+    config->night_light_from = 20 * 60;
+    config->night_light_to = 6 * 60;
+    config->night_light_temperature = 4000;
     const char *launcher[] = {"wmenu-run"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
@@ -129,6 +134,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_c, HIKARU_ACTION_RELOAD, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_C, HIKARU_ACTION_RELOAD, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_r, HIKARU_ACTION_MODE, HIKARU_MODE_RESIZE);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_r, HIKARU_ACTION_MODE, HIKARU_MODE_MOVE);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_R, HIKARU_ACTION_MODE, HIKARU_MODE_MOVE);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_h, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_LEFT);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_j, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_DOWN);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_k, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_UP);
@@ -186,6 +193,18 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
         return false;
     }
     *value = (int)parsed;
+    return true;
+}
+
+static bool parse_clock(const char *text, int *minute) {
+    int hour = 0;
+    int min = 0;
+    char extra = 0;
+    if (text == NULL || sscanf(text, "%d:%d%c", &hour, &min, &extra) != 2 ||
+        hour < 0 || hour > 23 || min < 0 || min > 59) {
+        return false;
+    }
+    *minute = hour * 60 + min;
     return true;
 }
 
@@ -961,6 +980,32 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "gamma-temperature must be 0 or 1000-25000");
             }
             config->gamma_temperature = temperature;
+        } else if (strcmp(start, "focus-follows-mouse") == 0) {
+            if (!parse_switch(argument, &config->focus_follows_mouse)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "night-light") == 0) {
+            if (!parse_switch(argument, &config->night_light)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "night-light-from") == 0) {
+            int minute = 0;
+            if (!parse_clock(argument, &minute) || minute == config->night_light_to) {
+                return fail_parse(config, "night-light-from must be HH:MM and differ from night-light-to");
+            }
+            config->night_light_from = minute;
+        } else if (strcmp(start, "night-light-to") == 0) {
+            int minute = 0;
+            if (!parse_clock(argument, &minute) || minute == config->night_light_from) {
+                return fail_parse(config, "night-light-to must be HH:MM and differ from night-light-from");
+            }
+            config->night_light_to = minute;
+        } else if (strcmp(start, "night-light-temperature") == 0) {
+            int temperature = 0;
+            if (!parse_number(argument, 1000, 25000, &temperature)) {
+                return fail_parse(config, "night-light-temperature must be 1000-25000");
+            }
+            config->night_light_temperature = temperature;
         } else if (strcmp(start, "allow-tearing") == 0) {
             if (!parse_switch(argument, &config->allow_tearing)) {
                 return fail_parse(config, "expected on or off");
@@ -1209,13 +1254,22 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
         config->shortcut_inhibit > HIKARU_SHORTCUT_INHIBIT_OFF ||
         config->blur < HIKARU_BLUR_OFF || config->blur > HIKARU_BLUR_DIM ||
         (config->gamma_temperature != 0 &&
-            (config->gamma_temperature < 1000 || config->gamma_temperature > 25000))) {
+            (config->gamma_temperature < 1000 || config->gamma_temperature > 25000)) ||
+        config->night_light_from < 0 || config->night_light_from > 1439 ||
+        config->night_light_to < 0 || config->night_light_to > 1439 ||
+        config->night_light_from == config->night_light_to ||
+        config->night_light_temperature < 1000 || config->night_light_temperature > 25000) {
         return false;
     }
     hikaru_state next = *state;
     next.appearance = config->appearance;
     next.shortcut_inhibit = config->shortcut_inhibit;
     next.gamma_temperature = config->gamma_temperature;
+    next.focus_follows_mouse = config->focus_follows_mouse;
+    next.night_light = config->night_light;
+    next.night_light_from = config->night_light_from;
+    next.night_light_to = config->night_light_to;
+    next.night_light_temperature = config->night_light_temperature;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;
