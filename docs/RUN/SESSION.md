@@ -23,14 +23,15 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
 `color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
 `natural-scroll`, `disable-while-typing`, `middle-emulation`,
-`pointer-accel`, `pointer-accel-profile`, `shortcuts-inhibit`,
-`window-rule`, `output` (including `serial`), `focus-border`,
-`animation-ms`, `allow-tearing`, `blur`, `gamma-temperature`, and `input`.
+`pointer-accel`, `pointer-accel-profile`, `click-method`, `drag-lock`,
+`scroll-factor`, `shortcuts-inhibit`, `window-rule`, `output` (including
+`serial` and `adaptive-sync`), `focus-border`, `resize-edge`, `animation-ms`,
+`allow-tearing`, `blur`, `gamma-temperature`, `gesture`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
 configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
-layout, variant, and options apply at startup. A reload that changes them is
-rejected.
+layout, variant, and options reload when the keymap builds. A name that does
+not build is rejected and the running session stays unchanged.
 
 The sample file [data/hikaru.conf](../../data/hikaru.conf) is the working
 daily configuration. Compiled defaults use the same bindings and Catppuccin
@@ -72,6 +73,12 @@ Default bindings:
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |
+| Super+Ctrl+n / Super+Ctrl+p | Next or previous sheet on this workspace |
+| Super+Ctrl+g | Next group that has a view on this workspace |
+| Super+Ctrl+Shift+g | Hide every other group, or show them again |
+| Super+Ctrl+Shift+v | Join the focused view to the previous view's group |
+| three-finger swipe left / right | Previous or next workspace |
+| three-finger swipe up / down | Previous or next sheet |
 
 Resize mode stays active. `h` shrinks width, `l` grows width, `j` grows
 height, and `k` shrinks height, each by 10 logical pixels. Escape returns to
@@ -81,6 +88,16 @@ grid axis with no neighbor, leaves the grid and resizes as a floating window.
 Tiled split windows only change column width; `j` and `k` do nothing there.
 Floating windows change geometry. Groups, marks, maximize, and minimize
 remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
+Super+Ctrl+n and Super+Ctrl+p wrap sheets. Super+Ctrl+g walks groups by name.
+Super+Ctrl+Shift+g shows only the focused group, then restores the others.
+Super+Ctrl+Shift+v consumes the focused view into the previous view's group
+and does not create a group. A focused view in move, mark, group, sheet,
+workspace, or overview draws one urgent pixel when the border would otherwise
+be zero. `resize-edge` defaults to 4 logical pixels and starts a pointer
+resize on a floating or maximized view. Tiled and fullscreen clicks stay with
+the client. Three-finger swipes are bound. Pinch and hold are not, so a client
+zoom still arrives. `output NAME adaptive-sync on` requests variable refresh
+on that connector. A panel that cannot do it rejects the enable.
 
 A second output takes the next unused workspace. The cap is six workspaces
 and six sheets on each workspace. The sample defines four workspaces,

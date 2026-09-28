@@ -137,6 +137,13 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_MARK_CLEAR:
     case HIKARU_ACTION_GROUP_ASSIGN:
     case HIKARU_ACTION_GROUP_TOGGLE:
+    case HIKARU_ACTION_GROUP_NEXT:
+    case HIKARU_ACTION_GROUP_ONLY:
+    case HIKARU_ACTION_GROUP_CONSUME:
+    case HIKARU_ACTION_SHEET_NEXT:
+    case HIKARU_ACTION_SHEET_PREVIOUS:
+    case HIKARU_ACTION_WORKSPACE_NEXT:
+    case HIKARU_ACTION_WORKSPACE_PREVIOUS:
     case HIKARU_ACTION_LAYOUT_CYCLE:
     case HIKARU_ACTION_LAYOUT:
     case HIKARU_ACTION_TOGGLE_FLOAT:
@@ -250,7 +257,8 @@ static bool ipc_set_output_enabled(hikaru_state *core, struct hikaru_output_adap
         .enabled = enabled,
         .x = core->outputs[index].layout_x,
         .y = core->outputs[index].layout_y,
-        .custom_position = core->outputs[index].layout_explicit
+        .custom_position = core->outputs[index].layout_explicit,
+        .adaptive_sync = core->outputs[index].adaptive_sync
     };
     struct hikaru_change_set changes;
     if (!hikaru_state_prepare_output(core, output_id, &config, &changes)) {

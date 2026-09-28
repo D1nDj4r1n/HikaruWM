@@ -410,13 +410,13 @@ static void test_reload_scope(void) {
     next.layout = HIKARU_LAYOUT_STACK;
     assert(hikaru_config_can_reload(&current, &next));
     strcpy(next.xkb_layout, "pl");
-    assert(!hikaru_config_can_reload(&current, &next));
+    assert(hikaru_config_can_reload(&current, &next));
     next = current;
     strcpy(next.xkb_variant, "dvorak");
-    assert(!hikaru_config_can_reload(&current, &next));
+    assert(hikaru_config_can_reload(&current, &next));
     next = current;
     strcpy(next.xkb_options, "caps:escape");
-    assert(!hikaru_config_can_reload(&current, &next));
+    assert(hikaru_config_can_reload(&current, &next));
 }
 
 static void test_load_file_boundaries(void) {
@@ -538,6 +538,24 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_FOCUS_OUTPUT && action.target_id == -2);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_o, &action));
     assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_OVERVIEW);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_SHEET_NEXT);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_p, &action));
+    assert(action.type == HIKARU_ACTION_SHEET_PREVIOUS);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_g, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_NEXT);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2) | (1u << 0), XKB_KEY_G, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_ONLY);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2) | (1u << 0), XKB_KEY_V, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_CONSUME);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(config.appearance.resize_edge_px == 4);
+    assert(config.gesture_count == 4);
+    assert(hikaru_config_resolve_gesture(&config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_LEFT, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE_PREVIOUS);
+    assert(!hikaru_config_gesture_binds(&config, 3, HIKARU_GESTURE_PINCH));
     hikaru_state_init(&state);
     assert(hikaru_config_apply_state(&config, &state));
     assert(hikaru_state_is_valid(&state));
@@ -711,6 +729,111 @@ static void test_session_gaps(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_session_ergonomics_config(void) {
+    struct hikaru_config config;
+    struct hikaru_action action;
+    struct hikaru_input_settings settings;
+    const struct hikaru_output_profile *profile;
+
+    hikaru_config_defaults(&config);
+    assert(config.appearance.resize_edge_px == 4);
+    assert(config.gesture_count == 4);
+    assert(config.click_method == HIKARU_CLICK_DEFAULT);
+    assert(!config.has_drag_lock && !config.has_scroll_factor);
+    assert(hikaru_config_gesture_binds(&config, 3, HIKARU_GESTURE_SWIPE));
+    assert(!hikaru_config_gesture_binds(&config, 2, HIKARU_GESTURE_SWIPE));
+    assert(hikaru_config_resolve_gesture(&config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_DOWN, &action));
+    assert(action.type == HIKARU_ACTION_SHEET_NEXT);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_SHEET_NEXT);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_g, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_NEXT);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_g, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_TOGGLE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_G, &action));
+    assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_GROUP);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2) | (1u << 0), XKB_KEY_v, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_CONSUME);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2) | (1u << 0), XKB_KEY_V, &action));
+    assert(action.type == HIKARU_ACTION_GROUP_CONSUME);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+
+    assert(hikaru_config_parse(&config,
+        "workspace default\n"
+        "workspace research\n"
+        "output DP-1 adaptive-sync on\n"
+        "window-rule firefox title Picture-in-Picture floating\n"
+        "window-rule * type dialog floating\n"
+        "window-rule firefox title \"Save As\" workspace research floating\n"
+        "click-method clickfinger\n"
+        "drag-lock on\n"
+        "scroll-factor 1.5\n"
+        "resize-edge 6\n"
+        "input * click-method button-areas\n"
+        "input \"Touchpad\" events disabled map-to-output DP-1 "
+        "calibration 1 0 0 0 1 0 drag-lock off scroll-factor 2\n"
+        "gesture 3 swipe left workspace-next\n"
+        "gesture 4 pinch out sheet-next\n"
+        "gesture 3 hold none focus-urgent\n"));
+    profile = hikaru_config_find_output(&config, "DP-1", NULL);
+    assert(profile != NULL && profile->has_adaptive_sync && profile->adaptive_sync);
+    assert(config.window_rule_count == 3);
+    assert(strcmp(config.window_rules[0].app_id, "firefox") == 0);
+    assert(strcmp(config.window_rules[0].title, "Picture-in-Picture") == 0);
+    assert(config.window_rules[0].arrangement == HIKARU_RULE_ARRANGE_FLOATING);
+    assert(config.window_rules[0].type == HIKARU_RULE_TYPE_ANY);
+    assert(config.window_rules[1].app_id[0] == '\0');
+    assert(config.window_rules[1].type == HIKARU_RULE_TYPE_DIALOG);
+    assert(strcmp(config.window_rules[2].title, "Save As") == 0);
+    assert(strcmp(config.window_rules[2].workspace, "research") == 0);
+    assert(config.click_method == HIKARU_CLICK_CLICKFINGER);
+    assert(config.has_drag_lock && config.drag_lock);
+    assert(config.has_scroll_factor && config.scroll_factor == 1.5);
+    assert(config.appearance.resize_edge_px == 6);
+    hikaru_config_input_effective(&config, "Touchpad", &settings);
+    assert(settings.click_method == HIKARU_CLICK_BUTTON_AREAS);
+    assert(settings.send_events == HIKARU_SEND_EVENTS_DISABLED);
+    assert(settings.has_map_output && strcmp(settings.map_output, "DP-1") == 0);
+    assert(settings.has_calibration && settings.calibration[0] == 1.0 && settings.calibration[4] == 1.0);
+    assert(settings.has_drag_lock && !settings.drag_lock);
+    assert(settings.has_scroll_factor && settings.scroll_factor == 2.0);
+    hikaru_config_input_effective(&config, "Mouse", &settings);
+    assert(settings.click_method == HIKARU_CLICK_BUTTON_AREAS);
+    assert(settings.has_scroll_factor && settings.scroll_factor == 1.5);
+    assert(!settings.has_calibration && settings.send_events == HIKARU_SEND_EVENTS_DEFAULT);
+    assert(config.gesture_count == 6);
+    assert(hikaru_config_resolve_gesture(&config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_LEFT, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE_NEXT);
+    assert(hikaru_config_resolve_gesture(&config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_RIGHT, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE_NEXT);
+    assert(hikaru_config_resolve_gesture(&config, 4, HIKARU_GESTURE_PINCH, HIKARU_GESTURE_OUT, &action));
+    assert(action.type == HIKARU_ACTION_SHEET_NEXT);
+    assert(hikaru_config_gesture_binds(&config, 3, HIKARU_GESTURE_HOLD));
+    assert(hikaru_config_parse(&config,
+        "input \"Touchpad\" events disabled\n"
+        "input \"Touchpad\" tap off\n"));
+    hikaru_config_input_effective(&config, "Touchpad", &settings);
+    assert(settings.send_events == HIKARU_SEND_EVENTS_DEFAULT);
+    assert(!settings.has_calibration && settings.tap_to_click == false);
+
+    assert(!hikaru_config_parse(&config, "output DP-1 adaptive-sync maybe\n"));
+    assert(!hikaru_config_parse(&config, "resize-edge 33\n"));
+    assert(!hikaru_config_parse(&config, "resize-edge -1\n"));
+    assert(!hikaru_config_parse(&config, "click-method maybe\n"));
+    assert(!hikaru_config_parse(&config, "scroll-factor 0\n"));
+    assert(!hikaru_config_parse(&config, "scroll-factor 11\n"));
+    assert(!hikaru_config_parse(&config, "gesture 3 swipe in workspace-next\n"));
+    assert(!hikaru_config_parse(&config, "gesture 1 swipe left workspace-next\n"));
+    assert(!hikaru_config_parse(&config, "gesture 3 hold left focus-urgent\n"));
+    assert(!hikaru_config_parse(&config, "window-rule * title Picture\n"));
+    assert(!hikaru_config_parse(&config, "window-rule * type popup floating\n"));
+    assert(!hikaru_config_parse(&config, "input \"Touchpad\" calibration 1 0 0 0 1\n"));
+    assert(!hikaru_config_parse(&config, "input \"Touchpad\" map-to-output\n"));
+    assert(!hikaru_config_parse(&config, "input \"Touchpad\" events maybe\n"));
+}
+
 int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_output_profiles();
@@ -718,6 +841,7 @@ int main(int argc, char **argv) {
     test_session_gaps();
     test_apply_and_reload_bounds();
     test_reload_scope();
+    test_session_ergonomics_config();
     test_load_file_boundaries();
     test_load_rejects_present_invalid_file();
     if (argc == 2) {

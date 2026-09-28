@@ -409,13 +409,12 @@ static bool pointer_interactive(const hikaru_state *core) {
     return core->mode == HIKARU_MODE_MOVE || core->mode == HIKARU_MODE_RESIZE;
 }
 
-static const char *grab_cursor_name(const hikaru_state *core) {
-    const uint32_t edges = core->input.resize_edges;
+static const char *edges_cursor_name(uint32_t edges, bool resize) {
     const bool left = (edges & HIKARU_EDGE_LEFT) != 0;
     const bool right = (edges & HIKARU_EDGE_RIGHT) != 0;
     const bool top = (edges & HIKARU_EDGE_TOP) != 0;
     const bool bottom = (edges & HIKARU_EDGE_BOTTOM) != 0;
-    if (core->mode != HIKARU_MODE_RESIZE) {
+    if (!resize) {
         return "fleur";
     }
     if (top && left) return "top_left_corner";
@@ -425,6 +424,10 @@ static const char *grab_cursor_name(const hikaru_state *core) {
     if (left || right) return "left_side";
     if (top || bottom) return "top_side";
     return "fleur";
+}
+
+static const char *grab_cursor_name(const hikaru_state *core) {
+    return edges_cursor_name(core->input.resize_edges, core->mode == HIKARU_MODE_RESIZE);
 }
 
 static void position_grab_cursor(struct hikaru_input_adapter *adapter) {
@@ -472,6 +475,73 @@ static bool begin_pointer_drag(struct hikaru_input_adapter *adapter) {
     return apply_action(adapter, &action) && core->mode == HIKARU_MODE_MOVE;
 }
 
+static bool edge_resize_candidate(const hikaru_state *core, int *view_index, uint32_t *edges) {
+    struct hikaru_surface_tree tree;
+    struct hikaru_view_presentation presentation;
+    const int margin = core->appearance.resize_edge_px;
+    if (view_index != NULL) {
+        *view_index = -1;
+    }
+    if (edges != NULL) {
+        *edges = 0;
+    }
+    if (margin <= 0 || core->lock != HIKARU_LOCK_NORMAL || core->mode != HIKARU_MODE_NORMAL ||
+        core->input.pointer_surface_id < 0 ||
+        !hikaru_state_surface_tree(core, core->input.pointer_surface_id, &tree)) {
+        return false;
+    }
+    const int index = hikaru_state_view_index_from_id(core, tree.view_id);
+    if (index < 0) {
+        return false;
+    }
+    const struct hikaru_view *view = &core->views[index];
+    if (!view->mapped || view->scratchpad_stashed || view->surface_id != core->input.pointer_surface_id ||
+        (view->arrangement != HIKARU_ARRANGE_FLOATING && view->arrangement != HIKARU_ARRANGE_MAXIMIZED) ||
+        !hikaru_state_view_presentation(core, view->id, &presentation) || !presentation.visible) {
+        return false;
+    }
+    const uint32_t found = hikaru_pointer_resize_edges(&presentation.geometry,
+        core->input.pointer_x, core->input.pointer_y, margin);
+    if (found == 0) {
+        return false;
+    }
+    if (view_index != NULL) {
+        *view_index = index;
+    }
+    if (edges != NULL) {
+        *edges = found;
+    }
+    return true;
+}
+
+static bool begin_edge_resize(struct hikaru_input_adapter *adapter) {
+    hikaru_state *core = adapter->shell->core;
+    int index = -1;
+    uint32_t edges = 0;
+    struct hikaru_action action;
+    if (!edge_resize_candidate(core, &index, &edges)) {
+        return false;
+    }
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = core->views[index].id };
+    if (!apply_action(adapter, &action)) {
+        return false;
+    }
+    action = (struct hikaru_action){
+        .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_RESIZE, .edges = edges
+    };
+    return apply_action(adapter, &action) && core->mode == HIKARU_MODE_RESIZE;
+}
+
+static void hint_resize_cursor(struct hikaru_input_adapter *adapter) {
+    uint32_t edges = 0;
+    if (adapter->shell->seat->pointer_state.button_count > 0 ||
+        adapter->shell->core->input.pointer_count <= 0 ||
+        !edge_resize_candidate(adapter->shell->core, NULL, &edges)) {
+        return;
+    }
+    wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, edges_cursor_name(edges, true));
+}
+
 static void focus_follows_pointer(struct hikaru_input_adapter *adapter) {
     hikaru_state *core = adapter->shell->core;
     struct hikaru_surface_tree tree;
@@ -512,6 +582,7 @@ static void handle_motion(struct wl_listener *listener, void *data) {
     }
     reconcile_pointer(adapter, event->time_msec);
     focus_follows_pointer(adapter);
+    hint_resize_cursor(adapter);
 }
 
 static void handle_absolute(struct wl_listener *listener, void *data) {
@@ -532,6 +603,7 @@ static void handle_absolute(struct wl_listener *listener, void *data) {
     }
     reconcile_pointer(adapter, event->time_msec);
     focus_follows_pointer(adapter);
+    hint_resize_cursor(adapter);
 }
 
 static bool track_button(struct hikaru_input_binding *binding, uint32_t button, bool pressed) {
@@ -581,6 +653,11 @@ static void handle_button(struct wl_listener *listener, void *data) {
     }
     if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && event->button == BTN_LEFT &&
         logo_drag_modifier(adapter) && begin_pointer_drag(adapter)) {
+        position_grab_cursor(adapter);
+        return;
+    }
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && event->button == BTN_LEFT &&
+        begin_edge_resize(adapter)) {
         position_grab_cursor(adapter);
         return;
     }
@@ -643,8 +720,27 @@ static void handle_axis(struct wl_listener *listener, void *data) {
     if (pointer_interactive(adapter->shell->core)) {
         return;
     }
+    double delta = event->delta;
+    int32_t discrete = event->delta_discrete;
+    if (adapter->config != NULL && wlr_input_device_is_libinput(&event->pointer->base)) {
+        struct libinput_device *libinput_device = wlr_libinput_get_device_handle(&event->pointer->base);
+        if (libinput_device != NULL) {
+            struct hikaru_input_settings settings;
+            hikaru_config_input_effective(adapter->config,
+                libinput_device_get_name(libinput_device), &settings);
+            if (settings.has_scroll_factor) {
+                delta *= settings.scroll_factor;
+                if (discrete != 0) {
+                    const double scaled = (double)discrete * settings.scroll_factor;
+                    if (scaled > 0.0 && scaled < 1.0) discrete = 1;
+                    else if (scaled < 0.0 && scaled > -1.0) discrete = -1;
+                    else discrete = (int32_t)scaled;
+                }
+            }
+        }
+    }
     wlr_seat_pointer_notify_axis(adapter->shell->seat, event->time_msec, event->orientation,
-        event->delta, event->delta_discrete, event->source, event->relative_direction);
+        delta, discrete, event->source, event->relative_direction);
 }
 
 static void handle_frame(struct wl_listener *listener, void *data) {
@@ -653,10 +749,62 @@ static void handle_frame(struct wl_listener *listener, void *data) {
     wlr_seat_pointer_notify_frame(adapter->shell->seat);
 }
 
+static bool gesture_forward_ok(const struct hikaru_input_adapter *adapter) {
+    return adapter->shell->gestures != NULL && adapter->shell->core->lock == HIKARU_LOCK_NORMAL;
+}
+
+static bool gesture_capture(struct hikaru_input_adapter *adapter, int fingers, enum hikaru_gesture_kind kind) {
+    const hikaru_state *core = adapter->shell->core;
+    if (core->lock != HIKARU_LOCK_NORMAL || core->mode == HIKARU_MODE_MOVE || core->mode == HIKARU_MODE_RESIZE) {
+        return false;
+    }
+    return hikaru_config_gesture_binds(adapter->config, fingers, kind);
+}
+
+static void gesture_begin(struct hikaru_input_adapter *adapter, int fingers, enum hikaru_gesture_kind kind) {
+    adapter->gesture_active = true;
+    adapter->gesture_fingers = fingers;
+    adapter->gesture_kind = kind;
+    adapter->gesture_dx = 0;
+    adapter->gesture_dy = 0;
+    adapter->gesture_scale = 1;
+}
+
+static void gesture_finish(struct hikaru_input_adapter *adapter, bool cancelled) {
+    const enum hikaru_gesture_kind kind = adapter->gesture_kind;
+    const int fingers = adapter->gesture_fingers;
+    enum hikaru_gesture_direction direction = HIKARU_GESTURE_NONE;
+    struct hikaru_action action;
+    adapter->gesture_active = false;
+    if (cancelled) {
+        return;
+    }
+    if (kind == HIKARU_GESTURE_SWIPE) {
+        direction = hikaru_gesture_direction(adapter->gesture_dx, adapter->gesture_dy);
+    } else if (kind == HIKARU_GESTURE_PINCH) {
+        if (adapter->gesture_scale >= 1.15) {
+            direction = HIKARU_GESTURE_OUT;
+        } else if (adapter->gesture_scale <= 0.85) {
+            direction = HIKARU_GESTURE_IN;
+        }
+    }
+    if (kind != HIKARU_GESTURE_HOLD && direction == HIKARU_GESTURE_NONE) {
+        return;
+    }
+    if (hikaru_config_resolve_gesture(adapter->config, fingers, kind, direction, &action)) {
+        apply_action(adapter, &action);
+    }
+}
+
 static void handle_swipe_begin(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_begin);
     const struct wlr_pointer_swipe_begin_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (gesture_capture(adapter, event->fingers, HIKARU_GESTURE_SWIPE)) {
+        notify_idle(adapter);
+        gesture_begin(adapter, event->fingers, HIKARU_GESTURE_SWIPE);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     notify_idle(adapter);
@@ -667,7 +815,12 @@ static void handle_swipe_begin(struct wl_listener *listener, void *data) {
 static void handle_swipe_update(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_update);
     const struct wlr_pointer_swipe_update_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (adapter->gesture_active && adapter->gesture_kind == HIKARU_GESTURE_SWIPE) {
+        adapter->gesture_dx += event->dx;
+        adapter->gesture_dy += event->dy;
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     wlr_pointer_gestures_v1_send_swipe_update(adapter->shell->gestures, adapter->shell->seat,
@@ -677,7 +830,11 @@ static void handle_swipe_update(struct wl_listener *listener, void *data) {
 static void handle_swipe_end(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, swipe_end);
     const struct wlr_pointer_swipe_end_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (adapter->gesture_active && adapter->gesture_kind == HIKARU_GESTURE_SWIPE) {
+        gesture_finish(adapter, event->cancelled);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     wlr_pointer_gestures_v1_send_swipe_end(adapter->shell->gestures, adapter->shell->seat,
@@ -687,7 +844,12 @@ static void handle_swipe_end(struct wl_listener *listener, void *data) {
 static void handle_pinch_begin(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_begin);
     const struct wlr_pointer_pinch_begin_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (gesture_capture(adapter, event->fingers, HIKARU_GESTURE_PINCH)) {
+        notify_idle(adapter);
+        gesture_begin(adapter, event->fingers, HIKARU_GESTURE_PINCH);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     notify_idle(adapter);
@@ -698,7 +860,11 @@ static void handle_pinch_begin(struct wl_listener *listener, void *data) {
 static void handle_pinch_update(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_update);
     const struct wlr_pointer_pinch_update_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (adapter->gesture_active && adapter->gesture_kind == HIKARU_GESTURE_PINCH) {
+        adapter->gesture_scale = event->scale;
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     wlr_pointer_gestures_v1_send_pinch_update(adapter->shell->gestures, adapter->shell->seat,
@@ -708,7 +874,11 @@ static void handle_pinch_update(struct wl_listener *listener, void *data) {
 static void handle_pinch_end(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, pinch_end);
     const struct wlr_pointer_pinch_end_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (adapter->gesture_active && adapter->gesture_kind == HIKARU_GESTURE_PINCH) {
+        gesture_finish(adapter, event->cancelled);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     wlr_pointer_gestures_v1_send_pinch_end(adapter->shell->gestures, adapter->shell->seat,
@@ -718,7 +888,12 @@ static void handle_pinch_end(struct wl_listener *listener, void *data) {
 static void handle_hold_begin(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, hold_begin);
     const struct wlr_pointer_hold_begin_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (gesture_capture(adapter, event->fingers, HIKARU_GESTURE_HOLD)) {
+        notify_idle(adapter);
+        gesture_begin(adapter, event->fingers, HIKARU_GESTURE_HOLD);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     notify_idle(adapter);
@@ -729,7 +904,11 @@ static void handle_hold_begin(struct wl_listener *listener, void *data) {
 static void handle_hold_end(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, hold_end);
     const struct wlr_pointer_hold_end_event *event = data;
-    if (adapter->shell->gestures == NULL || adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+    if (adapter->gesture_active && adapter->gesture_kind == HIKARU_GESTURE_HOLD) {
+        gesture_finish(adapter, event->cancelled);
+        return;
+    }
+    if (!gesture_forward_ok(adapter)) {
         return;
     }
     wlr_pointer_gestures_v1_send_hold_end(adapter->shell->gestures, adapter->shell->seat,
@@ -974,6 +1153,20 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     reset_listener(&adapter->backend_destroy);
 }
 
+static struct wlr_output *output_named(struct hikaru_input_adapter *adapter, const char *name) {
+    struct hikaru_output_binding *binding;
+    if (adapter->shell == NULL || adapter->shell->outputs == NULL || name == NULL || name[0] == '\0') {
+        return NULL;
+    }
+    wl_list_for_each(binding, &adapter->shell->outputs->outputs, link) {
+        const int index = hikaru_state_output_index_from_id(adapter->shell->core, binding->output_id);
+        if (index >= 0 && strcmp(adapter->shell->core->outputs[index].name, name) == 0) {
+            return binding->output;
+        }
+    }
+    return NULL;
+}
+
 static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_input_device *device) {
     struct libinput_device *libinput_device;
     if (adapter == NULL || adapter->config == NULL || device == NULL ||
@@ -1003,7 +1196,33 @@ static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_inpu
     if (settings.has_left_handed && libinput_device_config_left_handed_is_available(libinput_device)) {
         libinput_device_config_left_handed_set(libinput_device, settings.left_handed ? 1 : 0);
     }
-    /* Mice report no tap fingers. Leave their scroll and button settings alone. */
+    if (settings.send_events != HIKARU_SEND_EVENTS_DEFAULT) {
+        const uint32_t mode = settings.send_events == HIKARU_SEND_EVENTS_DISABLED ?
+            LIBINPUT_CONFIG_SEND_EVENTS_DISABLED : LIBINPUT_CONFIG_SEND_EVENTS_ENABLED;
+        if ((libinput_device_config_send_events_get_modes(libinput_device) & mode) != 0) {
+            libinput_device_config_send_events_set_mode(libinput_device, mode);
+        }
+    }
+    if (settings.has_calibration && libinput_device_config_calibration_has_matrix(libinput_device)) {
+        float matrix[6];
+        for (int index = 0; index < 6; ++index) {
+            matrix[index] = (float)settings.calibration[index];
+        }
+        libinput_device_config_calibration_set_matrix(libinput_device, matrix);
+    }
+    if (settings.has_map_output && adapter->cursor != NULL) {
+        if (settings.map_output[0] == '\0') {
+            wlr_cursor_map_input_to_output(adapter->cursor, device, NULL);
+        } else {
+            struct wlr_output *mapped = output_named(adapter, settings.map_output);
+            if (mapped == NULL) {
+                fprintf(stderr, "Hikaru: input map-to-output %s is not connected\n", settings.map_output);
+            } else {
+                wlr_cursor_map_input_to_output(adapter->cursor, device, mapped);
+            }
+        }
+    }
+    /* Mice report no tap fingers. Leave their tap, click, and drag-lock settings alone. */
     if (libinput_device_config_tap_get_finger_count(libinput_device) <= 0) {
         return;
     }
@@ -1021,6 +1240,21 @@ static void apply_touchpad(struct hikaru_input_adapter *adapter, struct wlr_inpu
         libinput_device_config_middle_emulation_set_enabled(libinput_device,
             settings.middle_emulation ? LIBINPUT_CONFIG_MIDDLE_EMULATION_ENABLED :
             LIBINPUT_CONFIG_MIDDLE_EMULATION_DISABLED);
+    }
+    if (settings.click_method != HIKARU_CLICK_DEFAULT) {
+        enum libinput_config_click_method method = LIBINPUT_CONFIG_CLICK_METHOD_NONE;
+        if (settings.click_method == HIKARU_CLICK_BUTTON_AREAS) {
+            method = LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
+        } else if (settings.click_method == HIKARU_CLICK_CLICKFINGER) {
+            method = LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER;
+        }
+        if ((libinput_device_config_click_get_methods(libinput_device) & (uint32_t)method) != 0) {
+            libinput_device_config_click_set_method(libinput_device, method);
+        }
+    }
+    if (settings.has_drag_lock) {
+        libinput_device_config_tap_set_drag_lock_enabled(libinput_device, settings.drag_lock ?
+            LIBINPUT_CONFIG_DRAG_LOCK_ENABLED : LIBINPUT_CONFIG_DRAG_LOCK_DISABLED);
     }
 }
 
@@ -1089,31 +1323,52 @@ void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter) {
     }
 }
 
-static bool initialize_keymap(struct hikaru_input_adapter *adapter) {
-    if (adapter == NULL || adapter->config == NULL) {
-        return false;
+struct xkb_keymap *hikaru_input_build_keymap(const struct hikaru_config *config) {
+    if (config == NULL) {
+        return NULL;
     }
     struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     if (context == NULL) {
-        return false;
+        return NULL;
     }
     struct xkb_rule_names names = {
-        .layout = adapter->config->xkb_layout[0] != '\0' ? adapter->config->xkb_layout : NULL,
-        .variant = adapter->config->xkb_variant[0] != '\0' ? adapter->config->xkb_variant : NULL,
-        .options = adapter->config->xkb_options[0] != '\0' ? adapter->config->xkb_options : NULL
+        .layout = config->xkb_layout[0] != '\0' ? config->xkb_layout : NULL,
+        .variant = config->xkb_variant[0] != '\0' ? config->xkb_variant : NULL,
+        .options = config->xkb_options[0] != '\0' ? config->xkb_options : NULL
     };
     struct xkb_keymap *keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
     xkb_context_unref(context);
-    if (keymap == NULL) {
+    return keymap;
+}
+
+bool hikaru_input_install_keymap(struct hikaru_input_adapter *adapter, struct xkb_keymap *keymap) {
+    if (adapter == NULL || keymap == NULL) {
+        if (keymap != NULL) {
+            xkb_keymap_unref(keymap);
+        }
         return false;
     }
     if (adapter->keyboards != NULL && !wlr_keyboard_set_keymap(&adapter->keyboards->keyboard, keymap)) {
         xkb_keymap_unref(keymap);
         return false;
     }
+    if (adapter->keymap != NULL) {
+        xkb_keymap_unref(adapter->keymap);
+    }
     adapter->keymap = keymap;
     hikaru_input_apply_repeat(adapter);
     return true;
+}
+
+static bool initialize_keymap(struct hikaru_input_adapter *adapter) {
+    if (adapter == NULL || adapter->config == NULL) {
+        return false;
+    }
+    struct xkb_keymap *keymap = hikaru_input_build_keymap(adapter->config);
+    if (keymap == NULL) {
+        return false;
+    }
+    return hikaru_input_install_keymap(adapter, keymap);
 }
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,

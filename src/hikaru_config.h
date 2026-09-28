@@ -37,6 +37,25 @@ enum hikaru_pointer_accel_profile {
     HIKARU_POINTER_ACCEL_FLAT
 };
 
+enum hikaru_click_method {
+    HIKARU_CLICK_DEFAULT = 0,
+    HIKARU_CLICK_NONE,
+    HIKARU_CLICK_BUTTON_AREAS,
+    HIKARU_CLICK_CLICKFINGER
+};
+
+enum hikaru_send_events {
+    HIKARU_SEND_EVENTS_DEFAULT = 0,
+    HIKARU_SEND_EVENTS_ENABLED,
+    HIKARU_SEND_EVENTS_DISABLED
+};
+
+enum hikaru_gesture_kind {
+    HIKARU_GESTURE_SWIPE = 0,
+    HIKARU_GESTURE_PINCH,
+    HIKARU_GESTURE_HOLD
+};
+
 /* One wildcard plus named libinput devices. A later line for the same name
  * replaces that profile. Effective settings field-merge global, then `*`,
  * then the device name. */
@@ -58,6 +77,16 @@ struct hikaru_input_profile {
     bool has_accel;
     double accel;
     enum hikaru_pointer_accel_profile accel_profile;
+    enum hikaru_click_method click_method;
+    bool has_drag_lock;
+    bool drag_lock;
+    bool has_scroll_factor;
+    double scroll_factor;
+    bool has_calibration;
+    double calibration[6];
+    enum hikaru_send_events send_events;
+    bool has_map_output;
+    char map_output[HIKARU_NAME_LEN];
 };
 
 struct hikaru_input_settings {
@@ -70,6 +99,16 @@ struct hikaru_input_settings {
     bool has_pointer_accel;
     double pointer_accel;
     enum hikaru_pointer_accel_profile pointer_accel_profile;
+    enum hikaru_click_method click_method;
+    bool has_drag_lock;
+    bool drag_lock;
+    bool has_scroll_factor;
+    double scroll_factor;
+    bool has_calibration;
+    double calibration[6];
+    enum hikaru_send_events send_events;
+    bool has_map_output;
+    char map_output[HIKARU_NAME_LEN];
 };
 
 struct hikaru_output_profile {
@@ -88,8 +127,20 @@ struct hikaru_output_profile {
     enum hikaru_output_transform transform;
     /* -1 leaves the base enabled bit unchanged. 0 disables. 1 enables. */
     int enabled;
+    bool has_adaptive_sync;
+    bool adaptive_sync;
     char workspace[HIKARU_NAME_LEN];
 };
+
+struct hikaru_gesture {
+    int fingers;
+    enum hikaru_gesture_kind kind;
+    enum hikaru_gesture_direction direction;
+    enum hikaru_action_type action;
+    int target_id;
+};
+
+#define HIKARU_MAX_GESTURES 16
 
 struct hikaru_output_profile_steps {
     struct hikaru_output_config first;
@@ -117,6 +168,11 @@ struct hikaru_config {
     bool has_pointer_accel;
     double pointer_accel;
     enum hikaru_pointer_accel_profile pointer_accel_profile;
+    enum hikaru_click_method click_method;
+    bool has_drag_lock;
+    bool drag_lock;
+    bool has_scroll_factor;
+    double scroll_factor;
     enum hikaru_shortcut_inhibit shortcut_inhibit;
     int gamma_temperature;
     bool focus_follows_mouse;
@@ -137,6 +193,8 @@ struct hikaru_config {
     int workspace_count;
     struct hikaru_binding bindings[HIKARU_MAX_BINDINGS];
     int binding_count;
+    struct hikaru_gesture gestures[HIKARU_MAX_GESTURES];
+    int gesture_count;
     struct hikaru_output_profile output_profiles[HIKARU_MAX_OUTPUT_PROFILES];
     int output_profile_count;
     char error[256];
@@ -150,6 +208,12 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);
 bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t modifiers,
     xkb_keysym_t symbol, struct hikaru_action *action);
+/* True when any gesture of this finger count and kind is configured. */
+bool hikaru_config_gesture_binds(const struct hikaru_config *config, int fingers,
+    enum hikaru_gesture_kind kind);
+bool hikaru_config_resolve_gesture(const struct hikaru_config *config, int fingers,
+    enum hikaru_gesture_kind kind, enum hikaru_gesture_direction direction,
+    struct hikaru_action *action);
 /* `serial` may be NULL. A profile serial matches before the connector name.
  * A serial-specific profile does not apply to a different panel on that connector. */
 const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
