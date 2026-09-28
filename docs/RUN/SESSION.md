@@ -56,8 +56,10 @@ Default bindings:
 | Super+f | Fullscreen |
 | Super+h/j/k/l | Spatial focus left/down/up/right |
 | Super+Shift+h/j/k/l | Spatial move |
-| Super+1..9 | Sheets |
-| Super+Shift+1..9 | Move the focused view to that sheet |
+| Super+1..6 | Sheets. A seventh sheet is rejected |
+| Super+Shift+1..6 | Move the focused view to that sheet |
+| Super+Alt+1..6 | Switch workspace. The sample defines four: default, development, research, communication |
+| Super+Ctrl+1..6 | Move the focused view to that workspace |
 | Super+r | Resize mode |
 | Super+minus | Toggle the scratchpad |
 | Super+o | Workspace overview |
@@ -78,9 +80,12 @@ Tiled split windows only change column width; `j` and `k` do nothing there.
 Floating windows change geometry. Groups, marks, maximize, and minimize
 remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
 
-A second output takes the next unused workspace. With the four workspaces in
-the sample file, the internal panel and an external screen show different
-workspaces. Switching to a workspace that the other screen already shows moves
+A second output takes the next unused workspace. The cap is six workspaces
+and six sheets on each workspace. The sample defines four workspaces,
+`default`, `development`, `research`, and `communication`, so the internal
+panel and an external screen show different workspaces. Super+Alt+5 and
+Super+Alt+6 are bound for two further names added in configuration.
+Switching to a workspace that the other screen already shows moves
 focus there and leaves both assignments in place. The pointer does the same
 when it enters that screen, except during a move or resize grab and while the
 session is locked. `Super+h/j/k/l` crosses onto the neighboring output.

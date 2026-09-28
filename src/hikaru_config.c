@@ -59,7 +59,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->cursor_size = 24;
     config->repeat_rate = 30;
     config->repeat_delay = 500;
-    config->sheets_per_workspace = 9;
+    config->sheets_per_workspace = HIKARU_MAX_SHEETS_PER_WORKSPACE;
     config->layout = HIKARU_LAYOUT_GRID;
     config->tap_to_click = true;
     config->natural_scroll = true;
@@ -146,16 +146,16 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_G, HIKARU_ACTION_MODE, HIKARU_MODE_GROUP);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_comma, HIKARU_ACTION_MODE, HIKARU_MODE_SHEET);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_period, HIKARU_ACTION_MODE, HIKARU_MODE_WORKSPACE);
-    static const xkb_keysym_t shifted_digits[9] = {
+    static const xkb_keysym_t shifted_digits[HIKARU_MAX_SHEETS_PER_WORKSPACE] = {
         XKB_KEY_exclam, XKB_KEY_at, XKB_KEY_numbersign, XKB_KEY_dollar, XKB_KEY_percent,
-        XKB_KEY_asciicircum, XKB_KEY_ampersand, XKB_KEY_asterisk, XKB_KEY_parenleft
+        XKB_KEY_asciicircum
     };
-    for (int sheet = 0; sheet < 9; ++sheet) {
+    for (int sheet = 0; sheet < HIKARU_MAX_SHEETS_PER_WORKSPACE; ++sheet) {
         add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_1 + sheet, HIKARU_ACTION_SHEET, sheet);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_1 + sheet, HIKARU_ACTION_MOVE_SHEET, sheet);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, shifted_digits[sheet], HIKARU_ACTION_MOVE_SHEET, sheet);
     }
-    for (int workspace = 0; workspace < 8; ++workspace) {
+    for (int workspace = 0; workspace < HIKARU_MAX_WORKSPACES; ++workspace) {
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_1 + workspace,
             HIKARU_ACTION_MOVE_WORKSPACE, workspace);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_ALT, XKB_KEY_1 + workspace,
@@ -541,7 +541,8 @@ static bool parse_window_rule(struct hikaru_config *config, char *argument) {
         } else if (strcmp(token, "sheet") == 0) {
             char *value = NULL;
             int number = 0;
-            if (seen_sheet || !take_token(&cursor, &value) || !parse_number(value, 1, 9, &number)) {
+            if (seen_sheet || !take_token(&cursor, &value) ||
+                !parse_number(value, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &number)) {
                 return fail_parse(config, "invalid window rule sheet");
             }
             seen_sheet = true;
@@ -1058,8 +1059,8 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "repeat-delay out of range");
             }
         } else if (strcmp(start, "sheets") == 0) {
-            if (!parse_number(argument, 1, 9, &config->sheets_per_workspace)) {
-                return fail_parse(config, "sheets must be 1-9");
+            if (!parse_number(argument, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &config->sheets_per_workspace)) {
+                return fail_parse(config, "sheets must be 1-6");
             }
         } else if (strcmp(start, "layout") == 0) {
             if (strcmp(argument, "split") == 0) config->layout = HIKARU_LAYOUT_SPLIT;
@@ -1195,7 +1196,8 @@ bool hikaru_config_load(struct hikaru_config *config) {
 bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru_state *state) {
     if (config == NULL || state == NULL || !hikaru_state_is_valid(state) ||
         config->workspace_count < 1 || config->workspace_count > HIKARU_MAX_WORKSPACES ||
-        config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9 ||
+        config->sheets_per_workspace < 1 ||
+            config->sheets_per_workspace > HIKARU_MAX_SHEETS_PER_WORKSPACE ||
         config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_SCROLL ||
         config->appearance.border_px < 0 || config->appearance.border_px > 32 ||
         config->appearance.focus_border_px < 0 || config->appearance.focus_border_px > 32 ||

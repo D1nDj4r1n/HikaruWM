@@ -14,7 +14,7 @@ static void test_defaults_and_parse(void) {
     assert(strcmp(config.terminal, "ghostty") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.workspace_count == 4);
-    assert(config.sheets_per_workspace == 9);
+    assert(config.sheets_per_workspace == 6);
     assert(config.layout == HIKARU_LAYOUT_GRID);
     assert(config.appearance.border_px == 0);
     assert(config.binding_count > 0);
@@ -83,6 +83,14 @@ static void test_defaults_and_parse(void) {
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_6, &action));
+    assert(action.type == HIKARU_ACTION_SHEET && action.target_id == 5);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_7, &action));
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_6, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE && action.target_id == 5);
+    assert(!hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_7, &action));
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_6, &action));
+    assert(action.type == HIKARU_ACTION_MOVE_WORKSPACE && action.target_id == 5);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_Print, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 2);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_r, &action));
@@ -356,24 +364,29 @@ static void test_apply_and_reload_bounds(void) {
             sheets += 1;
         }
     }
-    assert(sheets == 9);
+    assert(sheets == 6);
 
     assert(hikaru_state_add_output(&state, "HEADLESS-1", 800, 600));
     assert(hikaru_state_add_view(&state, "editor", 0, 0));
     assert(hikaru_state_set_focus(&state, 0, 0, 0));
     assert(hikaru_state_set_mark(&state, "a", state.views[0].id));
     const hikaru_state snapshot = state;
-    assert(hikaru_config_parse(&config,
-        "workspace renamed\nworkspace b\nworkspace c\nworkspace d\n"
-        "workspace e\nworkspace f\nworkspace g\nworkspace h\n"
-        "layout full\nsheets 9\n"));
-    /* Eight workspaces need 72 sheets. Failure occurs after earlier staged
-     * names/layouts/additions; no partial state may reach the running session. */
+    config.sheets_per_workspace = HIKARU_MAX_SHEETS_PER_WORKSPACE + 1;
     assert(!hikaru_config_apply_state(&config, &state));
     assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    config.sheets_per_workspace = HIKARU_MAX_SHEETS_PER_WORKSPACE;
     config.workspace_count = HIKARU_MAX_WORKSPACES + 1;
     assert(!hikaru_config_apply_state(&config, &state));
     assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    assert(!hikaru_config_parse(&config,
+        "workspace a\nworkspace b\nworkspace c\nworkspace d\n"
+        "workspace e\nworkspace f\nworkspace g\n"));
+    assert(!hikaru_config_parse(&config, "sheets 7\n"));
+    assert(!hikaru_config_parse(&config, "window-rule firefox sheet 7\n"));
+    assert(memcmp(&state, &snapshot, sizeof(state)) == 0);
+    assert(hikaru_config_parse(&config,
+        "workspace renamed\nworkspace b\nworkspace c\nworkspace d\n"
+        "layout full\nsheets 6\n"));
     config.workspace_count = 4;
     assert(hikaru_config_apply_state(&config, &state));
     assert(strcmp(state.workspaces[0].name, "renamed") == 0);
@@ -463,6 +476,14 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 1);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(config.sheets_per_workspace == 6);
+    assert(config.workspace_count == 4);
+    assert(strcmp(config.workspaces[2], "research") == 0);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_6, &action));
+    assert(action.type == HIKARU_ACTION_SHEET && action.target_id == 5);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_7, &action));
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 3), XKB_KEY_6, &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE && action.target_id == 5);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(strcmp(config.locker, "hikaru-lock") == 0);

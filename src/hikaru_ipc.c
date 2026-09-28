@@ -174,7 +174,9 @@ static bool ipc_parse_user_action(const char *verb, const char *argument, struct
     if (strcmp(verb, "sheet") == 0 || strcmp(verb, "workspace") == 0 ||
         strcmp(verb, "move-sheet") == 0 || strcmp(verb, "move-workspace") == 0) {
         int ordinal = 0;
-        if (!ipc_parse_count(argument, 1, 9, &ordinal)) {
+        const int maximum = (strcmp(verb, "sheet") == 0 || strcmp(verb, "move-sheet") == 0) ?
+            HIKARU_MAX_SHEETS_PER_WORKSPACE : HIKARU_MAX_WORKSPACES;
+        if (!ipc_parse_count(argument, 1, maximum, &ordinal)) {
             return false;
         }
         action->target_id = ordinal - 1;
