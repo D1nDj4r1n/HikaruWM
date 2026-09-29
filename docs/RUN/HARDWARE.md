@@ -52,6 +52,13 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off Ghostty unless Firefox was the launched client
 28. [ ] `output CONNECTOR serial SERIAL` still applies after the cable moves to another connector. A different panel on the old connector does not inherit that mode
 29. [ ] `pointer-accel` and `pointer-accel-profile flat` change a mouse and a touchpad. `shortcuts-inhibit fullscreen` lets a fullscreen client take Super and leaves Super to Hikaru otherwise
+30. [ ] `output DP-1 adaptive-sync on` enables variable refresh on a monitor that supports it. A panel that does not support it keeps the previous mode and logs the rejection
+31. [ ] With `border 0` and `resize-edge 4`, a left-button drag on the inside edge of a floating window resizes it. The same drag on a tiled terminal is a client click. Super+left drag still moves
+32. [ ] `window-rule firefox title Picture-in-Picture floating` floats that window and does not move an ordinary Firefox window that already matched a weaker rule
+33. [ ] Changing `xkb-layout` to an installed layout and reloading updates the keymap without restarting the session. A layout name that does not exist is rejected and the previous keymap remains
+34. [ ] Super+Ctrl+n wraps sheets. Super+Ctrl+g walks groups. Super+Ctrl+Shift+g hides the other groups. Super+Ctrl+Shift+v joins the focused window to the previous window's group and does not invent one
+35. [ ] Entering move, mark, group, sheet, or workspace mode with `border 0` draws a one-pixel urgent frame on the focused window and none on the others
+36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

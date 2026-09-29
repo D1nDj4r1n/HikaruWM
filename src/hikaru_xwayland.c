@@ -73,15 +73,27 @@ static void sync_metadata(struct hikaru_xwayland_window *window) {
         return;
     }
     struct hikaru_change_set changes = {0};
+    struct hikaru_change_set title_changes = {0};
     const int focus_before = shell->core->focus.view_index;
-    hikaru_state_view_title(shell->core, view_id, window->xsurface->title);
+    const int view_index = hikaru_state_view_index_from_id(shell->core, view_id);
+    const int workspace_before = view_index >= 0 ? shell->core->views[view_index].workspace_index : -1;
+    const int sheet_before = view_index >= 0 ? shell->core->views[view_index].sheet_index : -1;
+    const enum hikaru_view_arrangement arrangement_before = view_index >= 0 ?
+        shell->core->views[view_index].arrangement : HIKARU_ARRANGE_TILED;
+    hikaru_state_view_title(shell->core, view_id, window->xsurface->title, &title_changes);
     hikaru_state_view_app_id(shell->core, view_id,
         window->xsurface->class != NULL ? window->xsurface->class : window->xsurface->instance, &changes);
+    changes.flags |= title_changes.flags;
     if (window->xsurface->parent != NULL && window->xsurface->parent->surface != NULL) {
         hikaru_state_parent_view(shell->core, view_id,
             view_id_for_surface(shell, window->xsurface->parent->surface));
     } else {
         hikaru_state_parent_view(shell->core, view_id, -1);
+    }
+    if (view_index >= 0 && (shell->core->views[view_index].workspace_index != workspace_before ||
+            shell->core->views[view_index].sheet_index != sheet_before ||
+            shell->core->views[view_index].arrangement != arrangement_before)) {
+        changes.flags |= HIKARU_CHANGE_VIEWS;
     }
     if (changes.flags != 0 || shell->core->focus.view_index != focus_before) {
         changes.flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS;

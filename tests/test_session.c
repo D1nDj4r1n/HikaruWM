@@ -644,7 +644,6 @@ int main(int argc, char **argv) {
     const char *rejected_configs[] = {
         "workspace partial\nworkspace b\nworkspace c\nworkspace d\nworkspace e\nworkspace f\nworkspace g\nworkspace h\nlayout full\nsheets 9\n",
         "workspace partial\nlayout full\nxkb-layout no-such-hikaru-keymap\n",
-        "workspace partial\nlayout full\nxkb-layout pl\n",
         "workspace partial\nrepeat-rate nonsense\n"
     };
     char *before_workspaces = run_ctl(argv[2], "workspaces");

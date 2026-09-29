@@ -190,6 +190,7 @@ static void publish_output_manager(struct hikaru_output_adapter *adapter) {
             head->state.custom_mode.height = output->height;
             head->state.custom_mode.refresh = output->refresh_mhz;
         }
+        head->state.adaptive_sync_enabled = output->adaptive_sync;
     }
     wlr_output_manager_v1_set_configuration(adapter->output_manager, config);
 }
@@ -214,17 +215,17 @@ static bool output_config_from_head(struct hikaru_output_adapter *adapter,
     *config = (struct hikaru_output_config){
         .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
         .scale = output->scale, .transform = output->transform,
-        .enabled = head->state.enabled, .x = head->state.x, .y = head->state.y, .custom_position = true
+        .enabled = head->state.enabled, .x = head->state.x, .y = head->state.y, .custom_position = true,
+        .adaptive_sync = output->adaptive_sync
     };
     if (!head->state.enabled) {
         return hikaru_output_config_is_valid(config);
     }
     if (head->state.transform < WL_OUTPUT_TRANSFORM_NORMAL ||
-        head->state.transform > WL_OUTPUT_TRANSFORM_FLIPPED_270 ||
-        head->state.adaptive_sync_enabled !=
-            (binding->output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED)) {
+        head->state.transform > WL_OUTPUT_TRANSFORM_FLIPPED_270) {
         return false;
     }
+    config->adaptive_sync = head->state.adaptive_sync_enabled;
     config->scale = head->state.scale;
     config->transform = transform_from_wl(head->state.transform);
     if (head->state.mode != NULL) {
@@ -272,6 +273,12 @@ static bool build_backend_state(struct hikaru_output_binding *binding,
     }
     wlr_output_state_set_scale(pending, config->scale);
     wlr_output_state_set_transform(pending, transforms[config->transform]);
+    if (config->adaptive_sync && !binding->output->adaptive_sync_supported) {
+        return false;
+    }
+    if (binding->output->adaptive_sync_supported) {
+        wlr_output_state_set_adaptive_sync_enabled(pending, config->adaptive_sync);
+    }
     return true;
 }
 
@@ -287,6 +294,10 @@ static void save_backend_state(struct wlr_output *output, struct wlr_output_stat
         } else {
             wlr_output_state_set_custom_mode(previous, output->width, output->height, output->refresh);
         }
+    }
+    if (output->adaptive_sync_supported) {
+        wlr_output_state_set_adaptive_sync_enabled(previous,
+            output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED);
     }
 }
 
@@ -465,7 +476,8 @@ bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
             .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
             .scale = output->scale, .transform = output->transform,
             .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
-            .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit
+            .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit,
+            .adaptive_sync = output->adaptive_sync
         };
         const bool previous_powered = !output->powered;
         if (!configure_backend(binding, &config)) {
@@ -516,7 +528,8 @@ static void handle_request_state(struct wl_listener *listener, void *data) {
         .width = output->width, .height = output->height, .refresh_mhz = output->refresh_mhz,
         .scale = output->scale, .transform = output->transform,
         .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
-        .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit
+        .x = output->layout_x, .y = output->layout_y, .custom_position = output->layout_explicit,
+        .adaptive_sync = output->adaptive_sync
     };
     if (requested->committed & WLR_OUTPUT_STATE_ENABLED) {
         config.enabled = requested->enabled;
@@ -834,8 +847,19 @@ static bool apply_profile_config(struct hikaru_output_adapter *adapter, int outp
         return false;
     }
     if (!commit_output_config(adapter, output_id, &steps.first)) {
-        fprintf(stderr, "Hikaru: output %s profile was rejected\n", name);
-        return false;
+        if (!steps.first.adaptive_sync) {
+            fprintf(stderr, "Hikaru: output %s profile was rejected\n", name);
+            return false;
+        }
+        fprintf(stderr, "Hikaru: output %s adaptive sync was rejected; retrying without it\n", name);
+        steps.first.adaptive_sync = false;
+        if (steps.has_second) {
+            steps.second.adaptive_sync = false;
+        }
+        if (!commit_output_config(adapter, output_id, &steps.first)) {
+            fprintf(stderr, "Hikaru: output %s profile was rejected\n", name);
+            return false;
+        }
     }
     if (steps.has_second && !commit_output_config(adapter, output_id, &steps.second)) {
         fprintf(stderr, "Hikaru: output %s stayed enabled; disable was rejected\n", name);
@@ -859,7 +883,8 @@ static struct hikaru_output_config output_base_config(const struct hikaru_output
         .enabled = output->state == HIKARU_OUTPUT_ACTIVE,
         .x = output->layout_x,
         .y = output->layout_y,
-        .custom_position = output->layout_explicit
+        .custom_position = output->layout_explicit,
+        .adaptive_sync = output->adaptive_sync
     };
 }
 
@@ -943,7 +968,8 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
      * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways.
      * A desktop monitor rotated on a stand does not report that transform.
      * A matching output profile overlays mode, position, scale, transform,
-     * enable, and workspace onto this base. Omitted fields stay as detected. */
+     * enable, adaptive-sync, and workspace onto this base. Omitted fields,
+     * including adaptive sync, stay as detected. */}
     float scale = output->scale;
     if (!(scale >= 0.25f && scale <= 8.0f)) {
         scale = 1.0f;
@@ -1002,7 +1028,8 @@ bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output
         .enabled = enabled,
         .x = adapter->core->outputs[index].layout_x,
         .y = adapter->core->outputs[index].layout_y,
-        .custom_position = adapter->core->outputs[index].layout_explicit
+        .custom_position = adapter->core->outputs[index].layout_explicit,
+        .adaptive_sync = adapter->core->outputs[index].adaptive_sync
     };
     if (!hikaru_state_prepare_output(adapter->core, output_id, &config, &changes)) {
         return false;

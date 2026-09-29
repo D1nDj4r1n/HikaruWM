@@ -78,6 +78,8 @@ struct hikaru_appearance {
     struct hikaru_color urgent;
     /* Drawn on the focused view when it is wider than border_px. 0 draws none. */
     int focus_border_px;
+    /* Inside margin that starts a pointer resize. 0 leaves the edge to the client. */
+    int resize_edge_px;
     /* 0 snaps geometry. A positive value lerps position and then stops. */
     int animation_ms;
 };
@@ -166,12 +168,22 @@ enum hikaru_rule_arrangement {
     HIKARU_RULE_ARRANGE_FLOATING
 };
 
+/* Filters on a window rule. ANY matches a toplevel and a dialog. */
+enum hikaru_rule_type {
+    HIKARU_RULE_TYPE_ANY = 0,
+    HIKARU_RULE_TYPE_NORMAL,
+    HIKARU_RULE_TYPE_DIALOG
+};
+
 struct hikaru_window_rule {
     char app_id[HIKARU_TITLE_LEN];
+    /* Empty matches any title. Otherwise a case-sensitive substring. */
+    char title[HIKARU_TITLE_LEN];
     char workspace[HIKARU_NAME_LEN];
     /* -1 leaves the sheet alone. Otherwise a 0-based ordinal in the workspace. */
     int sheet_ordinal;
     enum hikaru_rule_arrangement arrangement;
+    enum hikaru_rule_type type;
 };
 
 enum hikaru_shortcut_inhibit {
@@ -231,6 +243,8 @@ struct hikaru_view {
     /* Membership survives hide. Stashed views are omitted from layout. */
     bool scratchpad_member;
     bool scratchpad_stashed;
+    /* Highest window-rule score already applied. -1 until the first match. */
+    int rule_match_score;
 };
 
 typedef enum hikaru_output_state {
@@ -264,6 +278,8 @@ struct hikaru_output_config {
     int x;
     int y;
     bool custom_position;
+    /* Desired variable refresh. A backend that cannot do it rejects the commit. */
+    bool adaptive_sync;
 };
 
 struct hikaru_box {
@@ -331,6 +347,7 @@ struct hikaru_output {
     struct hikaru_output_config pending;
     uint64_t config_serial;
     bool powered;
+    bool adaptive_sync;
 };
 
 struct hikaru_mark {
@@ -388,7 +405,25 @@ enum hikaru_action_type {
     HIKARU_ACTION_WORKSPACE_BACK,
     HIKARU_ACTION_FOCUS_OUTPUT,
     /* Focus the view under the pointer when focus_follows_mouse is set. */
-    HIKARU_ACTION_POINTER_FOCUS
+    HIKARU_ACTION_POINTER_FOCUS,
+    HIKARU_ACTION_SHEET_NEXT,
+    HIKARU_ACTION_SHEET_PREVIOUS,
+    HIKARU_ACTION_WORKSPACE_NEXT,
+    HIKARU_ACTION_WORKSPACE_PREVIOUS,
+    HIKARU_ACTION_GROUP_NEXT,
+    HIKARU_ACTION_GROUP_ONLY,
+    HIKARU_ACTION_GROUP_CONSUME
+};
+
+/* Classified from a completed swipe. Pinch and hold use the later values. */
+enum hikaru_gesture_direction {
+    HIKARU_GESTURE_NONE = 0,
+    HIKARU_GESTURE_LEFT,
+    HIKARU_GESTURE_RIGHT,
+    HIKARU_GESTURE_UP,
+    HIKARU_GESTURE_DOWN,
+    HIKARU_GESTURE_IN,
+    HIKARU_GESTURE_OUT
 };
 
 struct hikaru_action {
@@ -504,9 +539,15 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
 int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
-/* Focused views use focus_border_px when it is wider than border_px. */
+/* Focused views use focus_border_px when it is wider than border_px.
+ * A non-normal mode draws at least one pixel on a focused view that is large enough. */
 int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
     int outer_width, int outer_height);
+/* Edges of an inside margin. A window smaller than twice the margin returns none. */
+uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry,
+    double x, double y, int margin);
+/* Horizontal when |dx| is larger. Below 15 logical pixels on both axes is none. */
+enum hikaru_gesture_direction hikaru_gesture_direction(double dx, double dy);
 struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     int elapsed_ms, int duration_ms);
 /* Writes a color-temperature ramp. 6500 is near identity. 1000 is red. */
@@ -534,7 +575,9 @@ bool hikaru_state_view_minimize(struct hikaru_state *state, int view_id, bool mi
     struct hikaru_change_set *changes);
 bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int content_type,
     struct hikaru_change_set *changes);
-bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
+/* `changes` may be NULL. A more specific window rule is applied when the title changes. */
+bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title,
+    struct hikaru_change_set *changes);
 bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_set_output_serial(struct hikaru_state *state, int output_id, const char *serial);

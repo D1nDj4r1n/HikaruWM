@@ -119,8 +119,9 @@ Search order:
 
 A present file that fails validation is not replaced by a later file. Reload
 stages a candidate and publishes it only when the whole candidate is valid.
-XKB layout, variant, and options apply at startup; a reload that changes them
-is rejected. Repeat rate and delay stay reloadable. Files must be regular,
+XKB layout, variant, and options reload when the keymap builds. A name that
+does not build is rejected and the running session stays unchanged. Repeat
+rate and delay stay reloadable. Files must be regular,
 NUL-free, and at most 64 KiB. Details are in
 [reload semantics](docs/TDR/RUNTIME.md#reload-transaction-gap).
 
@@ -145,6 +146,10 @@ bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
 | Super+r | resize mode |
 | Super+Shift+r | move mode. `h`/`j`/`k`/`l` slide the focused view as floating |
 | Super+left drag | drag the view under the pointer. Release drops it |
+| Super+Ctrl+n / p | next or previous sheet |
+| Super+Ctrl+g | next group |
+| Super+Ctrl+Shift+g | show only the focused group, or show the others again |
+| Super+Ctrl+Shift+v | join the focused view to the previous view's group |
 | Super+Shift+m | request the locker |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
@@ -167,7 +172,9 @@ after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
 started by Super+Return or `exec`. Other new windows are marked urgent.
-`window-rule` places by `app_id`. `pointer-accel` is optional.
+`window-rule` places by `app_id`, and may also filter on a title substring
+or `type dialog`. `pointer-accel` is optional. `output NAME adaptive-sync on`
+requests variable refresh on that connector. `resize-edge` defaults to 4.
 `shortcuts-inhibit` defaults to `on`. `focus-follows-mouse` defaults to `on`:
 the view under the cursor takes the keyboard when no button is held.
 `Super+Alt+1..6` focuses the output already showing that workspace. Moving the

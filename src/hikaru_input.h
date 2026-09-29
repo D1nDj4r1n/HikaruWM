@@ -60,13 +60,23 @@ struct hikaru_input_adapter {
     bool cursor_locked;
     bool consumed_keys[768];
     bool forwarded_keys[768];
+    bool gesture_active;
+    int gesture_fingers;
+    enum hikaru_gesture_kind gesture_kind;
+    double gesture_dx;
+    double gesture_dy;
+    double gesture_scale;
 };
+
+/* A new reference, or NULL when the names do not compile. */
+struct xkb_keymap *hikaru_input_build_keymap(const struct hikaru_config *config);
+/* Consumes `keymap` on success and on failure. Failure leaves the previous map. */
+bool hikaru_input_install_keymap(struct hikaru_input_adapter *adapter, struct xkb_keymap *keymap);
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_shell_adapter *shell, struct wlr_backend *backend,
     struct hikaru_config *config, struct hikaru_processes *processes);
 void hikaru_input_finish(struct hikaru_input_adapter *adapter);
-bool hikaru_input_apply_keymap(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_pointer(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_cursor(struct hikaru_input_adapter *adapter);

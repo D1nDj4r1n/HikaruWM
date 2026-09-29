@@ -463,7 +463,7 @@ static struct hikaru_color border_color(const struct hikaru_state *state, const 
     if (view->urgent) {
         return state->appearance.urgent;
     }
-    if (state->mode == HIKARU_MODE_RESIZE && presentation->activated) {
+    if (state->mode != HIKARU_MODE_NORMAL && presentation->activated) {
         return state->appearance.urgent;
     }
     if (presentation->activated) {
@@ -1174,7 +1174,11 @@ static void handle_title(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_title);
     (void)data;
     if (xdg_is_toplevel(binding->xdg)) {
-        hikaru_state_view_title(binding->adapter->core, binding->view_id, binding->xdg->toplevel->title);
+        struct hikaru_change_set changes;
+        if (hikaru_state_view_title(binding->adapter->core, binding->view_id,
+                binding->xdg->toplevel->title, &changes) && changes.flags != 0) {
+            hikaru_shell_reconcile(binding->adapter, &changes);
+        }
     }
 }
 

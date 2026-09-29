@@ -83,6 +83,8 @@ static int usage(void) {
          "          move-output-next move-output-previous\n"
          "          focus-output-next focus-output-previous focus-urgent focus-back workspace-back\n"
          "          mark-set L mark-jump L mark-clear L group-assign L group-toggle [L]\n"
+         "          group-next group-only group-consume sheet-next sheet-previous\n"
+         "          workspace-next workspace-previous\n"
          "          layout-cycle layout-split layout-stack layout-full layout-grid layout-scroll\n"
          "          toggle-float maximize fullscreen minimize\n"
          "          terminal stop\n"

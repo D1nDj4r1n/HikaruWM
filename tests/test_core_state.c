@@ -453,7 +453,7 @@ static void test_arrangement_restore_and_titles(void) {
     char title[HIKARU_TITLE_LEN + 32];
     memset(title, 'a', sizeof(title) - 1);
     title[sizeof(title) - 1] = '\0';
-    assert(hikaru_state_view_title(&state, state.views[0].id, title));
+    assert(hikaru_state_view_title(&state, state.views[0].id, title, NULL));
     assert(strlen(state.views[0].title) == HIKARU_TITLE_LEN - 1);
     assert(state.views[0].title[0] == 'a');
     assert(hikaru_state_is_valid(&state));
@@ -2069,6 +2069,168 @@ static void test_pointer_drag_and_move_mode(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+static void test_session_ergonomics(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_action action;
+    struct hikaru_box box = { .x = 10, .y = 20, .width = 200, .height = 100 };
+    struct hikaru_box tiny = { .x = 0, .y = 0, .width = 8, .height = 40 };
+
+    hikaru_state_init(&state);
+    assert(state.appearance.resize_edge_px == 4);
+    assert(hikaru_pointer_resize_edges(&box, 12, 50, 4) == HIKARU_EDGE_LEFT);
+    assert(hikaru_pointer_resize_edges(&box, 12, 22, 4) == (HIKARU_EDGE_LEFT | HIKARU_EDGE_TOP));
+    assert(hikaru_pointer_resize_edges(&box, 206, 50, 4) == HIKARU_EDGE_RIGHT);
+    assert(hikaru_pointer_resize_edges(&box, 100, 50, 4) == 0);
+    assert(hikaru_pointer_resize_edges(&box, 9, 50, 4) == 0);
+    assert(hikaru_pointer_resize_edges(&tiny, 1, 10, 4) == 0);
+    assert(hikaru_pointer_resize_edges(&box, 12, 22, 0) == 0);
+    assert(hikaru_gesture_direction(20, 1) == HIKARU_GESTURE_RIGHT);
+    assert(hikaru_gesture_direction(-20, 1) == HIKARU_GESTURE_LEFT);
+    assert(hikaru_gesture_direction(1, -20) == HIKARU_GESTURE_UP);
+    assert(hikaru_gesture_direction(1, 20) == HIKARU_GESTURE_DOWN);
+    assert(hikaru_gesture_direction(20, 20) == HIKARU_GESTURE_DOWN);
+    assert(hikaru_gesture_direction(14, 14) == HIKARU_GESTURE_NONE);
+    assert(hikaru_action_parse("sheet-next", &action));
+    assert(action.type == HIKARU_ACTION_SHEET_NEXT);
+    assert(hikaru_action_parse("sheet-previous", &action));
+    assert(action.type == HIKARU_ACTION_SHEET_PREVIOUS);
+    assert(hikaru_action_parse("sheet-2", &action));
+    assert(action.type == HIKARU_ACTION_SHEET && action.target_id == 1);
+    assert(hikaru_action_parse("workspace-next", &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE_NEXT);
+    assert(hikaru_action_parse("workspace-previous", &action));
+    assert(action.type == HIKARU_ACTION_WORKSPACE_PREVIOUS);
+    assert(hikaru_action_parse("group-next", &action));
+    assert(action.type == HIKARU_ACTION_GROUP_NEXT);
+    assert(hikaru_action_parse("group-only", &action));
+    assert(action.type == HIKARU_ACTION_GROUP_ONLY);
+    assert(hikaru_action_parse("group-consume", &action));
+    assert(action.type == HIKARU_ACTION_GROUP_CONSUME);
+
+    assert(hikaru_state_add_output(&state, "DP-1", 800, 600));
+    struct hikaru_output_config config = {
+        .width = 800, .height = 600, .scale = 1.0f, .enabled = true, .adaptive_sync = true
+    };
+    assert(hikaru_state_prepare_output(&state, state.outputs[0].id, &config, &changes));
+    assert(changes.flags == HIKARU_CHANGE_OUTPUT_CONFIGURE);
+    assert(hikaru_state_finish_output(&state, &changes, true));
+    assert(state.outputs[0].adaptive_sync);
+    assert(state.outputs[0].state == HIKARU_OUTPUT_ACTIVE);
+    assert(hikaru_state_prepare_output(&state, state.outputs[0].id, &config, &changes));
+    assert(changes.flags == 0);
+
+    state.appearance.border_px = 0;
+    state.appearance.focus_border_px = 0;
+    state.mode = HIKARU_MODE_MOVE;
+    assert(hikaru_border_inset_for(&state, true, 200, 100) == 1);
+    assert(hikaru_border_inset_for(&state, false, 200, 100) == 0);
+    assert(hikaru_border_inset_for(&state, true, 2, 2) == 0);
+    state.mode = HIKARU_MODE_MARK;
+    assert(hikaru_border_inset_for(&state, true, 200, 100) == 1);
+    state.mode = HIKARU_MODE_NORMAL;
+    assert(hikaru_border_inset_for(&state, true, 200, 100) == 0);
+
+    assert(hikaru_state_add_workspace(&state, "research"));
+    assert(hikaru_state_add_sheet(&state, 1, "notes"));
+    memset(state.window_rules, 0, sizeof(state.window_rules));
+    snprintf(state.window_rules[0].app_id, sizeof(state.window_rules[0].app_id), "firefox");
+    snprintf(state.window_rules[0].workspace, sizeof(state.window_rules[0].workspace), "research");
+    state.window_rules[0].sheet_ordinal = -1;
+    state.window_rules[0].arrangement = HIKARU_RULE_ARRANGE_TILED;
+    state.window_rules[0].type = HIKARU_RULE_TYPE_ANY;
+    snprintf(state.window_rules[1].app_id, sizeof(state.window_rules[1].app_id), "firefox");
+    snprintf(state.window_rules[1].title, sizeof(state.window_rules[1].title), "Picture-in-Picture");
+    state.window_rules[1].sheet_ordinal = -1;
+    state.window_rules[1].arrangement = HIKARU_RULE_ARRANGE_FLOATING;
+    state.window_rules[1].type = HIKARU_RULE_TYPE_ANY;
+    state.window_rules[2].sheet_ordinal = -1;
+    state.window_rules[2].arrangement = HIKARU_RULE_ARRANGE_TILED;
+    state.window_rules[2].type = HIKARU_RULE_TYPE_DIALOG;
+    state.window_rule_count = 3;
+
+    assert(hikaru_state_add_view(&state, "browser", 0, 0));
+    assert(hikaru_state_add_view(&state, "dialog", 0, 0));
+    assert(state.views[0].rule_match_score == -1);
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_view_title(&state, state.views[0].id, "Picture-in-Picture", &changes));
+    assert(state.views[0].rule_match_score == -1);
+    assert(state.views[0].workspace_index == 0);
+    assert(hikaru_state_view_app_id(&state, state.views[0].id, "firefox", &changes));
+    assert(state.views[0].rule_match_score == 2);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[0].workspace_index == 0);
+    assert(hikaru_state_view_title(&state, state.views[0].id, "Mozilla Firefox", &changes));
+    assert(state.views[0].rule_match_score == 2);
+    assert(state.views[0].workspace_index == 0);
+    assert(state.views[0].arrangement == HIKARU_ARRANGE_FLOATING);
+    state.views[1].parent_view_id = state.views[0].id;
+    state.views[1].arrangement = HIKARU_ARRANGE_FLOATING;
+    state.views[1].restored_arrangement = HIKARU_ARRANGE_FLOATING;
+    assert(hikaru_state_view_title(&state, state.views[1].id, "Save", &changes));
+    assert(state.views[1].rule_match_score == 1);
+    assert(state.views[1].arrangement == HIKARU_ARRANGE_FLOATING);
+    assert(state.views[1].workspace_index == 0);
+
+    const int group_b = hikaru_state_ensure_group(&state, "b");
+    assert(group_b >= 0);
+    assert(hikaru_state_assign_group(&state, state.views[0].id, group_b));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_GROUP_NEXT };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    action.type = HIKARU_ACTION_GROUP_ONLY;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    const int group_a = hikaru_state_ensure_group(&state, "a");
+    assert(hikaru_state_assign_group(&state, state.views[1].id, group_a));
+    action.type = HIKARU_ACTION_GROUP_NEXT;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.view_index == 1);
+    assert(!state.groups[hikaru_state_group_index_from_id(&state, group_a)].hidden);
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.view_index == 0);
+    assert(hikaru_state_add_view(&state, "loose", 0, 0));
+    action.type = HIKARU_ACTION_GROUP_ONLY;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.groups[hikaru_state_group_index_from_id(&state, group_a)].hidden);
+    assert(!state.groups[hikaru_state_group_index_from_id(&state, group_b)].hidden);
+    struct hikaru_view_presentation hidden, loose;
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &hidden));
+    assert(hikaru_state_view_presentation(&state, state.views[2].id, &loose));
+    assert(!hidden.visible && loose.visible);
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(!state.groups[hikaru_state_group_index_from_id(&state, group_a)].hidden);
+    assert(hikaru_state_add_view(&state, "other", 0, 0));
+    assert(hikaru_state_set_focus(&state, 0, 0, 2));
+    state.focus_return_id = state.views[2].id;
+    action.type = HIKARU_ACTION_GROUP_CONSUME;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    state.focus_return_id = state.views[3].id;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[2].group_id < 0);
+    state.focus_return_id = state.views[0].id;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[2].group_id == group_b);
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+
+    action.type = HIKARU_ACTION_SHEET_NEXT;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_add_sheet(&state, 0, "two"));
+    const int first_sheet = state.focus.sheet_index;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.sheet_index != first_sheet);
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.sheet_index == first_sheet);
+    action.type = HIKARU_ACTION_SHEET_PREVIOUS;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.sheet_index != first_sheet);
+    action.type = HIKARU_ACTION_WORKSPACE_NEXT;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.workspace_index == 1);
+    action.type = HIKARU_ACTION_WORKSPACE_PREVIOUS;
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.focus.workspace_index == 0);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -2098,6 +2260,7 @@ int main(void) {
     test_session_gaps();
     test_keyboard_navigation();
     test_pointer_drag_and_move_mode();
+    test_session_ergonomics();
     hikaru_state state;
 
     hikaru_state_init(&state);

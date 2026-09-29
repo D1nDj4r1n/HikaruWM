@@ -64,9 +64,10 @@ windows/frames with a silent IPC peer. This is a concrete transport improvement,
 not closure of the security or daily-driver gate. See [SEC](../SEC/CONTROLS.md#ipc-transport-release-blocker)
 and [the wire contract](../TDR/RUNTIME.md#ipc-transport).
 
-Configuration reload now stages Core before publication and rejects changed XKB
-settings before mutation (E17). XKB layout/variant/options require session restart;
-repeat remains live. Protected locking now has an ordinary-content scene guard
+Configuration reload now stages Core before publication (E17). A keymap is
+built before that mutation (E53). A name that does not build is rejected and
+the session stays unchanged. A keymap that builds is installed without a
+session restart. Repeat remains live. Protected locking now has an ordinary-content scene guard
 and per-output presentation proof (E18, 17/17 debug/sanitizer CI). Actual auxiliary
 clients and physical lock/suspend remain acceptance work; this does not establish
 a daily-driver session. Whole-output requests now stage Core, test each backend
@@ -81,9 +82,9 @@ Behavior is the reference. The 2026-09-27 policies in [ADR 0010](../ADR/0010-SES
 | Reference | Useful behavior | Hikaru scope and priority |
 | --- | --- | --- |
 | [Sway output management](https://github.com/swaywm/sway/blob/master/sway/sway-output.5.scd) | Power off a display while retaining its windows/workspaces; identify monitors beyond a changing connector name | Power is separate from logical disable. EDID serial match is in ADR 0010. Dock/undock policy and physical hotplug remain unvalidated. Do not simulate blanking by disabling the output. |
-| [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | Layout/options, repeat, and global touchpad switches exist. `input NAME` field-merges tap, scroll, dwt, middle emulation, left-handed, and accel over `*` and the global keys (ADR 0011). Device tests on hardware are still required. |
+| [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | Layout/options reload when the keymap builds. `input NAME` field-merges tap, scroll, dwt, middle emulation, left-handed, accel, click method, drag lock, scroll factor, calibration, send-events, and map-to-output over `*` and the global keys (ADR 0011, ADR 0015). Device tests on hardware are still required. |
 | [Sway commands](https://github.com/swaywm/sway/blob/master/sway/sway.5.scd) | Scratchpad and configurable focus behavior | Super+minus toggles a scratchpad: hide, show as floating, previous focus, and stash when the showing output is destroyed. It is not a workspace. IPC still cannot run a shell. |
-| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | `app_id` workspace/sheet/arrangement and map focus are in ADR 0010. Titles are not matched. Sample `border` stays 0. `focus-border` defaults to 1 on the focused view. Capture exclusions and Firefox screen sharing remain out. |
+| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | Rules match `app_id`, a title substring, and `type dialog` or `normal` (ADR 0010, ADR 0015). A weaker match is not applied again. Sample `border` stays 0. A non-normal mode draws one urgent pixel when the border would otherwise be zero. Capture exclusions and Firefox screen sharing remain out. |
 | [labwc integration](https://labwc.github.io/integration.html) | External tools for monitor profiles, locking, idle and input methods | Document one minimal session composition. Adopt only needed companions and the protocols they require; a panel/menu is not required. |
 | [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | `focus-follows-mouse` defaults to on and focuses the view under the cursor when no button is held (ADR 0014). `off` keeps click-to-focus. Background maps and NULL-seat activation set urgent (ADR 0010). A dialog of the focused view takes focus. Real-seat restoration is unvalidated. |
 | [GNOME keyboard operation](https://help.gnome.org/gnome-help/keyboard-shortcuts-set.html) | Keyboard move, resize, maximize and restore | Super+Shift+r enters move mode; `h`/`j`/`k`/`l` slide that view as floating. Super+left drag moves the view under the pointer. Super+r resizes. Super+Shift+h/j/k/l still nudges a floating window or swaps tiles. Escape leaves the mode. |
@@ -117,7 +118,9 @@ ADR 0011 covers the other gaps with these limits:
   workspace. Super+Ctrl+] and Super+Ctrl+[ focus another output without
   moving a view. See ADR 0012. Physical use is unvalidated.
 - Night light is `zwlr_gamma_control_manager_v1` for wlsunset or gammastep,
-  plus an optional static `gamma-temperature`. Hikaru does not schedule it.
+  plus an optional static `gamma-temperature`. The sample also schedules a
+  local window, 20:00–06:00 at 4000 K. A client gamma control on that output
+  still wins. See ADR 0014.
 - `blur dim` is flat buffer opacity. It is not a Gaussian blur.
 - Color management v1 is advertised from renderer capabilities. That is not
   a claim that the panel is HDR.
@@ -125,6 +128,11 @@ ADR 0011 covers the other gaps with these limits:
 - Per-device `input` lines field-merge over `*` and the global keys.
 - Allowlisted names (`scratchpad`, `overview`, `layout-scroll`, and the other
   layout names) are actions. IPC still cannot execute a shell.
+- ADR 0015 adds per-output adaptive sync, a 4 px resize edge, title and
+  dialog window rules, the remaining libinput keys, live XKB reload when the
+  keymap builds, next sheet, next group, group-only, group-consume, a
+  one-pixel mode hint, and three-finger workspace and sheet swipes. Pinch and
+  hold stay with the client. There is still no mode bar.
 
 Do not add a plugin framework, a notification daemon, integrated clipboard
 history, or a portal to close the remaining blockers.

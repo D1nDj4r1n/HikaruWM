@@ -111,7 +111,15 @@ Keyboard groups, XKB, repeat, pointer, touch, and tablet tools attach through
 the input adapter. `pointer-accel` is a libinput speed from -1 to 1.
 `pointer-accel-profile` is `adaptive` or `flat`. Either key is omitted until
 set; touchpad tap, natural scroll, disable-while-typing, and middle emulation
-stay touchpad-only. Compositor bindings are skipped while the focused surface
+stay touchpad-only. `click-method` is `none`, `button-areas`, or `clickfinger`.
+`drag-lock` is on or off. Both apply to touchpads. `scroll-factor` is 0.1 to 10
+and scales axis deltas in the compositor. `calibration` is six coefficients
+from -10 to 10. `events disabled` uses libinput send-events and can be enabled
+again on reload; the device stays on the seat. `map-to-output NAME` confines
+that device's cursor to one output, and `none` clears it. An unknown name is
+logged and does not clear a mapping. `resize-edge` is an inside margin, default
+4 logical pixels. A left click there resizes a floating or maximized view.
+Tiled and fullscreen clicks stay with the client. Compositor bindings are skipped while the focused surface
 has an active shortcut inhibitor. `shortcuts-inhibit on` activates every
 inhibitor. `fullscreen` activates one only while that view is fullscreen and
 deactivates it when the view leaves fullscreen. `off` leaves inhibitors
@@ -121,9 +129,14 @@ update Core pointer coordinates and do not emit `wl_pointer.motion`; relative
 pointer events are still sent. Confined constraints clip layout motion to the
 constraint region, or to the surface box when the region is empty. Swipe,
 pinch, and hold gestures on the cursor are forwarded to `zwp_pointer_gestures_v1`
-while the session is NORMAL. An IM keyboard grab receives keys instead of
+while the session is NORMAL and no gesture of that finger count and kind is
+configured. A configured gesture is not forwarded. On end, a swipe of at least
+15 logical pixels runs the bound action. Pinch uses scale 1.15 and 0.85. The
+sample binds three-finger swipes to workspace and sheet changes and leaves
+pinch and hold unbound. An IM keyboard grab receives keys instead of
 compositor bindings only while unlocked; Super+Tab and swipe are not forwarded
-to the grab or gesture client while locked.
+to the grab or gesture client while locked. A locked session neither forwards
+a gesture nor runs its action.
 
 Idle inhibitors on mapped, visible surfaces inhibit `ext-idle-notify-v1`.
 Refreshing idle during inhibitor destroy skips the dying object, which is still
@@ -137,10 +150,19 @@ A NULL seat sets urgent and does not move focus. Activation is refused while
 lock is not NORMAL.
 
 `window-rule APP_ID` may set `workspace NAME`, `sheet N` (1-based), and
-`tiled` or `floating`. The rule runs when `app_id` changes. It does not match
-the title. An unfocused view is placed without switching the keyboard. A
-focused view follows. Fullscreen and maximize are left alone. The same
-`app_id` does not reapply. An unknown workspace name rejects the file.
+`tiled` or `floating`. `APP_ID` may be `*` for any application. Optional
+filters are `title TEXT` (a case-sensitive substring; quote a phrase) and
+`type normal|dialog|any`. A dialog is a view with a parent. The rule still
+needs a workspace, a sheet, or an arrangement. A title filter outranks a type
+filter, which outranks an `app_id`-only rule. A later rule wins a tie. The
+rule runs when `app_id`, title, or parent changes, and only when the new match
+is more specific than the one already applied. A later Firefox title change
+does not move a window that already matched a picture-in-picture rule. An
+unfocused view is placed without switching the keyboard. A focused view
+follows. Fullscreen and maximize are left alone. A tiled rule does not retile
+a child. The same `app_id` with an unchanged title does not reapply. An
+unknown workspace name rejects the file. Reload copies rules for future
+changes and does not reapply them to existing views.
 
 `text-input-v3` enter/leave is scoped to the focused surface's client.
 `input-method-v2` is an external client; Hikaru does not implement an IME.
@@ -258,15 +280,15 @@ A late failure leaves live Core byte-for-byte unchanged. Existing workspace and
 sheet identities are retained; configuration renames by position and adds missing
 entries, without deleting occupied contexts or their marks.
 
-Runtime first loads and validates the candidate and checks its reload scope.
-`xkb-layout`, `xkb-variant` and `xkb-options` are startup-only: any change rejects
-the entire reload before Core/config mutation and requires a session restart.
-This deliberately avoids promising atomic multi-keyboard keymap replacement:
-wlroots keyboard groups cascade keymap updates without propagating
-all allocation failures. Repeat rate/delay remain reloadable and update actual
-keyboards/group without rebuilding keymaps, resetting held keys or modifiers.
-After successful Core preparation, runtime publishes config, applies repeat and
-reconciles the shell before reporting `reload-applied`.
+Runtime first loads and validates the candidate. A keymap is built before any
+Core mutation when `xkb-layout`, `xkb-variant`, or `xkb-options` differ. A name
+that does not build rejects the reload and leaves the session unchanged. A
+keymap that builds is installed after Core preparation. If that install fails,
+the previous Core is restored and the new keymap is released. Repeat rate and
+delay remain reloadable and update actual keyboards without rebuilding a keymap
+when the XKB fields are unchanged. After a successful keymap install, runtime
+publishes config, applies repeat, and reconciles the shell before reporting
+`reload-applied`.
 
 Integer settings require a complete in-range numeric token. Configuration files
 must be regular files no larger than 65536 bytes, with no embedded NUL; symlinks
@@ -276,11 +298,13 @@ synchronous: a byte bound is not a deadline for slow storage.
 
 Config regressions cover late aggregate sheet-capacity failure and exact state
 preservation, malformed/overflowing numbers, NUL/oversized/non-regular files and
-reload scope. Headless session tests reject both valid changed and invalid XKB
-settings alongside other changes, retain workspaces/sheets/marks, complete a
-Wayland roundtrip, and subsequently accept a valid reload. Input tests preserve
-keymap/XKB-state identity and held Shift across repeat changes for two keyboards
-and their group. E17 in [the gate ledger](../STATUS/GATES.md) records full CI.
+reload scope. Headless session tests reject an unknown keymap name alongside
+other changes, retain workspaces/sheets/marks, complete a Wayland roundtrip,
+and subsequently accept a valid reload. A layout name that builds is no longer
+in that rejection list. Input tests preserve keymap/XKB-state identity and held
+Shift across repeat changes for two keyboards and their group. E17 in
+[the gate ledger](../STATUS/GATES.md) records full CI. The live keymap install
+path was not compiled in the environment that lacks wlroots 0.20.
 Real keyboard layouts and reload on the deployment machine remain acceptance work.
 
 ## Multi-output transaction gap
@@ -289,7 +313,11 @@ Status: the reviewed numeric-only test and partial-apply defect is fixed at
 `8b41f55b` (2026-09-17). Output-manager requests first prepare/finish all requested
 heads on a private Core copy and validate the resulting geometry. Duplicate,
 invalid or unsupported heads reject without publishing any Core change. Requests
-to change unsupported adaptive-sync behavior reject rather than silently succeed.
+that enable adaptive sync on a head which does not support it reject before a
+backend test rather than reporting success. A supported adaptive-sync change
+is committed with the rest of that head. Disabling the output keeps the stored
+desire for the next enable. A profile commit that fails with the bit set is
+retried once without it. An output-management request is not retried.
 
 Each head gets an initialized pending backend state and a saved previous state.
 All `wlr_output_test_state` calls precede the first `wlr_output_commit_state`.
