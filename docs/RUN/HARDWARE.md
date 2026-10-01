@@ -59,6 +59,7 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 34. [ ] Super+Ctrl+n wraps sheets. Super+Ctrl+g walks groups. Super+Ctrl+Shift+g hides the other groups. Super+Ctrl+Shift+v joins the focused window to the previous window's group and does not invent one
 35. [ ] Entering move, mark, group, sheet, or workspace mode with `border 0` draws a one-pixel urgent frame on the focused window and none on the others
 36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
+37. [ ] With mako installed, `notify-send hikaru hello` appears on the focused output in the session colors. Super+Shift+n dismisses it. The same notification is not visible while the session is locked. A missing mako is one autostart log line and Hikaru still runs
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

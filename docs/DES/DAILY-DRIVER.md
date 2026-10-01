@@ -128,6 +128,9 @@ ADR 0011 covers the other gaps with these limits:
 - Per-device `input` lines field-merge over `*` and the global keys.
 - Allowlisted names (`scratchpad`, `overview`, `layout-scroll`, and the other
   layout names) are actions. IPC still cannot execute a shell.
+- Notifications are external mako, started by autostart when the binary is
+  present. Super+Shift+n dismisses one. The shipped config does not run a
+  shell. Swaync is a center and is not used. See ADR 0016.
 - ADR 0015 adds per-output adaptive sync, a 4 px resize edge, title and
   dialog window rules, the remaining libinput keys, live XKB reload when the
   keymap builds, next sheet, next group, group-only, group-consume, a

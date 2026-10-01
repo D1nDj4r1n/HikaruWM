@@ -21,7 +21,7 @@ required for sanitizer linking on some toolchains.
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
 `hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
 `/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`,
-`/etc/hikaru/stasis.desktop.rune`, and example session
+`/etc/hikaru/stasis.desktop.rune`, `/etc/hikaru/mako/config`, and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
 not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
 provided.
@@ -55,7 +55,7 @@ This tree did not install those packages on the development host.
 Arch Linux session packages, documented here and not installed by the build:
 
 ```text
-ghostty firefox wmenu grim wbg waylock stasis wlopm tlp powertop brightnessctl
+ghostty firefox wmenu grim wbg waylock stasis mako wlopm tlp powertop brightnessctl
 ```
 
 Ghostty window frames are application configuration. `window-decoration = none`

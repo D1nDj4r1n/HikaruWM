@@ -73,6 +73,7 @@ Default bindings:
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |
+| Super+Shift+n | Dismiss one mako notification. Super+n still minimizes |
 | Super+Ctrl+n / Super+Ctrl+p | Next or previous sheet on this workspace |
 | Super+Ctrl+g | Next group that has a view on this workspace |
 | Super+Ctrl+Shift+g | Hide every other group, or show them again |
@@ -157,8 +158,8 @@ and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
 
 ## External session programs
 
-Hikaru runs without a panel, a notification daemon, or a wallpaper process
-until autostart starts optional helpers in [data/scripts](../../data/scripts):
+Hikaru does not implement a panel or a notification daemon. Autostart starts
+optional helpers in [data/scripts](../../data/scripts):
 
 - `hikaru-screenshot` runs `grim` and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
@@ -178,6 +179,17 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
   (`INVOCATION_ID`), autostart runs `uwsm finalize` when uwsm is installed.
   Missing tools are logged. The sample configuration starts this once after
   `WAYLAND_DISPLAY` exists, and not again on reload.
+- `hikaru-autostart` also starts one `mako` when that program is on `PATH`.
+  Config order is `HIKARU_MAKO_CONF`, then `$XDG_CONFIG_HOME/mako/config` or
+  `~/.config/mako/config`, then `/etc/hikaru/mako/config`. A missing file
+  starts `mako` with its own defaults. A second `mako` is not started.
+  Super+Shift+n runs `makoctl dismiss`. Super+n still minimizes. The shipped
+  config is data: no shell action, three visible notifications, five seconds
+  unless the sender sets an expiry, and critical urgency on the overlay layer.
+  `makoctl mode -a do-not-disturb` hides new notifications; `-r` shows them
+  again. Mako is a layer-shell client, so a lock hides it with the other
+  layers. Hikaru does not speak `org.freedesktop.Notifications` and does not
+  draw a notification. A missing `mako` is a log line.
 - Ghostty may still draw its own frame. The optional user setting is
   `window-decoration = none`. Hikaru does not edit Ghostty's configuration.
   Server-side decoration negotiation does not remove a GTK header bar or

@@ -349,6 +349,10 @@ install_data(
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
+  meson.project_source_root() / 'data' / 'mako' / 'config',
+  install_dir: get_option('sysconfdir') / 'hikaru' / 'mako'
+)
+install_data(
   [
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-screenshot',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',

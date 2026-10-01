@@ -91,6 +91,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     const char *louder[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"};
     const char *quieter[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"};
     const char *mute[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"};
+    const char *dismiss[] = {"makoctl", "dismiss"};
     add_exec(config, "launcher", launcher, 1);
     add_exec(config, "browser", browser, 1);
     add_exec(config, "screenshot", screenshot, 1);
@@ -99,6 +100,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_exec(config, "louder", louder, 4);
     add_exec(config, "quieter", quieter, 4);
     add_exec(config, "mute", mute, 3);
+    add_exec(config, "dismiss", dismiss, 2);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
     hikaru_copy(config->workspaces[2], sizeof(config->workspaces[2]), "research");
@@ -123,6 +125,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_f, HIKARU_ACTION_FULLSCREEN, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_m, HIKARU_ACTION_MAXIMIZE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_n, HIKARU_ACTION_MINIMIZE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_n, HIKARU_ACTION_EXEC, 8);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_N, HIKARU_ACTION_EXEC, 8);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_s, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_space, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_c, HIKARU_ACTION_LAYOUT_CYCLE, 0);
