@@ -1854,7 +1854,8 @@ static int test_input_client(const char *socket, int control) {
     /* Split layout places the second tiled view in the right column; the test
      * client commits a 64x64 buffer, so aim at that buffer rather than the
      * historical floating cascade. */
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
+    const int grab_x = reply.pointer_x, grab_y = reply.pointer_y;
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
@@ -1865,7 +1866,7 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 500, .y = 400 });
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION,
