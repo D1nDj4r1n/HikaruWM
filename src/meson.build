@@ -344,13 +344,17 @@ install_data(
   install_dir: get_option('datadir') / 'wayland-sessions'
 )
 install_data(
-  meson.project_source_root() / 'data' / 'hikaru.conf',
+  [
+    meson.project_source_root() / 'data' / 'hikaru.conf',
+    meson.project_source_root() / 'data' / 'hikaru.freebsd.conf'
+  ],
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
   [
     meson.project_source_root() / 'data' / 'stasis.rune',
-    meson.project_source_root() / 'data' / 'stasis.desktop.rune'
+    meson.project_source_root() / 'data' / 'stasis.desktop.rune',
+    meson.project_source_root() / 'data' / 'stasis.freebsd.rune'
   ],
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
@@ -363,7 +367,8 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-screenshot',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock-before-suspend'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
@@ -380,7 +385,8 @@ install_data(
     meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'greetd-hikaru.toml',
-    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop'
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop',
+    meson.project_source_root() / 'data' / 'session' / 'freebsd-rc.suspend'
   ],
   install_dir: get_option('datadir') / 'hikaru' / 'session'
 )

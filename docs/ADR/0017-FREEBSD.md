@@ -25,9 +25,14 @@ session manager.
   `acpiconf -s 3` otherwise. There is no delay inhibit on the ACPI path.
 - Without libsystemd the logind adapter stays off. On FreeBSD the log says
   seatd owns the device seat. Sleep lock and `LockedHint` are not published.
-- The sample configuration stays the Linux daily file. FreeBSD replaces
-  `brightnessctl` and, if PipeWire is absent, `wpctl`, in a copied config.
-  The compositor does not detect the operating system and rewrite keys.
+- The Linux sample stays `data/hikaru.conf`. FreeBSD uses
+  `data/hikaru.freebsd.conf`: `foot`, `backlight incr`/`decr`, and
+  `mixer` volume and mute. The compositor does not detect the operating
+  system and does not rewrite keys.
+- `data/stasis.freebsd.rune` is the idle plan with logind integration off.
+  `hikaru-lock-before-suspend` is the external sleep hook. The example
+  `data/session/freebsd-rc.suspend` calls it. Meson does not install that
+  example over `/etc/rc.suspend`.
 
 ## Non-goals
 

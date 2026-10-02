@@ -60,26 +60,46 @@ then runs `acpiconf -s 3` when `systemctl` is absent. That is ACPI S3. It
 does not delay the sleep while the locker starts. The caller must already
 be allowed to suspend.
 
-## Session programs
+## Session file
 
-Copy `data/hikaru.conf` before editing. The sample brightness and volume
-lines are Linux tools.
+`data/hikaru.freebsd.conf` is the daily file for this system. Copy it to
+`~/.config/hikaru/hikaru.conf`. Do not point `HIKARU_CONFIG` at the Linux
+sample: that sample runs `brightnessctl` and `wpctl`.
 
-- Terminal: set `terminal` to a Wayland terminal that exists on the machine
-  if `ghostty` is not installed.
-- Wallpaper: `wbg`, launched by `hikaru-autostart`.
-- Lock: `waylock`, launched by `hikaru-lock`.
-- Notifications: `mako`.
-- Idle: Stasis, if it is installed. The sample `stasis.rune` still names
-  `hikaru-lock`, `wlopm`, and `hikaru-suspend`. `wlopm` is optional. Without
-  it the display-off step in that file does not run.
-- Volume: `wpctl` when PipeWire is installed. Otherwise replace the
-  `exec louder`, `quieter`, and `mute` lines. Do not point them at a shell.
-- Brightness: replace `brightnessctl` with the machine's backlight tool.
-  Arguments stay literal tokens. The config file does not invoke a shell.
+The FreeBSD file keeps the same bindings. It changes the programs those
+bindings start:
 
-`data/session/` greetd, TLP, and logind drop-ins are Linux examples. Leave
-them disabled.
+| Key | Command | Meaning |
+| --- | --- | --- |
+| terminal | `foot` | Wayland terminal. Replace with `ghostty` when that binary exists |
+| brighter / dimmer | `backlight incr 5` / `backlight decr 5` | `backlight(8)` synopsis. `incr` raises, `decr` lowers |
+| louder / quieter | `mixer vol=+5%` / `mixer vol=-5%` | `mixer(8)` relative volume |
+| mute | `mixer vol.mute=toggle` | `mixer(8)` mute toggle |
+| xkb-layout | `us` | so a missing `eu` map does not refuse startup |
+
+Wallpaper, lock, and notifications are still `wbg`, `waylock`, and `mako`,
+started by `hikaru-autostart` and `hikaru-lock`. Arguments stay literal
+tokens. The file does not invoke a shell.
+
+## Idle and sleep
+
+`data/stasis.freebsd.rune` is the idle plan. Copy it to
+`~/.config/hikaru/stasis.rune` or set `HIKARU_STASIS_CONF`. logind
+integration is off. The timeline is still lock, then `wlopm` if it is
+installed, then `hikaru-suspend`. `hikaru-suspend` runs `acpiconf -s 3`
+only after Core reports `lock=locked`.
+
+Lid close is not Stasis and not a thread inside Hikaru. `acpiconf` asks
+the kernel to sleep; devd can run `/etc/rc.suspend` before that sleep is
+acknowledged. `data/session/freebsd-rc.suspend` is an example to copy
+there. It runs `hikaru-lock-before-suspend`, which asks `hikaructl lock`
+and waits until `lock=locked`, at most `HIKARU_LOCK_WAIT_SECONDS` (15).
+No running Hikaru means the hook exits 0 so the machine can still sleep.
+A live session that does not lock exits 1. Do not add a second devd notify
+that also acknowledges the sleep. Meson does not replace `/etc/rc.suspend`.
+
+`data/session/` greetd, TLP, and logind drop-ins stay Linux examples.
+Leave them disabled.
 
 ## Not certified
 

@@ -846,6 +846,43 @@ static void test_session_ergonomics_config(void) {
     assert(!hikaru_config_parse(&config, "input \"Touchpad\" events maybe\n"));
 }
 
+static void test_freebsd_configuration(const char *linux_path) {
+    char path[512];
+    const char *slash = strrchr(linux_path, '/');
+    struct hikaru_config config;
+    struct hikaru_action action;
+    hikaru_state state;
+    int wrote;
+    if (slash == NULL) {
+        wrote = snprintf(path, sizeof(path), "hikaru.freebsd.conf");
+    } else {
+        wrote = snprintf(path, sizeof(path), "%.*s/hikaru.freebsd.conf",
+            (int)(slash - linux_path), linux_path);
+    }
+    assert(wrote > 0 && (size_t)wrote < sizeof(path));
+    assert(hikaru_config_load_path(&config, path));
+    assert(strcmp(config.terminal, "foot") == 0);
+    assert(strcmp(config.xkb_layout, "us") == 0);
+    assert(strcmp(config.locker, "hikaru-lock") == 0);
+    assert(strcmp(config.autostart, "hikaru-autostart") == 0);
+    assert(config.command_count == 9);
+    assert(strcmp(config.commands[3].argv[0], "backlight") == 0);
+    assert(strcmp(config.commands[3].argv[1], "incr") == 0);
+    assert(strcmp(config.commands[3].argv[2], "5") == 0);
+    assert(strcmp(config.commands[4].argv[0], "backlight") == 0);
+    assert(strcmp(config.commands[4].argv[1], "decr") == 0);
+    assert(strcmp(config.commands[5].argv[0], "mixer") == 0);
+    assert(strcmp(config.commands[5].argv[1], "vol=+5%") == 0);
+    assert(strcmp(config.commands[6].argv[1], "vol=-5%") == 0);
+    assert(strcmp(config.commands[7].argv[1], "vol.mute=toggle") == 0);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
+    hikaru_state_init(&state);
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_output_profiles();
@@ -858,6 +895,7 @@ int main(int argc, char **argv) {
     test_load_rejects_present_invalid_file();
     if (argc == 2) {
         test_sample_configuration(argv[1]);
+        test_freebsd_configuration(argv[1]);
     }
     return 0;
 }

@@ -47,3 +47,40 @@ PATH="$root/bin-acpi" HIKARU_TEST_LOCK=locked "$helper"
 test "$(cat "$root/systemctl-out")" = "-s 3"
 PATH="$root/bin-acpi" HIKARU_TEST_LOCK=normal "$helper" && exit 1
 test "$(cat "$root/systemctl-out")" = "-s 3"
+
+prep=$(dirname "$helper")/hikaru-lock-before-suspend
+test -x "$prep" || chmod 755 "$prep"
+PATH="/nonexistent" "$prep"
+mkdir -p "$root/bin-prep"
+cat > "$root/bin-prep/hikaructl" <<'EOF'
+#!/bin/sh
+if [ "$1" = "lock" ]; then
+    echo lock >> "$HIKARU_LOCK_LOG"
+    exit 0
+fi
+if [ "$1" = "security" ]; then
+    if [ "${HIKARU_TEST_STAY_UNLOCKED:-}" = 1 ]; then
+        echo "lock=normal contents_exposed=0"
+        exit 0
+    fi
+    if [ -f "$HIKARU_LOCK_LOG" ]; then
+        echo "lock=locked contents_exposed=0"
+        exit 0
+    fi
+    echo "lock=${HIKARU_TEST_LOCK} contents_exposed=0"
+    exit 0
+fi
+exit 1
+EOF
+chmod 755 "$root/bin-prep/hikaructl"
+rm -f "$root/lock-log"
+PATH="$root/bin-prep" HIKARU_TEST_LOCK=locked "$prep"
+test ! -e "$root/lock-log"
+rm -f "$root/lock-log"
+PATH="$root/bin-prep" HIKARU_TEST_LOCK=normal "$prep"
+test "$(cat "$root/lock-log")" = "lock"
+rm -f "$root/lock-log"
+if PATH="$root/bin-prep" HIKARU_TEST_LOCK=normal HIKARU_TEST_STAY_UNLOCKED=1 HIKARU_LOCK_WAIT_SECONDS=0 "$prep"; then
+    echo "Hikaru test: unlock timeout was accepted" >&2
+    exit 1
+fi
