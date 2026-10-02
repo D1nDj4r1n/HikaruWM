@@ -317,6 +317,7 @@ int main(int argc, char **argv) {
     assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
     runtime.shell.lock = &runtime.lock;
     assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
+    runtime.input.config->gesture_count = 0;
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {
