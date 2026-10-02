@@ -1602,6 +1602,10 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     }
 }
 
+/* The adapter is not const. hikaru_shell_surface_id takes the same mutable
+ * pointer it uses to walk the binding list. A const argument is a discarded
+ * qualifier, and this build treats that warning as an error. The check
+ * itself only reads the view's arrangement. */
 static bool surface_is_fullscreen(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface) {
     struct hikaru_surface_tree tree;
     const int surface_id = hikaru_shell_surface_id(adapter, surface);

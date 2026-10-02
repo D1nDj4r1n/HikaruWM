@@ -916,12 +916,48 @@ void hikaru_output_apply_profiles(struct hikaru_output_adapter *adapter) {
     }
 }
 
+/* First configuration for a panel that just appeared.
+ *
+ * A designated initializer writes the named fields and zeroes the rest.
+ * adaptive_sync stays false until an output profile asks for it. Putting a
+ * zero here on a later copy would also turn variable refresh off.
+ *
+ * Scale outside 0.25..8 is not a size Hikaru can place, so it becomes 1.
+ * The test is written as !(scale >= lo && scale <= hi) on purpose: a NaN
+ * fails every comparison, so it is rejected too.
+ *
+ * A block comment does not nest. A } typed after the closing star-slash is
+ * real C and ends the function that contains the comment. That used to
+ * happen in the caller, and the compiler then treated the rest of hotplug
+ * as file scope: mode was unused, and output/adapter were "not in a function". */
+static struct hikaru_output_config hotplug_base_config(struct wlr_output *output) {
+    struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
+    float scale = output->scale;
+    if (!(scale >= 0.25f && scale <= 8.0f)) {
+        scale = 1.0f;
+    }
+    return (struct hikaru_output_config){
+        .width = mode != NULL ? mode->width : output->width,
+        .height = mode != NULL ? mode->height : output->height,
+        .refresh_mhz = mode != NULL ? mode->refresh : output->refresh,
+        .scale = scale,
+        .transform = transform_from_wl(output->transform),
+        .enabled = true
+    };
+}
+
 static void handle_new_output(struct wl_listener *listener, void *data) {
+    /* wl_container_of recovers the struct that contains this listener.
+     * The listener is a member, not a pointer back to the adapter. */
     struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, new_output);
     struct wlr_output *output = data;
-    if (output->non_desktop || adapter->failed) {
+    if (output == NULL || output->non_desktop || adapter->failed) {
         return;
     }
+    /* calloc zeroes the binding, so every pointer starts NULL and every
+     * listener link can be removed even if we fail before inserting it.
+     * One binding owns one backend output. release_binding frees it and
+     * drops the matching Core output. */
     struct hikaru_output_binding *binding = calloc(1, sizeof(*binding));
     if (binding == NULL || !hikaru_state_detect_output(adapter->core, output->name)) {
         free(binding);
@@ -963,25 +999,12 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     wl_signal_add(&output->events.request_state, &binding->request_state);
     wl_signal_add(&output->events.destroy, &binding->destroy);
     wl_list_insert(adapter->outputs.prev, &binding->link);
-    struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
     /* Keep the backend panel orientation. A portrait panel is often a landscape
      * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways.
      * A desktop monitor rotated on a stand does not report that transform.
      * A matching output profile overlays mode, position, scale, transform,
-     * enable, adaptive-sync, and workspace onto this base. Omitted fields,
-     * including adaptive sync, stay as detected. */
-    float scale = output->scale;
-    if (!(scale >= 0.25f && scale <= 8.0f)) {
-        scale = 1.0f;
-    }
-    const struct hikaru_output_config config = {
-        .width = mode != NULL ? mode->width : output->width,
-        .height = mode != NULL ? mode->height : output->height,
-        .refresh_mhz = mode != NULL ? mode->refresh : output->refresh,
-        .scale = scale,
-        .transform = transform_from_wl(output->transform),
-        .enabled = true
-    };
+     * enable, adaptive-sync, and workspace onto this base. */
+    const struct hikaru_output_config config = hotplug_base_config(output);
     const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
     if (output->serial != NULL && output->serial[0] != '\0') {
         hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);

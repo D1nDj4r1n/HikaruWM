@@ -916,7 +916,12 @@ int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
 }
 
 uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry, double x, double y, int margin) {
-    if (geometry == NULL || margin <= 0 || geometry->width <= margin * 2 || geometry->height <= margin * 2) {
+    /* margin * 2 is signed arithmetic. A margin above INT_MAX/2 overflows,
+     * which is undefined. Refuse it before the multiply. A window no larger
+     * than twice the margin has no interior left, so the click stays with
+     * the client. */
+    if (geometry == NULL || margin <= 0 || margin > INT_MAX / 2 ||
+        geometry->width <= margin * 2 || geometry->height <= margin * 2) {
         return 0;
     }
     if (x < geometry->x || y < geometry->y ||
@@ -969,6 +974,10 @@ struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     return result;
 }
 
+/* Approximate a black-body colour. log and pow are natural log and power
+ * from libm (meson links -lm). They are not in the C core language.
+ * Temperature is clamped before the call so log is never given 0 or a
+ * negative number. Each channel is then clamped to 0..1. */
 static void hikaru_temperature_rgb(int temperature, double *red, double *green, double *blue) {
     double kelvin = temperature;
     double channel;
@@ -1006,6 +1015,7 @@ bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     hikaru_temperature_rgb(temperature, &scale_r, &scale_g, &scale_b);
     for (size_t index = 0; index < size; ++index) {
         const double unit = (double)index / (double)(size - 1);
+        /* 65535, not 65536. The cast truncates. 65536.0 would become 0 in a uint16_t. */
         red[index] = (uint16_t)(unit * scale_r * 65535.0 + 0.5);
         green[index] = (uint16_t)(unit * scale_g * 65535.0 + 0.5);
         blue[index] = (uint16_t)(unit * scale_b * 65535.0 + 0.5);
@@ -1013,6 +1023,9 @@ bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     return true;
 }
 
+/* Minutes are 0..1439. A window that passes midnight has from > to, so it
+ * is active late in the day or early the next day. from == to is not a
+ * window. */
 static bool hikaru_night_light_active(int from_minute, int to_minute, int now_minute) {
     if (from_minute == to_minute || now_minute < 0 || now_minute > 1439) {
         return false;
