@@ -463,7 +463,7 @@ static struct hikaru_color border_color(const struct hikaru_state *state, const 
     if (view->urgent) {
         return state->appearance.urgent;
     }
-    if (state->mode == HIKARU_MODE_RESIZE && presentation->activated) {
+    if (state->mode != HIKARU_MODE_NORMAL && presentation->activated) {
         return state->appearance.urgent;
     }
     if (presentation->activated) {
@@ -1129,11 +1129,21 @@ static void handle_minimize(struct wl_listener *listener, void *data) {
     }
 }
 
+static bool interactive_serial_ok(struct hikaru_shell_adapter *adapter, uint32_t serial) {
+    if (adapter->seat != NULL && wlr_seat_validate_pointer_grab_serial(adapter->seat,
+            adapter->seat->pointer_state.focused_surface, serial)) {
+        return true;
+    }
+    /* wlroots 0.20 clears seat button state when pointer focus changes, which
+     * drops the serial before xdg_toplevel.move arrives. The press we delivered
+     * is still the one the client named. */
+    return adapter->pointer_pressed && serial != 0 && serial == adapter->pointer_press_serial;
+}
+
 static void handle_move(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_move);
     struct wlr_xdg_toplevel_move_event *event = data;
-    if (!wlr_seat_validate_pointer_grab_serial(binding->adapter->seat,
-            binding->adapter->seat->pointer_state.focused_surface, event->serial)) {
+    if (!interactive_serial_ok(binding->adapter, event->serial)) {
         return;
     }
     struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
@@ -1147,8 +1157,7 @@ static void handle_move(struct wl_listener *listener, void *data) {
 static void handle_resize(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_resize);
     struct wlr_xdg_toplevel_resize_event *event = data;
-    if (!wlr_seat_validate_pointer_grab_serial(binding->adapter->seat,
-            binding->adapter->seat->pointer_state.focused_surface, event->serial)) {
+    if (!interactive_serial_ok(binding->adapter, event->serial)) {
         return;
     }
     struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
@@ -1165,7 +1174,11 @@ static void handle_title(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, set_title);
     (void)data;
     if (xdg_is_toplevel(binding->xdg)) {
-        hikaru_state_view_title(binding->adapter->core, binding->view_id, binding->xdg->toplevel->title);
+        struct hikaru_change_set changes;
+        if (hikaru_state_view_title(binding->adapter->core, binding->view_id,
+                binding->xdg->toplevel->title, &changes) && changes.flags != 0) {
+            hikaru_shell_reconcile(binding->adapter, &changes);
+        }
     }
 }
 

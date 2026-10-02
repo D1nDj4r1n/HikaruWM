@@ -21,6 +21,9 @@ static void hikaru_copy(char *dst, size_t dst_size, const char *src) {
     snprintf(dst, dst_size, "%s", src ? src : "");
 }
 
+static void add_gesture(struct hikaru_config *config, int fingers, enum hikaru_gesture_kind kind,
+        enum hikaru_gesture_direction direction, const char *action_name);
+
 static void add_binding(struct hikaru_config *config, uint32_t modifiers, xkb_keysym_t symbol,
         enum hikaru_action_type action, int target_id) {
     if (config->binding_count >= HIKARU_MAX_BINDINGS) {
@@ -59,7 +62,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->cursor_size = 24;
     config->repeat_rate = 30;
     config->repeat_delay = 500;
-    config->sheets_per_workspace = 9;
+    config->sheets_per_workspace = HIKARU_MAX_SHEETS_PER_WORKSPACE;
     config->layout = HIKARU_LAYOUT_GRID;
     config->tap_to_click = true;
     config->natural_scroll = true;
@@ -73,7 +76,13 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     set_color(&config->appearance.unfocused, 0x31, 0x32, 0x44);
     set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
     config->appearance.focus_border_px = 1;
+    config->appearance.resize_edge_px = 4;
     config->appearance.animation_ms = 0;
+    config->focus_follows_mouse = true;
+    config->night_light = false;
+    config->night_light_from = 20 * 60;
+    config->night_light_to = 6 * 60;
+    config->night_light_temperature = 4000;
     const char *launcher[] = {"wmenu-run"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
@@ -82,6 +91,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     const char *louder[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"};
     const char *quieter[] = {"wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-"};
     const char *mute[] = {"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"};
+    const char *dismiss[] = {"makoctl", "dismiss"};
     add_exec(config, "launcher", launcher, 1);
     add_exec(config, "browser", browser, 1);
     add_exec(config, "screenshot", screenshot, 1);
@@ -90,6 +100,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_exec(config, "louder", louder, 4);
     add_exec(config, "quieter", quieter, 4);
     add_exec(config, "mute", mute, 3);
+    add_exec(config, "dismiss", dismiss, 2);
     hikaru_copy(config->workspaces[0], sizeof(config->workspaces[0]), "default");
     hikaru_copy(config->workspaces[1], sizeof(config->workspaces[1]), "development");
     hikaru_copy(config->workspaces[2], sizeof(config->workspaces[2]), "research");
@@ -114,6 +125,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_f, HIKARU_ACTION_FULLSCREEN, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_m, HIKARU_ACTION_MAXIMIZE, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_n, HIKARU_ACTION_MINIMIZE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_n, HIKARU_ACTION_EXEC, 8);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_N, HIKARU_ACTION_EXEC, 8);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_s, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_space, HIKARU_ACTION_TOGGLE_FLOAT, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_c, HIKARU_ACTION_LAYOUT_CYCLE, 0);
@@ -124,11 +137,20 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_ALT, XKB_KEY_g, HIKARU_ACTION_LAYOUT, HIKARU_LAYOUT_GRID);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_ALT, XKB_KEY_c, HIKARU_ACTION_LAYOUT, HIKARU_LAYOUT_SCROLL);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_g, HIKARU_ACTION_GROUP_TOGGLE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_g, HIKARU_ACTION_GROUP_NEXT, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL | HIKARU_MOD_SHIFT, XKB_KEY_g, HIKARU_ACTION_GROUP_ONLY, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL | HIKARU_MOD_SHIFT, XKB_KEY_G, HIKARU_ACTION_GROUP_ONLY, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL | HIKARU_MOD_SHIFT, XKB_KEY_v, HIKARU_ACTION_GROUP_CONSUME, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL | HIKARU_MOD_SHIFT, XKB_KEY_V, HIKARU_ACTION_GROUP_CONSUME, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_n, HIKARU_ACTION_SHEET_NEXT, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_p, HIKARU_ACTION_SHEET_PREVIOUS, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_m, HIKARU_ACTION_LOCKER, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_M, HIKARU_ACTION_LOCKER, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_c, HIKARU_ACTION_RELOAD, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_C, HIKARU_ACTION_RELOAD, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_r, HIKARU_ACTION_MODE, HIKARU_MODE_RESIZE);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_r, HIKARU_ACTION_MODE, HIKARU_MODE_MOVE);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_R, HIKARU_ACTION_MODE, HIKARU_MODE_MOVE);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_h, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_LEFT);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_j, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_DOWN);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_k, HIKARU_ACTION_FOCUS_DIR, HIKARU_DIR_UP);
@@ -146,16 +168,16 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_G, HIKARU_ACTION_MODE, HIKARU_MODE_GROUP);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_comma, HIKARU_ACTION_MODE, HIKARU_MODE_SHEET);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_period, HIKARU_ACTION_MODE, HIKARU_MODE_WORKSPACE);
-    static const xkb_keysym_t shifted_digits[9] = {
+    static const xkb_keysym_t shifted_digits[HIKARU_MAX_SHEETS_PER_WORKSPACE] = {
         XKB_KEY_exclam, XKB_KEY_at, XKB_KEY_numbersign, XKB_KEY_dollar, XKB_KEY_percent,
-        XKB_KEY_asciicircum, XKB_KEY_ampersand, XKB_KEY_asterisk, XKB_KEY_parenleft
+        XKB_KEY_asciicircum
     };
-    for (int sheet = 0; sheet < 9; ++sheet) {
+    for (int sheet = 0; sheet < HIKARU_MAX_SHEETS_PER_WORKSPACE; ++sheet) {
         add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_1 + sheet, HIKARU_ACTION_SHEET, sheet);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_1 + sheet, HIKARU_ACTION_MOVE_SHEET, sheet);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, shifted_digits[sheet], HIKARU_ACTION_MOVE_SHEET, sheet);
     }
-    for (int workspace = 0; workspace < 8; ++workspace) {
+    for (int workspace = 0; workspace < HIKARU_MAX_WORKSPACES; ++workspace) {
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_1 + workspace,
             HIKARU_ACTION_MOVE_WORKSPACE, workspace);
         add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_ALT, XKB_KEY_1 + workspace,
@@ -163,14 +185,38 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     }
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketright, HIKARU_ACTION_MOVE_OUTPUT, -1);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_bracketleft, HIKARU_ACTION_MOVE_OUTPUT, -2);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_bracketright, HIKARU_ACTION_FOCUS_OUTPUT, -1);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_bracketleft, HIKARU_ACTION_FOCUS_OUTPUT, -2);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_u, HIKARU_ACTION_FOCUS_URGENT, 0);
+    add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_grave, HIKARU_ACTION_FOCUS_BACK, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_grave, HIKARU_ACTION_WORKSPACE_BACK, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_asciitilde, HIKARU_ACTION_WORKSPACE_BACK, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_minus, HIKARU_ACTION_SCRATCHPAD, 0);
     add_binding(config, HIKARU_MOD_LOGO, XKB_KEY_o, HIKARU_ACTION_MODE, HIKARU_MODE_OVERVIEW);
+    add_gesture(config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_LEFT, "workspace-previous");
+    add_gesture(config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_RIGHT, "workspace-next");
+    add_gesture(config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_UP, "sheet-previous");
+    add_gesture(config, 3, HIKARU_GESTURE_SWIPE, HIKARU_GESTURE_DOWN, "sheet-next");
+}
+
+static void add_gesture(struct hikaru_config *config, int fingers, enum hikaru_gesture_kind kind,
+        enum hikaru_gesture_direction direction, const char *action_name) {
+    struct hikaru_action action;
+    if (config->gesture_count >= HIKARU_MAX_GESTURES || !hikaru_action_parse(action_name, &action)) {
+        return;
+    }
+    config->gestures[config->gesture_count++] = (struct hikaru_gesture){
+        .fingers = fingers, .kind = kind, .direction = direction,
+        .action = action.type, .target_id = action.target_id
+    };
 }
 
 static bool fail_parse(struct hikaru_config *config, const char *message) {
     hikaru_copy(config->error, sizeof(config->error), message);
     return false;
 }
+
+static bool parse_switch(const char *text, bool *value);
 
 static bool parse_number(const char *text, int minimum, int maximum, int *value) {
     char *end = NULL;
@@ -180,6 +226,18 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
         return false;
     }
     *value = (int)parsed;
+    return true;
+}
+
+static bool parse_clock(const char *text, int *minute) {
+    int hour = 0;
+    int min = 0;
+    char extra = 0;
+    if (text == NULL || sscanf(text, "%d:%d%c", &hour, &min, &extra) != 2 ||
+        hour < 0 || hour > 23 || min < 0 || min > 59) {
+        return false;
+    }
+    *minute = hour * 60 + min;
     return true;
 }
 
@@ -396,6 +454,7 @@ static bool parse_output_line(struct hikaru_config *config, char *argument) {
     bool seen_enabled = false;
     bool seen_workspace = false;
     bool seen_serial = false;
+    bool seen_adaptive = false;
     while (*cursor != '\0') {
         char *token = NULL;
         if (!take_token(&cursor, &token)) {
@@ -454,6 +513,15 @@ static bool parse_output_line(struct hikaru_config *config, char *argument) {
             }
             seen_serial = true;
             hikaru_copy(profile.serial, sizeof(profile.serial), value);
+        } else if (strcmp(token, "adaptive-sync") == 0) {
+            char *value = NULL;
+            bool enabled = false;
+            if (seen_adaptive || !take_token(&cursor, &value) || !parse_switch(value, &enabled)) {
+                return fail_parse(config, "invalid output adaptive sync");
+            }
+            seen_adaptive = true;
+            profile.has_adaptive_sync = true;
+            profile.adaptive_sync = enabled;
         } else {
             return fail_parse(config, "invalid output option");
         }
@@ -492,6 +560,70 @@ static bool parse_accel(const char *text, double *value) {
     return true;
 }
 
+static bool parse_factor(const char *text, double minimum, double maximum, double *value) {
+    char *end = NULL;
+    errno = 0;
+    const double parsed = strtod(text, &end);
+    if (text == NULL || text == end || *end != '\0' || errno == ERANGE ||
+        !(parsed >= minimum && parsed <= maximum)) {
+        return false;
+    }
+    *value = parsed;
+    return true;
+}
+
+static bool parse_click_method(const char *text, enum hikaru_click_method *method) {
+    if (strcmp(text, "none") == 0) {
+        *method = HIKARU_CLICK_NONE;
+    } else if (strcmp(text, "button-areas") == 0) {
+        *method = HIKARU_CLICK_BUTTON_AREAS;
+    } else if (strcmp(text, "clickfinger") == 0) {
+        *method = HIKARU_CLICK_CLICKFINGER;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool title_token_ok(const char *token) {
+    if (token == NULL || token[0] == '\0' || strlen(token) >= HIKARU_TITLE_LEN) {
+        return false;
+    }
+    for (const unsigned char *letter = (const unsigned char *)token; *letter != '\0'; ++letter) {
+        if (*letter < ' ' || *letter == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool take_phrase(char **cursor, char **token, char *storage, size_t storage_size) {
+    char *text = *cursor;
+    while (text != NULL && isspace((unsigned char)*text)) {
+        text += 1;
+    }
+    if (text != NULL && *text == '"') {
+        size_t length = 0;
+        text += 1;
+        while (text[length] != '\0' && text[length] != '"') {
+            length += 1;
+        }
+        if (text[length] != '"' || length == 0 || length >= storage_size) {
+            return false;
+        }
+        memcpy(storage, text, length);
+        storage[length] = '\0';
+        text += length + 1;
+        while (isspace((unsigned char)*text)) {
+            text += 1;
+        }
+        *cursor = text;
+        *token = storage;
+        return true;
+    }
+    return take_token(cursor, token);
+}
+
 static bool app_id_ok(const char *token) {
     if (token == NULL || token[0] == '\0' || strlen(token) >= HIKARU_TITLE_LEN) {
         return false;
@@ -515,10 +647,14 @@ static bool parse_window_rule(struct hikaru_config *config, char *argument) {
     struct hikaru_window_rule rule;
     memset(&rule, 0, sizeof(rule));
     rule.sheet_ordinal = -1;
-    hikaru_copy(rule.app_id, sizeof(rule.app_id), app_id);
+    if (strcmp(app_id, "*") != 0) {
+        hikaru_copy(rule.app_id, sizeof(rule.app_id), app_id);
+    }
     bool seen_workspace = false;
     bool seen_sheet = false;
     bool seen_arrangement = false;
+    bool seen_title = false;
+    bool seen_type = false;
     while (*cursor != '\0') {
         char *token = NULL;
         if (!take_token(&cursor, &token)) {
@@ -535,7 +671,8 @@ static bool parse_window_rule(struct hikaru_config *config, char *argument) {
         } else if (strcmp(token, "sheet") == 0) {
             char *value = NULL;
             int number = 0;
-            if (seen_sheet || !take_token(&cursor, &value) || !parse_number(value, 1, 9, &number)) {
+            if (seen_sheet || !take_token(&cursor, &value) ||
+                !parse_number(value, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &number)) {
                 return fail_parse(config, "invalid window rule sheet");
             }
             seen_sheet = true;
@@ -547,6 +684,30 @@ static bool parse_window_rule(struct hikaru_config *config, char *argument) {
             seen_arrangement = true;
             rule.arrangement = strcmp(token, "floating") == 0 ?
                 HIKARU_RULE_ARRANGE_FLOATING : HIKARU_RULE_ARRANGE_TILED;
+        } else if (strcmp(token, "title") == 0) {
+            char storage[HIKARU_TITLE_LEN];
+            char *value = NULL;
+            if (seen_title || !take_phrase(&cursor, &value, storage, sizeof(storage)) ||
+                !title_token_ok(value)) {
+                return fail_parse(config, "invalid window rule title");
+            }
+            seen_title = true;
+            hikaru_copy(rule.title, sizeof(rule.title), value);
+        } else if (strcmp(token, "type") == 0) {
+            char *value = NULL;
+            if (seen_type || !take_token(&cursor, &value)) {
+                return fail_parse(config, "invalid window rule type");
+            }
+            if (strcmp(value, "dialog") == 0) {
+                rule.type = HIKARU_RULE_TYPE_DIALOG;
+            } else if (strcmp(value, "normal") == 0) {
+                rule.type = HIKARU_RULE_TYPE_NORMAL;
+            } else if (strcmp(value, "any") == 0) {
+                rule.type = HIKARU_RULE_TYPE_ANY;
+            } else {
+                return fail_parse(config, "invalid window rule type");
+            }
+            seen_type = true;
         } else {
             return fail_parse(config, "invalid window rule");
         }
@@ -556,7 +717,9 @@ static bool parse_window_rule(struct hikaru_config *config, char *argument) {
     }
     int slot = -1;
     for (int index = 0; index < config->window_rule_count; ++index) {
-        if (strcmp(config->window_rules[index].app_id, rule.app_id) == 0) {
+        const struct hikaru_window_rule *existing = &config->window_rules[index];
+        if (strcmp(existing->app_id, rule.app_id) == 0 && strcmp(existing->title, rule.title) == 0 &&
+            existing->type == rule.type) {
             slot = index;
             break;
         }
@@ -816,10 +979,112 @@ static bool parse_input_line(struct hikaru_config *config, char *argument) {
             } else {
                 return fail_parse(config, "pointer-accel-profile must be adaptive or flat");
             }
+        } else if (strcmp(key, "click-method") == 0) {
+            if (!parse_click_method(value, &profile->click_method)) {
+                return fail_parse(config, "click-method must be none, button-areas, or clickfinger");
+            }
+        } else if (strcmp(key, "drag-lock") == 0) {
+            if (!parse_switch(value, &enabled)) {
+                return fail_parse(config, "expected on or off");
+            }
+            profile->has_drag_lock = true;
+            profile->drag_lock = enabled;
+        } else if (strcmp(key, "scroll-factor") == 0) {
+            if (!parse_factor(value, 0.1, 10.0, &profile->scroll_factor)) {
+                return fail_parse(config, "scroll-factor must be 0.1 to 10");
+            }
+            profile->has_scroll_factor = true;
+        } else if (strcmp(key, "events") == 0) {
+            if (strcmp(value, "enabled") == 0) {
+                profile->send_events = HIKARU_SEND_EVENTS_ENABLED;
+            } else if (strcmp(value, "disabled") == 0) {
+                profile->send_events = HIKARU_SEND_EVENTS_DISABLED;
+            } else {
+                return fail_parse(config, "events must be enabled or disabled");
+            }
+        } else if (strcmp(key, "map-to-output") == 0) {
+            if (strcmp(value, "none") == 0) {
+                profile->map_output[0] = '\0';
+            } else if (!token_ok(value) || strlen(value) >= HIKARU_NAME_LEN) {
+                return fail_parse(config, "invalid map-to-output");
+            } else {
+                hikaru_copy(profile->map_output, sizeof(profile->map_output), value);
+            }
+            profile->has_map_output = true;
+        } else if (strcmp(key, "calibration") == 0) {
+            double matrix[6];
+            if (!parse_factor(value, -10.0, 10.0, &matrix[0])) {
+                return fail_parse(config, "calibration needs six coefficients");
+            }
+            for (int index = 1; index < 6; ++index) {
+                char *coefficient = NULL;
+                if (!take_token(&cursor, &coefficient) ||
+                    !parse_factor(coefficient, -10.0, 10.0, &matrix[index])) {
+                    return fail_parse(config, "calibration needs six coefficients");
+                }
+            }
+            memcpy(profile->calibration, matrix, sizeof(matrix));
+            profile->has_calibration = true;
         } else {
             return fail_parse(config, "unknown input setting");
         }
     }
+}
+
+static bool parse_gesture(struct hikaru_config *config, char *argument) {
+    char *cursor = argument;
+    char *token = NULL;
+    int fingers = 0;
+    enum hikaru_gesture_kind kind = HIKARU_GESTURE_SWIPE;
+    enum hikaru_gesture_direction direction = HIKARU_GESTURE_NONE;
+    enum hikaru_action_type action = HIKARU_ACTION_FOCUS_VIEW;
+    int target = 0;
+    if (!take_token(&cursor, &token) || !parse_number(token, 2, 5, &fingers) ||
+        !take_token(&cursor, &token)) {
+        return fail_parse(config, "invalid gesture");
+    }
+    if (strcmp(token, "swipe") == 0) kind = HIKARU_GESTURE_SWIPE;
+    else if (strcmp(token, "pinch") == 0) kind = HIKARU_GESTURE_PINCH;
+    else if (strcmp(token, "hold") == 0) kind = HIKARU_GESTURE_HOLD;
+    else return fail_parse(config, "invalid gesture");
+    if (!take_token(&cursor, &token)) {
+        return fail_parse(config, "invalid gesture");
+    }
+    if (strcmp(token, "left") == 0) direction = HIKARU_GESTURE_LEFT;
+    else if (strcmp(token, "right") == 0) direction = HIKARU_GESTURE_RIGHT;
+    else if (strcmp(token, "up") == 0) direction = HIKARU_GESTURE_UP;
+    else if (strcmp(token, "down") == 0) direction = HIKARU_GESTURE_DOWN;
+    else if (strcmp(token, "in") == 0) direction = HIKARU_GESTURE_IN;
+    else if (strcmp(token, "out") == 0) direction = HIKARU_GESTURE_OUT;
+    else if (strcmp(token, "none") == 0) direction = HIKARU_GESTURE_NONE;
+    else return fail_parse(config, "invalid gesture direction");
+    if ((kind == HIKARU_GESTURE_SWIPE && direction != HIKARU_GESTURE_LEFT &&
+            direction != HIKARU_GESTURE_RIGHT && direction != HIKARU_GESTURE_UP &&
+            direction != HIKARU_GESTURE_DOWN) ||
+        (kind == HIKARU_GESTURE_PINCH && direction != HIKARU_GESTURE_IN &&
+            direction != HIKARU_GESTURE_OUT) ||
+        (kind == HIKARU_GESTURE_HOLD && direction != HIKARU_GESTURE_NONE)) {
+        return fail_parse(config, "invalid gesture direction");
+    }
+    cursor = skip_space(cursor);
+    if (cursor[0] == '\0' || !parse_action(cursor, &action, &target)) {
+        return fail_parse(config, "invalid gesture action");
+    }
+    for (int index = 0; index < config->gesture_count; ++index) {
+        struct hikaru_gesture *existing = &config->gestures[index];
+        if (existing->fingers == fingers && existing->kind == kind && existing->direction == direction) {
+            existing->action = action;
+            existing->target_id = target;
+            return true;
+        }
+    }
+    if (config->gesture_count >= HIKARU_MAX_GESTURES) {
+        return fail_parse(config, "too many gestures");
+    }
+    config->gestures[config->gesture_count++] = (struct hikaru_gesture){
+        .fingers = fingers, .kind = kind, .direction = direction, .action = action, .target_id = target
+    };
+    return true;
 }
 
 bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
@@ -943,6 +1208,10 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             if (!parse_number(argument, 0, 32, &config->appearance.focus_border_px)) {
                 return fail_parse(config, "focus-border out of range");
             }
+        } else if (strcmp(start, "resize-edge") == 0) {
+            if (!parse_number(argument, 0, 32, &config->appearance.resize_edge_px)) {
+                return fail_parse(config, "resize-edge out of range");
+            }
         } else if (strcmp(start, "animation-ms") == 0) {
             if (!parse_number(argument, 0, 1000, &config->appearance.animation_ms)) {
                 return fail_parse(config, "animation-ms out of range");
@@ -954,6 +1223,32 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "gamma-temperature must be 0 or 1000-25000");
             }
             config->gamma_temperature = temperature;
+        } else if (strcmp(start, "focus-follows-mouse") == 0) {
+            if (!parse_switch(argument, &config->focus_follows_mouse)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "night-light") == 0) {
+            if (!parse_switch(argument, &config->night_light)) {
+                return fail_parse(config, "expected on or off");
+            }
+        } else if (strcmp(start, "night-light-from") == 0) {
+            int minute = 0;
+            if (!parse_clock(argument, &minute) || minute == config->night_light_to) {
+                return fail_parse(config, "night-light-from must be HH:MM and differ from night-light-to");
+            }
+            config->night_light_from = minute;
+        } else if (strcmp(start, "night-light-to") == 0) {
+            int minute = 0;
+            if (!parse_clock(argument, &minute) || minute == config->night_light_from) {
+                return fail_parse(config, "night-light-to must be HH:MM and differ from night-light-from");
+            }
+            config->night_light_to = minute;
+        } else if (strcmp(start, "night-light-temperature") == 0) {
+            int temperature = 0;
+            if (!parse_number(argument, 1000, 25000, &temperature)) {
+                return fail_parse(config, "night-light-temperature must be 1000-25000");
+            }
+            config->night_light_temperature = temperature;
         } else if (strcmp(start, "allow-tearing") == 0) {
             if (!parse_switch(argument, &config->allow_tearing)) {
                 return fail_parse(config, "expected on or off");
@@ -1023,6 +1318,20 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             } else {
                 return fail_parse(config, "pointer-accel-profile must be adaptive or flat");
             }
+        } else if (strcmp(start, "click-method") == 0) {
+            if (!parse_click_method(argument, &config->click_method)) {
+                return fail_parse(config, "click-method must be none, button-areas, or clickfinger");
+            }
+        } else if (strcmp(start, "drag-lock") == 0) {
+            if (!parse_switch(argument, &config->drag_lock)) {
+                return fail_parse(config, "expected on or off");
+            }
+            config->has_drag_lock = true;
+        } else if (strcmp(start, "scroll-factor") == 0) {
+            if (!parse_factor(argument, 0.1, 10.0, &config->scroll_factor)) {
+                return fail_parse(config, "scroll-factor must be 0.1 to 10");
+            }
+            config->has_scroll_factor = true;
         } else if (strcmp(start, "shortcuts-inhibit") == 0) {
             if (strcmp(argument, "on") == 0) {
                 config->shortcut_inhibit = HIKARU_SHORTCUT_INHIBIT_ON;
@@ -1052,8 +1361,8 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "repeat-delay out of range");
             }
         } else if (strcmp(start, "sheets") == 0) {
-            if (!parse_number(argument, 1, 9, &config->sheets_per_workspace)) {
-                return fail_parse(config, "sheets must be 1-9");
+            if (!parse_number(argument, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &config->sheets_per_workspace)) {
+                return fail_parse(config, "sheets must be 1-6");
             }
         } else if (strcmp(start, "layout") == 0) {
             if (strcmp(argument, "split") == 0) config->layout = HIKARU_LAYOUT_SPLIT;
@@ -1075,6 +1384,10 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "invalid workspace");
             }
             hikaru_copy(config->workspaces[config->workspace_count++], HIKARU_NAME_LEN, argument);
+        } else if (strcmp(start, "gesture") == 0) {
+            if (!parse_gesture(config, argument)) {
+                return false;
+            }
         } else if (strcmp(start, "bind") == 0) {
             char *action_name = argument;
             while (*action_name != '\0' && !isspace((unsigned char)*action_name)) {
@@ -1189,10 +1502,12 @@ bool hikaru_config_load(struct hikaru_config *config) {
 bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru_state *state) {
     if (config == NULL || state == NULL || !hikaru_state_is_valid(state) ||
         config->workspace_count < 1 || config->workspace_count > HIKARU_MAX_WORKSPACES ||
-        config->sheets_per_workspace < 1 || config->sheets_per_workspace > 9 ||
+        config->sheets_per_workspace < 1 ||
+            config->sheets_per_workspace > HIKARU_MAX_SHEETS_PER_WORKSPACE ||
         config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_SCROLL ||
         config->appearance.border_px < 0 || config->appearance.border_px > 32 ||
         config->appearance.focus_border_px < 0 || config->appearance.focus_border_px > 32 ||
+        config->appearance.resize_edge_px < 0 || config->appearance.resize_edge_px > 32 ||
         config->appearance.animation_ms < 0 || config->appearance.animation_ms > 1000 ||
         config->appearance.gap_inner < 0 || config->appearance.gap_inner > 256 ||
         config->appearance.gap_outer < 0 || config->appearance.gap_outer > 256 ||
@@ -1201,13 +1516,22 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
         config->shortcut_inhibit > HIKARU_SHORTCUT_INHIBIT_OFF ||
         config->blur < HIKARU_BLUR_OFF || config->blur > HIKARU_BLUR_DIM ||
         (config->gamma_temperature != 0 &&
-            (config->gamma_temperature < 1000 || config->gamma_temperature > 25000))) {
+            (config->gamma_temperature < 1000 || config->gamma_temperature > 25000)) ||
+        config->night_light_from < 0 || config->night_light_from > 1439 ||
+        config->night_light_to < 0 || config->night_light_to > 1439 ||
+        config->night_light_from == config->night_light_to ||
+        config->night_light_temperature < 1000 || config->night_light_temperature > 25000) {
         return false;
     }
     hikaru_state next = *state;
     next.appearance = config->appearance;
     next.shortcut_inhibit = config->shortcut_inhibit;
     next.gamma_temperature = config->gamma_temperature;
+    next.focus_follows_mouse = config->focus_follows_mouse;
+    next.night_light = config->night_light;
+    next.night_light_from = config->night_light_from;
+    next.night_light_to = config->night_light_to;
+    next.night_light_temperature = config->night_light_temperature;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;
@@ -1239,12 +1563,9 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
 }
 
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next) {
-    /* Keyboard-group keymap updates are fallible per keyboard. Keep the live
-     * map until a session restart. */
-    return current != NULL && next != NULL &&
-        strcmp(current->xkb_layout, next->xkb_layout) == 0 &&
-        strcmp(current->xkb_variant, next->xkb_variant) == 0 &&
-        strcmp(current->xkb_options, next->xkb_options) == 0;
+    /* A keymap that fails to build is rejected before Core changes. A keymap
+     * that builds replaces the live map without restarting the session. */
+    return current != NULL && next != NULL;
 }
 
 const struct hikaru_output_profile *hikaru_config_find_output(const struct hikaru_config *config,
@@ -1302,6 +1623,28 @@ static void overlay_input_profile(struct hikaru_input_settings *out,
         profile->accel_profile == HIKARU_POINTER_ACCEL_FLAT) {
         out->pointer_accel_profile = profile->accel_profile;
     }
+    if (profile->click_method != HIKARU_CLICK_DEFAULT) {
+        out->click_method = profile->click_method;
+    }
+    if (profile->has_drag_lock) {
+        out->has_drag_lock = true;
+        out->drag_lock = profile->drag_lock;
+    }
+    if (profile->has_scroll_factor) {
+        out->has_scroll_factor = true;
+        out->scroll_factor = profile->scroll_factor;
+    }
+    if (profile->has_calibration) {
+        out->has_calibration = true;
+        memcpy(out->calibration, profile->calibration, sizeof(out->calibration));
+    }
+    if (profile->send_events != HIKARU_SEND_EVENTS_DEFAULT) {
+        out->send_events = profile->send_events;
+    }
+    if (profile->has_map_output) {
+        out->has_map_output = true;
+        hikaru_copy(out->map_output, sizeof(out->map_output), profile->map_output);
+    }
 }
 
 void hikaru_config_input_effective(const struct hikaru_config *config,
@@ -1322,6 +1665,11 @@ void hikaru_config_input_effective(const struct hikaru_config *config,
     out->has_pointer_accel = config->has_pointer_accel;
     out->pointer_accel = config->pointer_accel;
     out->pointer_accel_profile = config->pointer_accel_profile;
+    out->click_method = config->click_method;
+    out->has_drag_lock = config->has_drag_lock;
+    out->drag_lock = config->drag_lock;
+    out->has_scroll_factor = config->has_scroll_factor;
+    out->scroll_factor = config->scroll_factor;
     for (int index = 0; index < config->input_profile_count; ++index) {
         const struct hikaru_input_profile *profile = &config->input_profiles[index];
         if (strcmp(profile->name, "*") == 0) {
@@ -1361,6 +1709,9 @@ void hikaru_output_config_apply_profile(struct hikaru_output_config *config,
     }
     if (profile->enabled == 0 || profile->enabled == 1) {
         config->enabled = profile->enabled == 1;
+    }
+    if (profile->has_adaptive_sync) {
+        config->adaptive_sync = profile->adaptive_sync;
     }
 }
 
@@ -1402,6 +1753,35 @@ bool hikaru_config_resolve_binding(const struct hikaru_config *config, uint32_t 
         if (binding->modifiers == relevant && binding->symbol == symbol) {
             *action = (struct hikaru_action){ .type = binding->action, .target_id = binding->target_id,
                 .edges = binding->edges };
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hikaru_config_gesture_binds(const struct hikaru_config *config, int fingers,
+        enum hikaru_gesture_kind kind) {
+    if (config == NULL) {
+        return false;
+    }
+    for (int index = 0; index < config->gesture_count; ++index) {
+        if (config->gestures[index].fingers == fingers && config->gestures[index].kind == kind) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hikaru_config_resolve_gesture(const struct hikaru_config *config, int fingers,
+        enum hikaru_gesture_kind kind, enum hikaru_gesture_direction direction,
+        struct hikaru_action *action) {
+    if (config == NULL || action == NULL) {
+        return false;
+    }
+    for (int index = 0; index < config->gesture_count; ++index) {
+        const struct hikaru_gesture *gesture = &config->gestures[index];
+        if (gesture->fingers == fingers && gesture->kind == kind && gesture->direction == direction) {
+            *action = (struct hikaru_action){ .type = gesture->action, .target_id = gesture->target_id };
             return true;
         }
     }

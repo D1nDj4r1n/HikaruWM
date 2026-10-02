@@ -7,11 +7,13 @@ Primary TTY startup is compositor autostart, not these units.
 2. Enable `autostart hikaru-autostart`.
 3. Copy data/stasis.rune to ~/.config/hikaru/stasis.rune if you need local timeouts.
 4. A normal install already provides hikaru-main.png. Set HIKARU_WALLPAPER or place ~/.config/hikaru/wallpaper to replace it. wbg must be on PATH; Hikaru starts it as `wbg <image>` and does not stretch.
-5. Start Hikaru. hikaru-autostart runs once after WAYLAND_DISPLAY exists.
+5. Install mako if notifications are wanted. Autostart starts one mako.
+   ~/.config/mako/config replaces /etc/hikaru/mako/config.
+6. Start Hikaru. hikaru-autostart runs once after WAYLAND_DISPLAY exists.
 
 Do not enable the example systemd --user units if autostart is already starting
 Stasis and wbg. Duplicate instances race. hikaru-autostart skips wbg/stasis
-when those processes already exist.
+when those processes already exist. The same skip applies to mako.
 
 uwsm path (optional, not a replacement for TTY recovery):
 

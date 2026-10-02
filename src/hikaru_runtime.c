@@ -23,6 +23,7 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon.h>
 
 enum hikaru_runtime_phase {
     HIKARU_RUNTIME_STARTING,
@@ -70,13 +71,44 @@ static bool runtime_reload(void *data) {
         return false;
     }
     if (!hikaru_config_can_reload(&runtime->config, &next)) {
-        fprintf(stderr, "Hikaru: reload rejected: XKB layout/variant/options changes require a session restart\n");
+        fprintf(stderr, "Hikaru: configuration reload rejected\n");
         return false;
     }
+    const bool keymap_changed = strcmp(runtime->config.xkb_layout, next.xkb_layout) != 0 ||
+        strcmp(runtime->config.xkb_variant, next.xkb_variant) != 0 ||
+        strcmp(runtime->config.xkb_options, next.xkb_options) != 0;
+    struct xkb_keymap *keymap = NULL;
+    if (keymap_changed) {
+        keymap = hikaru_input_build_keymap(&next);
+        if (keymap == NULL) {
+            fprintf(stderr, "Hikaru: configuration reload rejected: keymap did not build\n");
+            return false;
+        }
+    }
+    hikaru_state *saved = malloc(sizeof(*saved));
+    if (saved == NULL) {
+        if (keymap != NULL) {
+            xkb_keymap_unref(keymap);
+        }
+        fprintf(stderr, "Hikaru: configuration reload rejected: out of memory\n");
+        return false;
+    }
+    *saved = runtime->core;
     if (!hikaru_config_apply_state(&next, &runtime->core)) {
+        free(saved);
+        if (keymap != NULL) {
+            xkb_keymap_unref(keymap);
+        }
         fprintf(stderr, "Hikaru: configuration reload would corrupt session state; keeping previous configuration\n");
         return false;
     }
+    if (keymap != NULL && !hikaru_input_install_keymap(&runtime->input, keymap)) {
+        runtime->core = *saved;
+        free(saved);
+        fprintf(stderr, "Hikaru: configuration reload rejected: keymap was not installed\n");
+        return false;
+    }
+    free(saved);
     runtime->config = next;
     runtime->input.config = &runtime->config;
     hikaru_input_apply_repeat(&runtime->input);
@@ -86,6 +118,7 @@ static bool runtime_reload(void *data) {
         /* Profiles use the published config. One rejected head is logged and
          * does not roll back the rest of the reload. */
         hikaru_output_apply_profiles(&runtime->outputs);
+        hikaru_output_arm_night_light(&runtime->outputs);
     }
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
@@ -281,6 +314,7 @@ int main(int argc, char **argv) {
     /* new_output can run inside wlr_backend_start. The profile table must
      * already be visible, without changing the adapter init signature. */
     runtime.outputs.config = &runtime.config;
+    hikaru_output_arm_night_light(&runtime.outputs);
     /* wlroots 0.20.2 advertises wp_presentation version 2. Scene surfaces
      * report feedback themselves; there is no scene presentation setter. */
     struct wlr_presentation *presentation = wlr_presentation_create(runtime.display, runtime.backend, 2);

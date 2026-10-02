@@ -85,6 +85,10 @@ struct hikaru_shell_adapter {
     bool applying_selection;
     bool applying_primary;
     struct wl_event_source *animation_timer;
+    /* Last button press delivered to a client. Interactive move still accepts
+     * this serial after a wlroots 0.20 focus change clears seat button state. */
+    uint32_t pointer_press_serial;
+    bool pointer_pressed;
 };
 
 bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,

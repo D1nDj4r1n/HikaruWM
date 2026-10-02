@@ -1,11 +1,31 @@
 #!/bin/sh
 # Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
 # A configuration reload does not start it again. Missing wallpaper, wbg, stasis,
-# wlopm, TLP, or brightnessctl must not stop the compositor.
+# mako, wlopm, TLP, or brightnessctl must not stop the compositor.
 set -eu
 
 already_running() {
     command -v pgrep >/dev/null 2>&1 && pgrep -x "$1" >/dev/null 2>&1
+}
+
+resolve_mako_conf() {
+    if [ -n "${HIKARU_MAKO_CONF:-}" ] && [ -f "$HIKARU_MAKO_CONF" ]; then
+        printf '%s\n' "$HIKARU_MAKO_CONF"
+        return 0
+    fi
+    if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -f "$XDG_CONFIG_HOME/mako/config" ]; then
+        printf '%s\n' "$XDG_CONFIG_HOME/mako/config"
+        return 0
+    fi
+    if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/mako/config" ]; then
+        printf '%s\n' "$HOME/.config/mako/config"
+        return 0
+    fi
+    if [ -f /etc/hikaru/mako/config ]; then
+        printf '%s\n' /etc/hikaru/mako/config
+        return 0
+    fi
+    return 1
 }
 
 resolve_stasis_conf() {
@@ -107,4 +127,20 @@ elif command -v stasis >/dev/null 2>&1; then
     fi
 else
     echo "Hikaru autostart: stasis is unavailable; idle lock, display power, and suspend timers are not running" >&2
+fi
+
+# mako draws org.freedesktop.Notifications on layer shell. Hikaru does not
+# implement that protocol and does not keep a notification visible over the lock.
+if already_running mako; then
+    echo "Hikaru autostart: mako is already running" >&2
+elif command -v mako >/dev/null 2>&1; then
+    if conf=$(resolve_mako_conf); then
+        echo "Hikaru autostart: mako $conf" >&2
+        mako -c "$conf" >/dev/null 2>&1 &
+    else
+        echo "Hikaru autostart: mako using its own defaults" >&2
+        mako >/dev/null 2>&1 &
+    fi
+else
+    echo "Hikaru autostart: mako is unavailable; notifications are not shown" >&2
 fi

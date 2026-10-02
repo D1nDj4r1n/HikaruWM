@@ -23,14 +23,15 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
 `color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
 `natural-scroll`, `disable-while-typing`, `middle-emulation`,
-`pointer-accel`, `pointer-accel-profile`, `shortcuts-inhibit`,
-`window-rule`, `output` (including `serial`), `focus-border`,
-`animation-ms`, `allow-tearing`, `blur`, `gamma-temperature`, and `input`.
+`pointer-accel`, `pointer-accel-profile`, `click-method`, `drag-lock`,
+`scroll-factor`, `shortcuts-inhibit`, `window-rule`, `output` (including
+`serial` and `adaptive-sync`), `focus-border`, `resize-edge`, `animation-ms`,
+`allow-tearing`, `blur`, `gamma-temperature`, `gesture`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
 configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
-layout, variant, and options apply at startup. A reload that changes them is
-rejected.
+layout, variant, and options reload when the keymap builds. A name that does
+not build is rejected and the running session stays unchanged.
 
 The sample file [data/hikaru.conf](../../data/hikaru.conf) is the working
 daily configuration. Compiled defaults use the same bindings and Catppuccin
@@ -56,14 +57,29 @@ Default bindings:
 | Super+f | Fullscreen |
 | Super+h/j/k/l | Spatial focus left/down/up/right |
 | Super+Shift+h/j/k/l | Spatial move |
-| Super+1..9 | Sheets |
-| Super+Shift+1..9 | Move the focused view to that sheet |
+| Super+1..6 | Sheets. A seventh sheet is rejected |
+| Super+Shift+1..6 | Move the focused view to that sheet |
+| Super+Alt+1..6 | Switch workspace. The sample defines four: default, development, research, communication |
+| Super+Ctrl+1..6 | Move the focused view to that workspace |
 | Super+r | Resize mode |
+| Super+Shift+r | Move mode. `h`/`j`/`k`/`l` slide the focused view as floating and do not swap tiles |
+| Super+left drag | Drag the view under the pointer. Release drops it and clamps it onto the output |
 | Super+minus | Toggle the scratchpad |
 | Super+o | Workspace overview |
+| Super+u | Focus the next urgent view, including one on another workspace |
+| Super+` | Return to the previously focused view |
+| Super+Shift+` | Return to the previous workspace |
+| Super+Ctrl+] / Super+Ctrl+[ | Focus the next or previous output without moving the view |
 | Super+Shift+c | Reload configuration |
 | Super+Shift+m | Request the locker |
 | Super+Shift+Escape | Stop the compositor |
+| Super+Shift+n | Dismiss one mako notification. Super+n still minimizes |
+| Super+Ctrl+n / Super+Ctrl+p | Next or previous sheet on this workspace |
+| Super+Ctrl+g | Next group that has a view on this workspace |
+| Super+Ctrl+Shift+g | Hide every other group, or show them again |
+| Super+Ctrl+Shift+v | Join the focused view to the previous view's group |
+| three-finger swipe left / right | Previous or next workspace |
+| three-finger swipe up / down | Previous or next sheet |
 
 Resize mode stays active. `h` shrinks width, `l` grows width, `j` grows
 height, and `k` shrinks height, each by 10 logical pixels. Escape returns to
@@ -73,14 +89,33 @@ grid axis with no neighbor, leaves the grid and resizes as a floating window.
 Tiled split windows only change column width; `j` and `k` do nothing there.
 Floating windows change geometry. Groups, marks, maximize, and minimize
 remain on Super+g, Super+Shift+", Super+', Super+m, and Super+n.
+Super+Ctrl+n and Super+Ctrl+p wrap sheets. Super+Ctrl+g walks groups by name.
+Super+Ctrl+Shift+g shows only the focused group, then restores the others.
+Super+Ctrl+Shift+v consumes the focused view into the previous view's group
+and does not create a group. A focused view in move, mark, group, sheet,
+workspace, or overview draws one urgent pixel when the border would otherwise
+be zero. `resize-edge` defaults to 4 logical pixels and starts a pointer
+resize on a floating or maximized view. Tiled and fullscreen clicks stay with
+the client. Three-finger swipes are bound. Pinch and hold are not, so a client
+zoom still arrives. `output NAME adaptive-sync on` requests variable refresh
+on that connector. A panel that cannot do it rejects the enable.
 
-A second output takes the next unused workspace. With the four workspaces in
-the sample file, the internal panel and an external screen show different
-workspaces. Switching to a workspace that the other screen already shows moves
+A second output takes the next unused workspace. The cap is six workspaces
+and six sheets on each workspace. The sample defines four workspaces,
+`default`, `development`, `research`, and `communication`, so the internal
+panel and an external screen show different workspaces. Super+Alt+5 and
+Super+Alt+6 are bound for two further names added in configuration.
+Switching to a workspace that the other screen already shows moves
 focus there and leaves both assignments in place. The pointer does the same
 when it enters that screen, except during a move or resize grab and while the
 session is locked. `Super+h/j/k/l` crosses onto the neighboring output.
 `Super+]` and `Super+[` move the focused view between outputs.
+`Super+Ctrl+]` and `Super+Ctrl+[` focus the neighboring output and leave each
+view on its workspace. `Super+u` follows the next urgent view. Super+grave
+returns to the previously focused view. Super+Shift+grave returns to the
+previous workspace. Shifted grave is also bound as `asciitilde`, because that
+is the keysym a US shift level emits. A layout that emits another symbol for
+that key needs its own `bind`.
 
 The first modeset keeps the backend's transform. A panel reported as rotated
 90 or 270 has a portrait logical size, and the grid lays tiles into that
@@ -123,8 +158,8 @@ and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
 
 ## External session programs
 
-Hikaru runs without a panel, a notification daemon, or a wallpaper process
-until autostart starts optional helpers in [data/scripts](../../data/scripts):
+Hikaru does not implement a panel or a notification daemon. Autostart starts
+optional helpers in [data/scripts](../../data/scripts):
 
 - `hikaru-screenshot` runs `grim` and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
@@ -144,6 +179,17 @@ until autostart starts optional helpers in [data/scripts](../../data/scripts):
   (`INVOCATION_ID`), autostart runs `uwsm finalize` when uwsm is installed.
   Missing tools are logged. The sample configuration starts this once after
   `WAYLAND_DISPLAY` exists, and not again on reload.
+- `hikaru-autostart` also starts one `mako` when that program is on `PATH`.
+  Config order is `HIKARU_MAKO_CONF`, then `$XDG_CONFIG_HOME/mako/config` or
+  `~/.config/mako/config`, then `/etc/hikaru/mako/config`. A missing file
+  starts `mako` with its own defaults. A second `mako` is not started.
+  Super+Shift+n runs `makoctl dismiss`. Super+n still minimizes. The shipped
+  config is data: no shell action, three visible notifications, five seconds
+  unless the sender sets an expiry, and critical urgency on the overlay layer.
+  `makoctl mode -a do-not-disturb` hides new notifications; `-r` shows them
+  again. Mako is a layer-shell client, so a lock hides it with the other
+  layers. Hikaru does not speak `org.freedesktop.Notifications` and does not
+  draw a notification. A missing `mako` is a log line.
 - Ghostty may still draw its own frame. The optional user setting is
   `window-decoration = none`. Hikaru does not edit Ghostty's configuration.
   Server-side decoration negotiation does not remove a GTK header bar or

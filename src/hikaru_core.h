@@ -5,8 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define HIKARU_MAX_WORKSPACES 8
-#define HIKARU_MAX_SHEETS 64
+#define HIKARU_MAX_WORKSPACES 6
+#define HIKARU_MAX_SHEETS_PER_WORKSPACE 6
+#define HIKARU_MAX_SHEETS (HIKARU_MAX_WORKSPACES * HIKARU_MAX_SHEETS_PER_WORKSPACE)
 #define HIKARU_MAX_VIEWS 128
 #define HIKARU_MAX_OUTPUTS 8
 #define HIKARU_MAX_MARKS 64
@@ -77,6 +78,8 @@ struct hikaru_appearance {
     struct hikaru_color urgent;
     /* Drawn on the focused view when it is wider than border_px. 0 draws none. */
     int focus_border_px;
+    /* Inside margin that starts a pointer resize. 0 leaves the edge to the client. */
+    int resize_edge_px;
     /* 0 snaps geometry. A positive value lerps position and then stops. */
     int animation_ms;
 };
@@ -165,12 +168,22 @@ enum hikaru_rule_arrangement {
     HIKARU_RULE_ARRANGE_FLOATING
 };
 
+/* Filters on a window rule. ANY matches a toplevel and a dialog. */
+enum hikaru_rule_type {
+    HIKARU_RULE_TYPE_ANY = 0,
+    HIKARU_RULE_TYPE_NORMAL,
+    HIKARU_RULE_TYPE_DIALOG
+};
+
 struct hikaru_window_rule {
     char app_id[HIKARU_TITLE_LEN];
+    /* Empty matches any title. Otherwise a case-sensitive substring. */
+    char title[HIKARU_TITLE_LEN];
     char workspace[HIKARU_NAME_LEN];
     /* -1 leaves the sheet alone. Otherwise a 0-based ordinal in the workspace. */
     int sheet_ordinal;
     enum hikaru_rule_arrangement arrangement;
+    enum hikaru_rule_type type;
 };
 
 enum hikaru_shortcut_inhibit {
@@ -230,6 +243,8 @@ struct hikaru_view {
     /* Membership survives hide. Stashed views are omitted from layout. */
     bool scratchpad_member;
     bool scratchpad_stashed;
+    /* Highest window-rule score already applied. -1 until the first match. */
+    int rule_match_score;
 };
 
 typedef enum hikaru_output_state {
@@ -263,6 +278,8 @@ struct hikaru_output_config {
     int x;
     int y;
     bool custom_position;
+    /* Desired variable refresh. A backend that cannot do it rejects the commit. */
+    bool adaptive_sync;
 };
 
 struct hikaru_box {
@@ -330,6 +347,7 @@ struct hikaru_output {
     struct hikaru_output_config pending;
     uint64_t config_serial;
     bool powered;
+    bool adaptive_sync;
 };
 
 struct hikaru_mark {
@@ -381,7 +399,31 @@ enum hikaru_action_type {
     HIKARU_ACTION_MOVE_DIR,
     HIKARU_ACTION_EXEC,
     HIKARU_ACTION_SCRATCHPAD,
-    HIKARU_ACTION_LAYOUT
+    HIKARU_ACTION_LAYOUT,
+    HIKARU_ACTION_FOCUS_URGENT,
+    HIKARU_ACTION_FOCUS_BACK,
+    HIKARU_ACTION_WORKSPACE_BACK,
+    HIKARU_ACTION_FOCUS_OUTPUT,
+    /* Focus the view under the pointer when focus_follows_mouse is set. */
+    HIKARU_ACTION_POINTER_FOCUS,
+    HIKARU_ACTION_SHEET_NEXT,
+    HIKARU_ACTION_SHEET_PREVIOUS,
+    HIKARU_ACTION_WORKSPACE_NEXT,
+    HIKARU_ACTION_WORKSPACE_PREVIOUS,
+    HIKARU_ACTION_GROUP_NEXT,
+    HIKARU_ACTION_GROUP_ONLY,
+    HIKARU_ACTION_GROUP_CONSUME
+};
+
+/* Classified from a completed swipe. Pinch and hold use the later values. */
+enum hikaru_gesture_direction {
+    HIKARU_GESTURE_NONE = 0,
+    HIKARU_GESTURE_LEFT,
+    HIKARU_GESTURE_RIGHT,
+    HIKARU_GESTURE_UP,
+    HIKARU_GESTURE_DOWN,
+    HIKARU_GESTURE_IN,
+    HIKARU_GESTURE_OUT
 };
 
 struct hikaru_action {
@@ -447,8 +489,19 @@ typedef struct hikaru_state {
     /* -1 when unset. A shown scratchpad restores this view id on hide. */
     int scratchpad_return_id;
     int scratchpad_recent_id;
+    /* -1 when unset. focus-back toggles to this view id. */
+    int focus_return_id;
+    /* -1 when unset. workspace-back toggles to this workspace index. */
+    int workspace_return_index;
     /* 0 leaves gamma to an external client. Otherwise kelvin, 1000..25000. */
     int gamma_temperature;
+    /* When set, pointer motion focuses the view under the cursor. */
+    bool focus_follows_mouse;
+    /* Local clock window. Outside it the effective temperature is 6500. */
+    bool night_light;
+    int night_light_from;
+    int night_light_to;
+    int night_light_temperature;
     bool allow_tearing;
     enum hikaru_blur blur;
     int selection_client_id;
@@ -486,14 +539,25 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
 int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
-/* Focused views use focus_border_px when it is wider than border_px. */
+/* Focused views use focus_border_px when it is wider than border_px.
+ * A non-normal mode draws at least one pixel on a focused view that is large enough. */
 int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
     int outer_width, int outer_height);
+/* Edges of an inside margin. A window smaller than twice the margin returns none. */
+uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry,
+    double x, double y, int margin);
+/* Horizontal when |dx| is larger. Below 15 logical pixels on both axes is none. */
+enum hikaru_gesture_direction hikaru_gesture_direction(double dx, double dy);
 struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     int elapsed_ms, int duration_ms);
 /* Writes a color-temperature ramp. 6500 is near identity. 1000 is red. */
 bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     size_t size, int temperature);
+/* minute_of_day is 0..1439. Night light off returns gamma_temperature.
+ * Inside the window returns night_light_temperature. Outside returns 6500. */
+int hikaru_effective_gamma_temperature(const struct hikaru_state *state, int minute_of_day);
+/* Milliseconds until the next night-light boundary. -1 when the schedule is off. */
+int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_day, int second);
 /* Fullscreen video or game on this output, and only when allow_tearing is set. */
 bool hikaru_tearing_wanted(const struct hikaru_state *state, int output_id);
 bool hikaru_state_view_size(struct hikaru_state *state, int view_id, int width, int height,
@@ -511,7 +575,9 @@ bool hikaru_state_view_minimize(struct hikaru_state *state, int view_id, bool mi
     struct hikaru_change_set *changes);
 bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int content_type,
     struct hikaru_change_set *changes);
-bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title);
+/* `changes` may be NULL. A more specific window rule is applied when the title changes. */
+bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char *title,
+    struct hikaru_change_set *changes);
 bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const char *app_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_set_output_serial(struct hikaru_state *state, int output_id, const char *serial);

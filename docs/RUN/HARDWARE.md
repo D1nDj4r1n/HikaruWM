@@ -52,6 +52,14 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off Ghostty unless Firefox was the launched client
 28. [ ] `output CONNECTOR serial SERIAL` still applies after the cable moves to another connector. A different panel on the old connector does not inherit that mode
 29. [ ] `pointer-accel` and `pointer-accel-profile flat` change a mouse and a touchpad. `shortcuts-inhibit fullscreen` lets a fullscreen client take Super and leaves Super to Hikaru otherwise
+30. [ ] `output DP-1 adaptive-sync on` enables variable refresh on a monitor that supports it. A panel that does not support it keeps the previous mode and logs the rejection
+31. [ ] With `border 0` and `resize-edge 4`, a left-button drag on the inside edge of a floating window resizes it. The same drag on a tiled terminal is a client click. Super+left drag still moves
+32. [ ] `window-rule firefox title Picture-in-Picture floating` floats that window and does not move an ordinary Firefox window that already matched a weaker rule
+33. [ ] Changing `xkb-layout` to an installed layout and reloading updates the keymap without restarting the session. A layout name that does not exist is rejected and the previous keymap remains
+34. [ ] Super+Ctrl+n wraps sheets. Super+Ctrl+g walks groups. Super+Ctrl+Shift+g hides the other groups. Super+Ctrl+Shift+v joins the focused window to the previous window's group and does not invent one
+35. [ ] Entering move, mark, group, sheet, or workspace mode with `border 0` draws a one-pixel urgent frame on the focused window and none on the others
+36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
+37. [ ] With mako installed, `notify-send hikaru hello` appears on the focused output in the session colors. Super+Shift+n dismisses it. The same notification is not visible while the session is locked. A missing mako is one autostart log line and Hikaru still runs
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from
@@ -141,6 +149,9 @@ only in a nested session that must not suspend the host.
 These follow ADR 0011. None of them has a physical run.
 
 - [ ] Super+Alt+s, t, f, g, and c select split, stack, full, grid, and scroll on the focused sheet
+- [ ] Super+u focuses an urgent window on another workspace and leaves the other windows where they are
+- [ ] Super+` returns to the previously focused view, and Super+Shift+` returns to the previous workspace
+- [ ] Super+Ctrl+] and Super+Ctrl+[ focus the other output without moving the focused view
 - [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
 - [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
 - [ ] `focus-border 1` with `border 0` draws only on the focused view
@@ -152,6 +163,11 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] An `input` line for one device name changes that device and leaves another pointer alone
 - [ ] `animation-ms 0` does not schedule frames while the desktop is idle
 - [ ] `blur dim` only changes unfocused window opacity
+- [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
+- [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
+- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; Escape drops it inside the output
+- [ ] With `focus-follows-mouse on`, moving the pointer onto a window focuses it, and a held button does not
+- [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 
 ## PowerTOP
 

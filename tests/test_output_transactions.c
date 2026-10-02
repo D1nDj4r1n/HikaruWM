@@ -175,7 +175,7 @@ int main(void) {
     assert(trace.tests == 0 && trace.commits == 0 && probe.notifications == 0);
     assert(memcmp(&core, &snapshot, sizeof(core)) == 0);
 
-    /* Do not report ignored adaptive-sync changes as applied. */
+    /* An unsupported adaptive-sync enable is rejected before a backend test. */
     config = request(first, second);
     head = wl_container_of(config->heads.prev, head, link);
     head->state.adaptive_sync_enabled = true;

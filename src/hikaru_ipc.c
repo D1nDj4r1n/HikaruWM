@@ -119,6 +119,10 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_FOCUS_NEXT:
     case HIKARU_ACTION_FOCUS_PREVIOUS:
     case HIKARU_ACTION_FOCUS_DIR:
+    case HIKARU_ACTION_FOCUS_URGENT:
+    case HIKARU_ACTION_FOCUS_BACK:
+    case HIKARU_ACTION_WORKSPACE_BACK:
+    case HIKARU_ACTION_FOCUS_OUTPUT:
     case HIKARU_ACTION_MOVE_DIR:
     case HIKARU_ACTION_CLOSE:
     case HIKARU_ACTION_STOP:
@@ -133,6 +137,13 @@ static bool ipc_action_allowed(enum hikaru_action_type type) {
     case HIKARU_ACTION_MARK_CLEAR:
     case HIKARU_ACTION_GROUP_ASSIGN:
     case HIKARU_ACTION_GROUP_TOGGLE:
+    case HIKARU_ACTION_GROUP_NEXT:
+    case HIKARU_ACTION_GROUP_ONLY:
+    case HIKARU_ACTION_GROUP_CONSUME:
+    case HIKARU_ACTION_SHEET_NEXT:
+    case HIKARU_ACTION_SHEET_PREVIOUS:
+    case HIKARU_ACTION_WORKSPACE_NEXT:
+    case HIKARU_ACTION_WORKSPACE_PREVIOUS:
     case HIKARU_ACTION_LAYOUT_CYCLE:
     case HIKARU_ACTION_LAYOUT:
     case HIKARU_ACTION_TOGGLE_FLOAT:
@@ -170,7 +181,9 @@ static bool ipc_parse_user_action(const char *verb, const char *argument, struct
     if (strcmp(verb, "sheet") == 0 || strcmp(verb, "workspace") == 0 ||
         strcmp(verb, "move-sheet") == 0 || strcmp(verb, "move-workspace") == 0) {
         int ordinal = 0;
-        if (!ipc_parse_count(argument, 1, 9, &ordinal)) {
+        const int maximum = (strcmp(verb, "sheet") == 0 || strcmp(verb, "move-sheet") == 0) ?
+            HIKARU_MAX_SHEETS_PER_WORKSPACE : HIKARU_MAX_WORKSPACES;
+        if (!ipc_parse_count(argument, 1, maximum, &ordinal)) {
             return false;
         }
         action->target_id = ordinal - 1;
@@ -244,7 +257,8 @@ static bool ipc_set_output_enabled(hikaru_state *core, struct hikaru_output_adap
         .enabled = enabled,
         .x = core->outputs[index].layout_x,
         .y = core->outputs[index].layout_y,
-        .custom_position = core->outputs[index].layout_explicit
+        .custom_position = core->outputs[index].layout_explicit,
+        .adaptive_sync = core->outputs[index].adaptive_sync
     };
     struct hikaru_change_set changes;
     if (!hikaru_state_prepare_output(core, output_id, &config, &changes)) {
@@ -384,8 +398,9 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {
         const int view_id = core->focus.view_index >= 0 ? core->views[core->focus.view_index].id : -1;
-        APPEND("output=%d workspace=%d sheet=%d view=%d\nOK\n",
-            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, view_id);
+        APPEND("output=%d workspace=%d sheet=%d view=%d back=%d workspace_back=%d\nOK\n",
+            core->focus.output_id, core->focus.workspace_index, core->focus.sheet_index, view_id,
+            core->focus_return_id, core->workspace_return_index);
     } else if (strcmp(command, "workspaces") == 0) {
         for (int index = 0; index < core->workspace_count; ++index) {
             APPEND("workspace id=%d name=%s last_sheet=%d\n",
