@@ -1854,7 +1854,8 @@ static int test_input_client(const char *socket, int control) {
     /* Split layout places the second tiled view in the right column; the test
      * client commits a 64x64 buffer, so aim at that buffer rather than the
      * historical floating cascade. */
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
+    const int grab_x = reply.pointer_x, grab_y = reply.pointer_y;
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
@@ -1862,9 +1863,15 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 500, .y = 400 });
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -367, .y = -567 });
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.pointer_buttons == 1 && second.pointer_releases == 1);
+    /* The excursion is clamped at the output edge; return to the saved point. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION,
+        .x = (double)(grab_x - reply.pointer_x), .y = (double)(grab_y - reply.pointer_y) });
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(second.pointer_surface == second_window.surface);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_AXIS });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
