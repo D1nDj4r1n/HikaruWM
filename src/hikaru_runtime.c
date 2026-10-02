@@ -1,3 +1,6 @@
+/* Session process. main() builds Core, then the adapters, then blocks in
+ * wl_display_run. Step-by-step reading notes: docs/ARC/INTERN-READING.md.
+ */
 #include "hikaru_core.h"
 #include "hikaru_config.h"
 #include "hikaru_output.h"
@@ -233,6 +236,11 @@ static bool runtime_directory_is_valid(void) {
         (directory.st_mode & 0077) == 0;
 }
 
+/* Order is fixed: arguments, private runtime directory, Core, config,
+ * Wayland display, backend, renderer, outputs, shell, lock, input, socket,
+ * autostart, control socket, then the event loop. goto fail shares one
+ * cleanup path. runtime_finish releases only what the flags say exists.
+ */
 int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts("Hikaru " HIKARU_VERSION);

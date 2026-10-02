@@ -1,3 +1,6 @@
+/* Local control socket. Same user only. Commands are a fixed list.
+ * action cannot run a shell. See docs/ARC/INTERN-READING.md section 3 step 18.
+ */
 #define _GNU_SOURCE
 #include "hikaru_ipc.h"
 #include "hikaru_shell.h"

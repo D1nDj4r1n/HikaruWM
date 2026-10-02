@@ -1,3 +1,6 @@
+/* Realises Core output state on wlroots: hotplug, modes, power, frames.
+ * Does not decide policy. Reading order: docs/ARC/INTERN-READING.md section 4.
+ */
 #include "hikaru_output.h"
 #include "hikaru_config.h"
 

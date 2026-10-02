@@ -1,3 +1,6 @@
+/* Client surfaces and the scene. Turns Wayland roles into Core views, then
+ * reconciles the scene from a change set. See docs/ARC/INTERN-READING.md section 5.
+ */
 #include "hikaru_shell.h"
 #include "hikaru_lock.h"
 #include "hikaru_xwayland.h"

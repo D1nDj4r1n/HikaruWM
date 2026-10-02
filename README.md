@@ -246,6 +246,7 @@ installed wallpaper path.
 | --- | --- |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |
 | [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md) | What the tree implements today |
+| [docs/ARC/INTERN-READING.md](docs/ARC/INTERN-READING.md) | Read the C in the order the session starts |
 | [docs/DES/DAILY-DRIVER.md](docs/DES/DAILY-DRIVER.md) | Daily-use acceptance plan |
 | [docs/DES/PROTOCOLS.md](docs/DES/PROTOCOLS.md) | Protocol matrix |
 | [docs/DES/SESSION-POWER.md](docs/DES/SESSION-POWER.md) | Idle, lock, and display power |

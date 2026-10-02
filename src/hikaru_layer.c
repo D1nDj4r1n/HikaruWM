@@ -1,3 +1,7 @@
+/* wlr-layer-shell clients: bars and backgrounds other programs create.
+ * They are scene nodes, disabled while locked. Hikaru does not draw a panel.
+ * See docs/ARC/INTERN-READING.md section 7.
+ */
 #include "hikaru_shell.h"
 
 #include <stdlib.h>

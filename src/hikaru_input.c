@@ -1,3 +1,7 @@
+/* Devices to actions. A key is a keysym plus modifiers, then either a mode
+ * symbol or a binding. Unmatched keys go to the focused client.
+ * See docs/ARC/INTERN-READING.md section 6.
+ */
 #include "hikaru_input.h"
 #include "hikaru_lock.h"
 

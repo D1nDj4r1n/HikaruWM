@@ -1,3 +1,7 @@
+/* Policy state. Views, focus, layout, and actions live here. This file does
+ * not include wlroots. Adapters call these functions and then reconcile.
+ * Reading order: docs/ARC/INTERN-READING.md section 2, then section 5.
+ */
 #include "hikaru_core.h"
 
 #include <limits.h>
