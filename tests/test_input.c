@@ -186,12 +186,13 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         break;
     case TEST_INPUT_SWIPE: {
         assert(runtime->pointer_alive && runtime->input.cursor != NULL);
+        assert(request.code >= 2);
         struct wlr_pointer_swipe_begin_event begin = {
-            .pointer = &runtime->pointer, .time_msec = 100, .fingers = 3
+            .pointer = &runtime->pointer, .time_msec = 100, .fingers = request.code
         };
         wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_begin, &begin);
         struct wlr_pointer_swipe_update_event update = {
-            .pointer = &runtime->pointer, .time_msec = 110, .fingers = 3, .dx = 24, .dy = 0
+            .pointer = &runtime->pointer, .time_msec = 110, .fingers = request.code, .dx = 24, .dy = 0
         };
         wl_signal_emit_mutable(&runtime->input.cursor->events.swipe_update, &update);
         struct wlr_pointer_swipe_end_event end = {

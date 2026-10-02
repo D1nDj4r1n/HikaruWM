@@ -787,7 +787,7 @@ static void swipe_begin(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture
     (void)serial;
     (void)time;
     (void)surface;
-    assert(fingers == 3);
+    assert(fingers == 2);
     client->swipe_begins += 1;
 }
 
@@ -1579,7 +1579,7 @@ static int test_input_client(const char *socket, int control) {
     send_key(control, 0, KEY_TAB, true);
     send_key(control, 0, KEY_TAB, false);
     send_key(control, 0, KEY_LEFTMETA, false);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 2 });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(wl_display_roundtrip(lock_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
@@ -1789,7 +1789,11 @@ static int test_input_client(const char *socket, int control) {
         zwp_pointer_gestures_v1_get_swipe_gesture(first.gestures, first.pointer);
     assert(zwp_pointer_gesture_swipe_v1_add_listener(swipe, &swipe_listener, &first) == 0);
     assert(wl_display_roundtrip(first_display) >= 0);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 2 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
+    /* The default three-finger workspace/sheet bindings consume the entire swipe. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 3 });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
     zwp_pointer_gesture_swipe_v1_destroy(swipe);
