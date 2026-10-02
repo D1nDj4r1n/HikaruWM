@@ -1,0 +1,6 @@
+#!/bin/sh
+# Example only. Meson does not install this over /etc/rc.suspend.
+# If devd already runs /etc/rc.suspend on ACPI Suspend, copy this file
+# there, or call hikaru-lock-before-suspend from the existing script.
+# Do not add a second devd notify that also acknowledges sleep.
+exec hikaru-lock-before-suspend

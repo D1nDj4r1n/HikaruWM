@@ -5,7 +5,7 @@
 #include "hikaru_input.h"
 #include "hikaru_lock.h"
 
-#include <linux/input-event-codes.h>
+#include "hikaru_evdev.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

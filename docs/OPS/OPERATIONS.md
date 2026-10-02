@@ -4,7 +4,9 @@ Date: 2026-09-21
 
 ## Build
 
-See [README.md](../../README.md). Development matrix:
+See [README.md](../../README.md). `scripts/hikaru-install` is the checkout
+installer for Arch, Debian, Void, and FreeBSD. It does not upgrade the
+system and does not enable services. Development matrix:
 
 ```bash
 meson setup build --buildtype=debug
@@ -35,6 +37,10 @@ Build dependencies are the development files for Wayland 1.24 or newer, wlroots
 0.20.2 or newer before 0.21, pixman 0.43 or newer, libxkbcommon 1.8 or newer,
 and libinput, plus Meson and Ninja. Arch's package name follows that
 distribution's soname split.
+
+FreeBSD uses the same pkg-config names and seatd instead of logind. The
+runbook is [docs/RUN/FREEBSD.md](../RUN/FREEBSD.md). It is not a FreeBSD
+boot record.
 
 Session programs, installed by the user and not by `meson install`:
 

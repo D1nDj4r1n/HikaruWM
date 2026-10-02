@@ -3,7 +3,9 @@
 Hikaru 0.1.0 is a small, keyboard-first Wayland compositor for daily work
 with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
-backend, scene, and renderer realize that state.
+backend, scene, and renderer realize that state. A FreeBSD build uses seatd
+instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+It has not been booted here.
 
 Ghostty is the intended terminal and the primary compatibility target. Hikaru
 does not ship a terminal, a launcher, or a desktop environment. Those programs
@@ -76,6 +78,13 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
+
+From a checkout, `scripts/hikaru-install` installs the build packages and
+runs that Meson sequence on Arch, Debian, Void, and FreeBSD. It refuses an
+unversioned wlroots and does not enable a display manager, seatd, or a sleep
+hook. `--user-config` copies the sample only when `~/.config/hikaru/hikaru.conf`
+is absent. `--dry-run` prints the commands. Details are in the script's
+`--help`.
 
 ## Run without a display
 
@@ -255,6 +264,7 @@ installed wallpaper path.
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |
+| [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md) | FreeBSD build and seatd session |
 | [docs/SEC/CONTROLS.md](docs/SEC/CONTROLS.md) | Security controls |
 
 ## Validation builds
