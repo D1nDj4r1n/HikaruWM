@@ -969,7 +969,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
      * A desktop monitor rotated on a stand does not report that transform.
      * A matching output profile overlays mode, position, scale, transform,
      * enable, adaptive-sync, and workspace onto this base. Omitted fields,
-     * including adaptive sync, stay as detected. */}
+     * including adaptive sync, stay as detected. */
     float scale = output->scale;
     if (!(scale >= 0.25f && scale <= 8.0f)) {
         scale = 1.0f;

@@ -1602,7 +1602,7 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     }
 }
 
-static bool surface_is_fullscreen(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface) {
+static bool surface_is_fullscreen(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface) {
     struct hikaru_surface_tree tree;
     const int surface_id = hikaru_shell_surface_id(adapter, surface);
     if (surface_id < 0 || !hikaru_state_surface_tree(adapter->core, surface_id, &tree)) {
