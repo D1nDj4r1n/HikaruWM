@@ -76,8 +76,8 @@ test_output = executable(
 test('headless output lifecycle', test_output, timeout: 15)
 
 test_output_transactions = executable('test_output_transactions', 'test_output_transactions.c',
-  dependencies: [hikaru_dep, hikaru_config_dep, wayland_server_dep, wlroots_dep, pixman_dep],
-  c_args: hikaru_wlroots_args + ['-UNDEBUG'])
+  dependencies: hikaru_output_dep,
+  c_args: ['-UNDEBUG'])
 test('output configuration rollback', test_output_transactions, timeout: 15)
 
 test_processes = executable('test_processes', 'test_processes.c',

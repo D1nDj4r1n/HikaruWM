@@ -3,6 +3,7 @@
  * commits and rollbacks use wlroots. No physical multi-head atomicity is claimed. */
 #include <assert.h>
 #include <signal.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <wlr/backend/headless.h>
@@ -145,6 +146,25 @@ int main(void) {
     struct wlr_output *first = wlr_headless_add_output(backend, 800, 600);
     struct wlr_output *second = wlr_headless_add_output(backend, 1024, 768);
     assert(first != NULL && second != NULL && core.output_count == 2);
+    /* Profile lookup and staging must use the real configuration library. */
+    struct hikaru_config profiles = {0};
+    profiles.output_profile_count = 1;
+    struct hikaru_output_profile *profile = &profiles.output_profiles[0];
+    snprintf(profile->name, sizeof(profile->name), "%s", first->name);
+    profile->has_mode = true;
+    profile->width = 900;
+    profile->height = 600;
+    profile->refresh_mhz = 60000;
+    profile->enabled = -1;
+    adapter.config = &profiles;
+    hikaru_output_apply_profiles(&adapter);
+    assert(!adapter.failed && first->width == 900 && core.outputs[0].width == 900);
+    assert(second->width == 1024 && core.outputs[1].width == 1024);
+    profile->width = 800;
+    hikaru_output_apply_profiles(&adapter);
+    assert(!adapter.failed && first->width == 800 && core.outputs[0].width == 800);
+    assert(hikaru_state_is_valid(&core));
+    adapter.config = NULL;
     struct layout_probe probe = {.changed.notify = observe_layout};
     wl_signal_add(&adapter.changed, &probe.changed);
     hikaru_state snapshot = core;
