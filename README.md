@@ -40,25 +40,68 @@ or portal inside Hikaru.
 
 ## Requirements
 
-Arch Linux is the supported host. The runtime needs wlroots `>=0.20.2,<0.21`
-through the `wlroots-0.20` pkg-config file, and Wayland `>=1.24`. Do not link
-Ubuntu `libwlroots-dev` (0.17) or an unversioned `wlroots.pc`.
-
-```bash
-sudo pacman -S --needed base-devel meson ninja pkgconf python \
-    wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols
-pkg-config --modversion wlroots-0.20
-python3 scripts/hikaru-preflight.py --profile build
-```
+The runtime needs wlroots `>=0.20.2,<0.21` through the `wlroots-0.20`
+pkg-config file, and Wayland `>=1.24`. Do not link Ubuntu `libwlroots-dev`
+(0.17) or an unversioned `wlroots.pc`. Arch is the host this tree was
+developed on. Debian, Void, and FreeBSD use the same `.pc` names.
 
 XWayland is a Meson feature (`-Dxwayland=auto|enabled|disabled`, default
 `auto`). A native Wayland build uses `-Dxwayland=disabled`. Optional X11 tests
 also need `xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and
-`xcb-util-wm`.
+`xcb-util-wm` (the Debian and Void names differ; the installer lists them).
 
-## Build and install
+## Installation
+
+From a checkout of this repository:
 
 ```bash
+sh scripts/hikaru-install --dry-run
+sh scripts/hikaru-install
+sh scripts/hikaru-install --user-config
+```
+
+`--dry-run` prints the package command and the Meson commands. It does not
+install anything. The real run:
+
+1. Detects Arch, Debian (including Ubuntu via `ID_LIKE`), Void, or FreeBSD.
+2. Installs the build packages. This is not a full system upgrade.
+3. Stops if `pkg-config` cannot see `wlroots-0.20` at `>=0.20.2` and `<0.21`.
+4. Runs `meson setup`, `meson compile`, `meson test`, and `meson install`.
+5. Does not enable a display manager, seatd, or a sleep hook.
+
+| System | wlroots package the script requests |
+| --- | --- |
+| Arch | `wlroots0.20` |
+| Debian | `libwlroots-0.20-dev` |
+| Void | `wlroots0.20-devel` |
+| FreeBSD | `wlroots020`, plus `evdev-proto` and `seatd` |
+
+Debian is not given the unversioned `libwlroots-dev`. On Ubuntu 24.04 that
+package is 0.17, and the installer stops before Meson if 0.20 is absent.
+FreeBSD installs `seatd` and does not enable it. Start seatd yourself before
+a DRM session. See [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+
+Useful options:
+
+```bash
+sh scripts/hikaru-install --prefix /usr/local
+sh scripts/hikaru-install --xwayland disabled
+sh scripts/hikaru-install --skip-packages
+sh scripts/hikaru-install --skip-tests
+sh scripts/hikaru-install --skip-install
+sh scripts/hikaru-install --help
+```
+
+`--user-config` copies a sample only when `~/.config/hikaru/hikaru.conf` does
+not exist yet. Linux receives `data/hikaru.conf` and `data/stasis.rune`.
+FreeBSD receives `data/hikaru.freebsd.conf` and `data/stasis.freebsd.rune`.
+An existing file is left in place.
+
+The same build by hand, after the packages are installed:
+
+```bash
+pkg-config --modversion wlroots-0.20
+python3 scripts/hikaru-preflight.py --profile build
 meson setup build/wlroots020 --buildtype=debug \
     -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
 meson compile -C build/wlroots020
@@ -71,20 +114,17 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend` | session helpers |
-| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune`, `etc/hikaru/mako/config` | sample config, idle policy, mako appearance |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend` | session helpers |
+| `etc/hikaru/hikaru.conf`, `etc/hikaru/hikaru.freebsd.conf` | Linux sample and FreeBSD sample |
+| `etc/hikaru/stasis.rune`, `stasis.desktop.rune`, `stasis.freebsd.rune` | idle plans |
+| `etc/hikaru/mako/config` | mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
-| `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
+| `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
-
-From a checkout, `scripts/hikaru-install` installs the build packages and
-runs that Meson sequence on Arch, Debian, Void, and FreeBSD. It refuses an
-unversioned wlroots and does not enable a display manager, seatd, or a sleep
-hook. `--user-config` copies the sample only when `~/.config/hikaru/hikaru.conf`
-is absent. `--dry-run` prints the commands. Details are in the script's
-`--help`.
+The example units and `freebsd-rc.suspend` are not enabled and are not copied
+over `/etc/rc.suspend`.
 
 ## Run without a display
 
