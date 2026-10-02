@@ -1190,12 +1190,6 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     xdg_toplevel_unset_fullscreen(dialog.toplevel);
     xdg_toplevel_set_maximized(dialog.toplevel);
     assert(wl_display_roundtrip(display) >= 0);
-    create_window(display, client, &popup, &parent, true, false);
-    map_window(display, &popup, popup_buffer, visible);
-    create_window(display, client, &nested, &popup, true, false);
-    map_window(display, &nested, popup_buffer, visible);
-    destroy_window(&nested, false);
-    destroy_window(&popup, false);
     wl_surface_attach(dialog.surface, NULL, 0, 0);
     wl_surface_commit(dialog.surface);
     assert(wl_display_roundtrip(display) >= 0);
@@ -1204,6 +1198,15 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     while (dialog.configures == before_remap) assert(wl_display_dispatch(display) >= 0);
     map_window(display, &dialog, buffer, visible);
     destroy_window(&dialog, false);
+    assert(wl_display_roundtrip(display) >= 0);
+    /* The maximized dialog occludes the parent's popups, so test their frames
+     * only after the parent is visible again. */
+    create_window(display, client, &popup, &parent, true, false);
+    map_window(display, &popup, popup_buffer, visible);
+    create_window(display, client, &nested, &popup, true, false);
+    map_window(display, &nested, popup_buffer, visible);
+    destroy_window(&nested, false);
+    destroy_window(&popup, false);
     destroy_window(&parent, false);
     assert(wl_display_roundtrip(display) >= 0);
     for (int cycle = 0; cycle < 20; ++cycle) {
@@ -1464,6 +1467,14 @@ static int test_input_client(const char *socket, int control) {
     struct wl_buffer *second_buffer = input_buffer(&second);
     create_window(second_display, &second, &second_window, NULL, false, false);
     map_window(second_display, &second_window, second_buffer, true);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view && first.keyboard_surface == first_window.surface);
+    assert(second.keyboard_surface == NULL && second.selection == NULL && second.primary_selection == NULL);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     const int second_view = reply.focus_view_id;
