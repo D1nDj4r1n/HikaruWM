@@ -1854,8 +1854,7 @@ static int test_input_client(const char *socket, int control) {
     /* Split layout places the second tiled view in the right column; the test
      * client commits a 64x64 buffer, so aim at that buffer rather than the
      * historical floating cascade. */
-    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
-    const int grab_x = reply.pointer_x, grab_y = reply.pointer_y;
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
