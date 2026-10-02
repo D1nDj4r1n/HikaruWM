@@ -1,3 +1,6 @@
+/* Controlled SHM screen copy. Fails while the lock is not NORMAL. Not a
+ * portal and not a secret capture path. See docs/ARC/INTERN-READING.md.
+ */
 #include "hikaru_shell.h"
 
 #include <drm_fourcc.h>

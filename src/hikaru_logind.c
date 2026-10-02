@@ -1,3 +1,7 @@
+/* login1 sleep delay and LockedHint. Hint is published only after Core is
+ * LOCKED. This file does not decide lock policy.
+ * See docs/ARC/INTERN-READING.md section 3 step 13.
+ */
 #include "hikaru_logind.h"
 
 #include <errno.h>

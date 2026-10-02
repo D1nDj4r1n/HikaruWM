@@ -1,3 +1,7 @@
+/* Optional X11 adapter. X surfaces become the same Core views as Wayland
+ * clients. Native Wayland does not call into this file.
+ * See docs/ARC/INTERN-READING.md section 3 step 14.
+ */
 #include "hikaru_xwayland.h"
 
 #include <stdio.h>

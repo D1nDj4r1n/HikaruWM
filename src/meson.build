@@ -1,15 +1,21 @@
 hikaru_inc = include_directories('.')
+# log and pow live in libm on glibc, not in libc. A static library does not
+# remember which shared libraries it needs. The dependency has to be listed
+# here or test_core and test_config fail to link under --no-undefined.
+libm_dep = meson.get_compiler('c').find_library('m')
 
 hikaru_core = static_library(
   'hikaru_core',
   'hikaru_core.c',
   include_directories: hikaru_inc,
+  dependencies: libm_dep,
   install: false
 )
 
 hikaru_dep = declare_dependency(
   include_directories: hikaru_inc,
-  link_with: hikaru_core
+  link_with: hikaru_core,
+  dependencies: libm_dep
 )
 
 wayland_server_dep = dependency('wayland-server', version: '>=1.24')

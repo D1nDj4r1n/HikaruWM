@@ -2085,6 +2085,7 @@ static void test_session_ergonomics(void) {
     assert(hikaru_pointer_resize_edges(&box, 9, 50, 4) == 0);
     assert(hikaru_pointer_resize_edges(&tiny, 1, 10, 4) == 0);
     assert(hikaru_pointer_resize_edges(&box, 12, 22, 0) == 0);
+    assert(hikaru_pointer_resize_edges(&box, 12, 50, INT_MAX) == 0);
     assert(hikaru_gesture_direction(20, 1) == HIKARU_GESTURE_RIGHT);
     assert(hikaru_gesture_direction(-20, 1) == HIKARU_GESTURE_LEFT);
     assert(hikaru_gesture_direction(1, -20) == HIKARU_GESTURE_UP);

@@ -1,3 +1,7 @@
+/* Policy state. Views, focus, layout, and actions live here. This file does
+ * not include wlroots. Adapters call these functions and then reconcile.
+ * Reading order: docs/ARC/INTERN-READING.md section 2, then section 5.
+ */
 #include "hikaru_core.h"
 
 #include <limits.h>
@@ -916,7 +920,12 @@ int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
 }
 
 uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry, double x, double y, int margin) {
-    if (geometry == NULL || margin <= 0 || geometry->width <= margin * 2 || geometry->height <= margin * 2) {
+    /* margin * 2 is signed arithmetic. A margin above INT_MAX/2 overflows,
+     * which is undefined. Refuse it before the multiply. A window no larger
+     * than twice the margin has no interior left, so the click stays with
+     * the client. */
+    if (geometry == NULL || margin <= 0 || margin > INT_MAX / 2 ||
+        geometry->width <= margin * 2 || geometry->height <= margin * 2) {
         return 0;
     }
     if (x < geometry->x || y < geometry->y ||
@@ -969,6 +978,22 @@ struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     return result;
 }
 
+/* Keep one colour channel inside 0..1. The black-body approximation can
+ * step outside that range; a later cast to 16-bit colour must not see it. */
+static double clamp_unit(double value) {
+    if (value < 0.0) {
+        return 0.0;
+    }
+    if (value > 1.0) {
+        return 1.0;
+    }
+    return value;
+}
+
+/* Approximate a black-body colour. log and pow are natural log and power
+ * from libm (meson links -lm). They are not part of the C language itself.
+ * Kelvin is clamped first so log is never given 0 or a negative number.
+ * Dividing by 100 matches the usual form of this approximation. */
 static void hikaru_temperature_rgb(int temperature, double *red, double *green, double *blue) {
     double kelvin = temperature;
     double channel;
@@ -988,12 +1013,9 @@ static void hikaru_temperature_rgb(int temperature, double *red, double *green, 
         *green = 1.129890860895294 * pow(channel - 60.0, -0.0755148492);
         *blue = 1.0;
     }
-    if (*red < 0.0) *red = 0.0;
-    if (*green < 0.0) *green = 0.0;
-    if (*blue < 0.0) *blue = 0.0;
-    if (*red > 1.0) *red = 1.0;
-    if (*green > 1.0) *green = 1.0;
-    if (*blue > 1.0) *blue = 1.0;
+    *red = clamp_unit(*red);
+    *green = clamp_unit(*green);
+    *blue = clamp_unit(*blue);
 }
 
 bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
@@ -1006,6 +1028,7 @@ bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     hikaru_temperature_rgb(temperature, &scale_r, &scale_g, &scale_b);
     for (size_t index = 0; index < size; ++index) {
         const double unit = (double)index / (double)(size - 1);
+        /* 65535, not 65536. The cast truncates. 65536.0 would become 0 in a uint16_t. */
         red[index] = (uint16_t)(unit * scale_r * 65535.0 + 0.5);
         green[index] = (uint16_t)(unit * scale_g * 65535.0 + 0.5);
         blue[index] = (uint16_t)(unit * scale_b * 65535.0 + 0.5);
@@ -1013,6 +1036,9 @@ bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     return true;
 }
 
+/* Minutes are 0..1439. A window that passes midnight has from > to, so it
+ * is active late in the day or early the next day. from == to is not a
+ * window. */
 static bool hikaru_night_light_active(int from_minute, int to_minute, int now_minute) {
     if (from_minute == to_minute || now_minute < 0 || now_minute > 1439) {
         return false;
@@ -1044,6 +1070,10 @@ int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_
         second < 0 || second > 59 || state->night_light_from == state->night_light_to) {
         return -1;
     }
+    /* Inside the window the next edge is "to". Outside it the next edge is
+     * "from". A negative distance means that edge is tomorrow, so add one day.
+     * The multiply uses long: delta * 60 * 1000 fits in 32-bit int here, but
+     * doing the minute math in long keeps the intermediate obvious. */
     target = hikaru_night_light_active(state->night_light_from, state->night_light_to, minute_of_day) ?
         state->night_light_to : state->night_light_from;
     delta = target - minute_of_day;

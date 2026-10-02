@@ -1,3 +1,7 @@
+/* Configuration is text parsed into structs. A failed parse does not change
+ * a running session. apply_state copies onto a candidate and publishes only
+ * when that candidate is valid. See docs/ARC/INTERN-READING.md section 3.
+ */
 #include "hikaru_config.h"
 
 #include <ctype.h>

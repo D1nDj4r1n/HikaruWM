@@ -1,3 +1,7 @@
+/* ext-session-lock-v1 adapter. Core owns the lock phase. This file shows
+ * only the lock surface while the session is not NORMAL.
+ * See docs/ARC/INTERN-READING.md section 3 step 13.
+ */
 #include "hikaru_lock.h"
 
 #include <stdio.h>

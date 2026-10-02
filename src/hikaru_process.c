@@ -1,3 +1,7 @@
+/* Child processes started by terminal, exec, and autostart. posix_spawn,
+ * not a shell. Shutdown reaps what this table still tracks.
+ * See docs/ARC/INTERN-READING.md section 3 step 8.
+ */
 #include "hikaru_process.h"
 
 #include <errno.h>
