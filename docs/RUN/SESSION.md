@@ -214,6 +214,25 @@ these scripts.
 See [session and power requirements](../DES/SESSION-POWER.md) and
 [the hardware checklist](HARDWARE.md).
 
+## Ly
+
+The installed session entry is `hikaru.desktop` (`Name=Hikaru`, `Exec=hikaru`,
+`DesktopNames=Hikaru`). Meson places it in `$prefix/share/wayland-sessions`.
+With the default prefix that path is `/usr/local/share/wayland-sessions`.
+
+Ly discovers Wayland sessions from `waylandsessions` in `/etc/ly/config.lua`,
+or in `/etc/ly/config.ini` on older builds. A packaged Ly uses
+`/usr/share/wayland-sessions`. Current Ly sets `XDG_SESSION_TYPE=wayland` for
+an entry in that directory. `/etc/ly/custom-sessions` is a custom session, and
+current Ly sets `XDG_SESSION_TYPE` to `unspecified` there (`tty` when
+`Terminal=true`).
+
+Run `hikaru-ly-session` as root after install. It copies the entry into the
+first `waylandsessions` directory and leaves Ly's configuration file unchanged.
+Ly loads the list at startup, so restart ly from another TTY, or reboot,
+before Hikaru shows in the menu. Ly's default `path` includes `/usr/local/bin`.
+The desktop entry omits `TryExec`. This repository did not start ly.
+
 ## Daily use
 
 1. Install compositor build packages from the README, including
