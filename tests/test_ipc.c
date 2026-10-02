@@ -81,7 +81,10 @@ static void test_ipc_commands(void) {
     assert(result > 0 && strstr(reply, "OK") != NULL);
     assert(hikaru_state_mark_view(&state, "b") == state.views[state.focus.view_index].id);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action layout-cycle", reply, sizeof(reply));
-    assert(result > 0);
+    assert(result > 0 && strstr(reply, "OK") != NULL);
+    assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_SCROLL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "action layout-cycle", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "OK") != NULL);
     assert(state.sheets[state.focus.sheet_index].layout == HIKARU_LAYOUT_SPLIT);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "action group-assign g", reply, sizeof(reply));
     assert(result > 0);

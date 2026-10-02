@@ -787,7 +787,7 @@ static void swipe_begin(void *data, struct zwp_pointer_gesture_swipe_v1 *gesture
     (void)serial;
     (void)time;
     (void)surface;
-    assert(fingers == 3);
+    assert(fingers == 2);
     client->swipe_begins += 1;
 }
 
@@ -1190,12 +1190,6 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     xdg_toplevel_unset_fullscreen(dialog.toplevel);
     xdg_toplevel_set_maximized(dialog.toplevel);
     assert(wl_display_roundtrip(display) >= 0);
-    create_window(display, client, &popup, &parent, true, false);
-    map_window(display, &popup, popup_buffer, visible);
-    create_window(display, client, &nested, &popup, true, false);
-    map_window(display, &nested, popup_buffer, visible);
-    destroy_window(&nested, false);
-    destroy_window(&popup, false);
     wl_surface_attach(dialog.surface, NULL, 0, 0);
     wl_surface_commit(dialog.surface);
     assert(wl_display_roundtrip(display) >= 0);
@@ -1204,6 +1198,15 @@ static void exercise_xdg(struct wl_display *display, struct test_client *client,
     while (dialog.configures == before_remap) assert(wl_display_dispatch(display) >= 0);
     map_window(display, &dialog, buffer, visible);
     destroy_window(&dialog, false);
+    assert(wl_display_roundtrip(display) >= 0);
+    /* The maximized dialog occludes the parent's popups, so test their frames
+     * only after the parent is visible again. */
+    create_window(display, client, &popup, &parent, true, false);
+    map_window(display, &popup, popup_buffer, visible);
+    create_window(display, client, &nested, &popup, true, false);
+    map_window(display, &nested, popup_buffer, visible);
+    destroy_window(&nested, false);
+    destroy_window(&popup, false);
     destroy_window(&parent, false);
     assert(wl_display_roundtrip(display) >= 0);
     for (int cycle = 0; cycle < 20; ++cycle) {
@@ -1466,6 +1469,14 @@ static int test_input_client(const char *socket, int control) {
     map_window(second_display, &second_window, second_buffer, true);
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    assert(reply.focus_view_id == first_view && first.keyboard_surface == first_window.surface);
+    assert(second.keyboard_surface == NULL && second.selection == NULL && second.primary_selection == NULL);
+    send_key(control, 0, KEY_LEFTMETA, true);
+    send_key(control, 0, KEY_TAB, true);
+    send_key(control, 0, KEY_TAB, false);
+    send_key(control, 0, KEY_LEFTMETA, false);
+    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     const int second_view = reply.focus_view_id;
     assert(second_view != first_view && second.selection != NULL && first.keyboard_surface == NULL);
     assert(second.primary_selection != NULL);
@@ -1568,7 +1579,7 @@ static int test_input_client(const char *socket, int control) {
     send_key(control, 0, KEY_TAB, true);
     send_key(control, 0, KEY_TAB, false);
     send_key(control, 0, KEY_LEFTMETA, false);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 2 });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(wl_display_roundtrip(lock_display) >= 0);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
@@ -1778,7 +1789,11 @@ static int test_input_client(const char *socket, int control) {
         zwp_pointer_gestures_v1_get_swipe_gesture(first.gestures, first.pointer);
     assert(zwp_pointer_gesture_swipe_v1_add_listener(swipe, &swipe_listener, &first) == 0);
     assert(wl_display_roundtrip(first_display) >= 0);
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 2 });
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
+    /* The default three-finger workspace/sheet bindings consume the entire swipe. */
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_SWIPE, .code = 3 });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.swipe_begins == 1 && first.swipe_updates == 1 && first.swipe_ends == 1);
     zwp_pointer_gesture_swipe_v1_destroy(swipe);
