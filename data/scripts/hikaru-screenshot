@@ -11,7 +11,11 @@ fi
 mkdir -p "$dest"
 
 stamp=$(date +%Y%m%d-%H%M%S)
-ns=$(date +%N)
+# %N is a GNU date extension. FreeBSD date does not print nanoseconds.
+ns=$(date +%N 2>/dev/null || printf '%s' "$$")
+case "$ns" in
+    *[!0-9]*) ns=$$ ;;
+esac
 file="${dest}/hikaru-${stamp}-${ns}-$$.png"
 
 if ! command -v grim >/dev/null 2>&1; then

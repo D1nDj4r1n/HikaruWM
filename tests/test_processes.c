@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -29,7 +29,7 @@ static void drain(struct wl_event_loop *loop, struct hikaru_processes *processes
 }
 
 static void probe_child(void) {
-    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(hikaru_test_arm_parent_death());
     assert(getppid() == (pid_t)strtol(getenv("HIKARU_TEST_PARENT"), NULL, 10));
     alarm(10);
     sigset_t mask;

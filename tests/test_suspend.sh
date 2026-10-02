@@ -33,3 +33,17 @@ test ! -e "$root/lock-log"
 HIKARU_TEST_LOCK=locked "$helper"
 test "$(cat "$root/systemctl-out")" = "suspend"
 test ! -e "$root/lock-log"
+
+mkdir -p "$root/bin-acpi"
+ln -s "$root/bin/hikaructl" "$root/bin-acpi/hikaructl"
+cat > "$root/bin-acpi/acpiconf" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_SYSTEMCTL_OUT"
+exit 0
+EOF
+chmod 755 "$root/bin-acpi/acpiconf"
+rm -f "$root/systemctl-out"
+PATH="$root/bin-acpi" HIKARU_TEST_LOCK=locked "$helper"
+test "$(cat "$root/systemctl-out")" = "-s 3"
+PATH="$root/bin-acpi" HIKARU_TEST_LOCK=normal "$helper" && exit 1
+test "$(cat "$root/systemctl-out")" = "-s 3"

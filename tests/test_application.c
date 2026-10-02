@@ -5,12 +5,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <unistd.h>
 
 static void child_lifetime(pid_t parent) {
-    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(hikaru_test_arm_parent_death());
     if (getppid() != parent) {
         _exit(127);
     }

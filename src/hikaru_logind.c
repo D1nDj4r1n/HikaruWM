@@ -244,7 +244,11 @@ bool hikaru_logind_init(struct hikaru_logind *logind, struct wl_display *display
         .request_lock = request_lock,
         .userdata = userdata
     };
+#if defined(__FreeBSD__)
+    fprintf(stderr, "Hikaru: no logind on FreeBSD; seatd owns the device seat. Sleep lock and LockedHint are off\n");
+#else
     fprintf(stderr, "Hikaru: built without libsystemd; lock-hint and delay inhibit are off\n");
+#endif
     return true;
 }
 

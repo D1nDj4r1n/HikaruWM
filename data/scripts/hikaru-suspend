@@ -9,15 +9,20 @@ if ! command -v hikaructl >/dev/null 2>&1; then
     echo "Hikaru: hikaructl is unavailable; refusing suspend" >&2
     exit 1
 fi
-if ! command -v systemctl >/dev/null 2>&1; then
-    echo "Hikaru: systemctl is unavailable; refusing suspend" >&2
-    exit 1
-fi
 
 security=$(hikaructl security) || exit 1
 case "$security" in
     *lock=locked*)
-        exec systemctl suspend
+        if command -v systemctl >/dev/null 2>&1; then
+            exec systemctl suspend
+        fi
+        # FreeBSD ACPI suspend-to-RAM. Still refused above unless Core is locked.
+        # There is no logind delay inhibit on this path.
+        if command -v acpiconf >/dev/null 2>&1; then
+            exec acpiconf -s 3
+        fi
+        echo "Hikaru: neither systemctl nor acpiconf is available; refusing suspend" >&2
+        exit 1
         ;;
 esac
 echo "Hikaru: session is not locked; refusing suspend" >&2
