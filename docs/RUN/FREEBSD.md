@@ -30,6 +30,18 @@ Install the ports or packages that provide those `.pc` files, plus `seatd`
 and the evdev headers (`dev/evdev/input-event-codes.h`). Start seatd before
 Hikaru. Do not start a second seat manager.
 
+From a checkout, `scripts/hikaru-install` installs these packages with
+`pkg`, then runs Meson. It does not enable seatd and it does not replace
+`/etc/rc.suspend`. `--dry-run` prints the commands. The same script covers
+Arch, Debian, and Void; this page is the FreeBSD session.
+
+```sh
+sh scripts/hikaru-install --dry-run
+sh scripts/hikaru-install
+```
+
+A manual build is the same Meson sequence:
+
 ```sh
 meson setup build --buildtype=debug -Dwarning_level=3 -Dwerror=true
 meson compile -C build

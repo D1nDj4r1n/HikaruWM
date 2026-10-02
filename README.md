@@ -79,6 +79,13 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 
 `meson install --destdir` stages the same tree without writing the real prefix.
 
+From a checkout, `scripts/hikaru-install` installs the build packages and
+runs that Meson sequence on Arch, Debian, Void, and FreeBSD. It refuses an
+unversioned wlroots and does not enable a display manager, seatd, or a sleep
+hook. `--user-config` copies the sample only when `~/.config/hikaru/hikaru.conf`
+is absent. `--dry-run` prints the commands. Details are in the script's
+`--help`.
+
 ## Run without a display
 
 ```bash
