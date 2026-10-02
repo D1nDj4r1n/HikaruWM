@@ -56,10 +56,15 @@ cat > "$root/bin/uwsm" <<'EOF'
 printf '%s\n' "$*" > "$HIKARU_UWSM_OUT"
 exit 0
 EOF
-chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm"
+cat > "$root/bin/mako" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_MAKO_OUT"
+exit 0
+EOF
+chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako"
 
 # Isolate from host/CI environment (GitHub runners may export INVOCATION_ID).
-unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_PGREP_MATCH INVOCATION_ID
+unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_MAKO_CONF HIKARU_PGREP_MATCH INVOCATION_ID
 export PATH="$root/bin:$PATH"
 export HOME=$root
 export XDG_CONFIG_HOME=$root/config
@@ -85,6 +90,7 @@ export WAYLAND_DISPLAY=wayland-test
 export HIKARU_WBG_OUT=$root/wbg-out
 export HIKARU_STASIS_OUT=$root/stasis-out
 export HIKARU_UWSM_OUT=$root/uwsm-out
+export HIKARU_MAKO_OUT=$root/mako-out
 printf 'image\n' > "$root/config/hikaru/wallpaper"
 cp "$stasis_conf" "$root/config/hikaru/stasis.rune"
 INVOCATION_ID=test-session "$autostart_helper"
@@ -145,6 +151,7 @@ printf 'image\n' > "$root/config/hikaru/wallpaper"
 rm -f "$root/wbg-out"
 PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/nowbg-err"
 grep -q 'wbg is unavailable' "$root/nowbg-err"
+grep -q 'mako is unavailable' "$root/nowbg-err"
 test ! -e "$root/wbg-out"
 
 export HIKARU_PGREP_MATCH="wbg stasis"
@@ -179,3 +186,25 @@ grep -q "wlopm --off '*'" "$desktop_conf"
 grep -q 'prepare_sleep_command None' "$desktop_conf"
 grep -vq 'hikaru-suspend' "$desktop_conf"
 grep -vq 'timeout 1200' "$desktop_conf"
+
+rm -f "$root/mako-out"
+printf 'installed\n' > "$root/mako-config"
+export HIKARU_MAKO_CONF=$root/mako-config
+"$autostart_helper"
+wait_for_file "$root/mako-out"
+test "$(cat "$root/mako-out")" = "-c $root/mako-config"
+
+unset HIKARU_MAKO_CONF
+mkdir -p "$root/config/mako"
+printf 'user\n' > "$root/config/mako/config"
+rm -f "$root/mako-out"
+"$autostart_helper"
+wait_for_file "$root/mako-out"
+test "$(cat "$root/mako-out")" = "-c $root/config/mako/config"
+
+export HIKARU_PGREP_MATCH="mako"
+rm -f "$root/mako-out"
+"$autostart_helper" 2>"$root/mako-skip"
+grep -q 'mako is already running' "$root/mako-skip"
+test ! -e "$root/mako-out"
+unset HIKARU_PGREP_MATCH

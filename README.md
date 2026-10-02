@@ -70,7 +70,7 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
 | `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend` | session helpers |
-| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune` | sample config, laptop idle policy, desktop idle policy |
+| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune`, `etc/hikaru/mako/config` | sample config, idle policy, mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
@@ -150,6 +150,7 @@ bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
 | Super+Ctrl+g | next group |
 | Super+Ctrl+Shift+g | show only the focused group, or show the others again |
 | Super+Ctrl+Shift+v | join the focused view to the previous view's group |
+| Super+Shift+n | dismiss one mako notification. Super+n still minimizes |
 | Super+Shift+m | request the locker |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
@@ -175,6 +176,9 @@ started by Super+Return or `exec`. Other new windows are marked urgent.
 `window-rule` places by `app_id`, and may also filter on a title substring
 or `type dialog`. `pointer-accel` is optional. `output NAME adaptive-sync on`
 requests variable refresh on that connector. `resize-edge` defaults to 4.
+Notifications are an external `mako` process started by `hikaru-autostart`.
+Hikaru does not implement `org.freedesktop.Notifications`. Super+Shift+n
+runs `makoctl dismiss`.
 `shortcuts-inhibit` defaults to `on`. `focus-follows-mouse` defaults to `on`:
 the view under the cursor takes the keyboard when no button is held.
 `Super+Alt+1..6` focuses the output already showing that workspace. Moving the

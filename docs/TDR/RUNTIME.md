@@ -367,8 +367,10 @@ one absolute path with no `..` segment, executed with `posix_spawn` (the kernel
 honors a shebang), or one unqualified basename. It runs once, after
 `WAYLAND_DISPLAY` is exported. The flag is set even when spawn fails, so reload
 does not start it again. Compiled defaults leave autostart empty. The sample
-configuration starts `hikaru-autostart` so a copied daily config launches wbg
-and Stasis after the Wayland socket exists. Missing helpers are logged.
+configuration starts `hikaru-autostart` so a copied daily config launches wbg,
+Stasis, and mako after the Wayland socket exists. Missing helpers are logged.
+Mako is not a compositor protocol. The dismiss command is an ordinary named
+`exec`.
 
 ## Directional focus, movement, and resize
 

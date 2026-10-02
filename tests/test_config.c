@@ -65,7 +65,7 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
-    assert(config.command_count == 8);
+    assert(config.command_count == 9);
     assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
     assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
@@ -73,6 +73,13 @@ static void test_defaults_and_parse(void) {
     assert(strcmp(config.commands[3].argv[2], "+5%") == 0);
     assert(strcmp(config.commands[4].argv[0], "brightnessctl") == 0);
     assert(strcmp(config.commands[4].argv[2], "5%-") == 0);
+    assert(strcmp(config.commands[8].name, "dismiss") == 0);
+    assert(strcmp(config.commands[8].argv[0], "makoctl") == 0);
+    assert(strcmp(config.commands[8].argv[1], "dismiss") == 0);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 8);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessDown, &action));
@@ -507,7 +514,12 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86AudioMute, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 7);
     assert(config.binding_count > 0 && config.binding_count < HIKARU_MAX_BINDINGS);
-    assert(config.command_count == 8);
+    assert(config.command_count == 9);
+    assert(strcmp(config.commands[8].argv[0], "makoctl") == 0);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_N, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 8);
+    assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
+    assert(action.type == HIKARU_ACTION_MINIMIZE);
     assert(config.appearance.focus_border_px == 1);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
