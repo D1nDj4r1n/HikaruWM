@@ -946,19 +946,77 @@ static struct hikaru_output_config hotplug_base_config(struct wlr_output *output
     };
 }
 
+/* Wayland lists are circular. wl_list_insert(pos, elm) places elm just after
+ * pos. outputs.prev is the last element, so inserting after it appends. */
+static void listen_to_output(struct hikaru_output_binding *binding) {
+    struct wlr_output *output = binding->output;
+    binding->frame.notify = handle_frame;
+    binding->commit.notify = handle_commit;
+    binding->present.notify = handle_present;
+    binding->request_state.notify = handle_request_state;
+    binding->destroy.notify = handle_destroy;
+    wl_signal_add(&output->events.frame, &binding->frame);
+    wl_signal_add(&output->events.commit, &binding->commit);
+    wl_signal_add(&output->events.present, &binding->present);
+    wl_signal_add(&output->events.request_state, &binding->request_state);
+    wl_signal_add(&output->events.destroy, &binding->destroy);
+    wl_list_insert(binding->adapter->outputs.prev, &binding->link);
+}
+
+/* An empty serial must be passed as NULL. hikaru_config_find_output treats
+ * a pointer and an empty string differently: only NULL means "no serial". */
+static const char *stored_serial(const struct hikaru_output *output) {
+    if (output->serial[0] == '\0') {
+        return NULL;
+    }
+    return output->serial;
+}
+
+static void activate_hotplug(struct hikaru_output_adapter *adapter,
+        struct hikaru_output_binding *binding, struct wlr_output *output) {
+    const struct hikaru_output_config config = hotplug_base_config(output);
+    const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
+    const struct hikaru_output_profile *profile = NULL;
+    struct hikaru_change_set changes;
+    if (output->serial != NULL && output->serial[0] != '\0') {
+        hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
+    }
+    if (adapter->config != NULL && output_index >= 0) {
+        profile = hikaru_config_find_output(adapter->config, output->name,
+            stored_serial(&adapter->core->outputs[output_index]));
+    }
+    /* A profile that commits returns here. A rejected profile falls through
+     * to the backend mode. adapter->failed means the session is already
+     * stopping, so a second commit would be noise. */
+    if (profile != NULL && output_index >= 0 &&
+        (apply_profile_config(adapter, output_index, &config, profile, true) || adapter->failed)) {
+        return;
+    }
+    if (profile != NULL) {
+        fprintf(stderr, "Hikaru: output %s profile was not applied; using the backend mode\n", output->name);
+    }
+    if (!hikaru_state_prepare_output(adapter->core, binding->output_id, &config, &changes) ||
+        !hikaru_output_reconcile(adapter, &changes)) {
+        fprintf(stderr, "Hikaru: output %d not activated; awaiting a valid configuration\n", binding->output_id);
+    }
+}
+
 static void handle_new_output(struct wl_listener *listener, void *data) {
-    /* wl_container_of recovers the struct that contains this listener.
-     * The listener is a member, not a pointer back to the adapter. */
+    /* The listener is a member of the adapter. wl_container_of walks back
+     * from the member's address to the start of that struct. It is not a
+     * pointer the signal stored for us. */
     struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, new_output);
     struct wlr_output *output = data;
+    struct hikaru_output_binding *binding;
     if (output == NULL || output->non_desktop || adapter->failed) {
         return;
     }
-    /* calloc zeroes the binding, so every pointer starts NULL and every
-     * listener link can be removed even if we fail before inserting it.
-     * One binding owns one backend output. release_binding frees it and
-     * drops the matching Core output. */
-    struct hikaru_output_binding *binding = calloc(1, sizeof(*binding));
+    /* calloc, not malloc: every pointer starts NULL and every counter starts
+     * at 0. free(NULL) is defined and does nothing, so the same cleanup works
+     * when the allocation itself failed. The || stops before detect_output
+     * when binding is NULL, so a failed allocation does not create a Core
+     * output that nothing owns. */
+    binding = calloc(1, sizeof(*binding));
     if (binding == NULL || !hikaru_state_detect_output(adapter->core, output->name)) {
         free(binding);
         fprintf(stderr, "Hikaru: unable to register output (capacity, identity, or allocation)\n");
@@ -967,6 +1025,9 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     binding->adapter = adapter;
     binding->output = output;
     binding->output_id = adapter->core->outputs[adapter->core->output_count - 1].id;
+    /* Init before any failure path. release_binding unlinks these. Removing
+     * a link that only points at itself is a no-op; removing one that was
+     * never initialised follows garbage. */
     wl_list_init(&binding->link);
     wl_list_init(&binding->frame.link);
     wl_list_init(&binding->commit.link);
@@ -988,42 +1049,13 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     }
     wlr_scene_node_set_enabled(&binding->background->node, false);
     wlr_scene_node_lower_to_bottom(&binding->background->node);
-    binding->frame.notify = handle_frame;
-    binding->commit.notify = handle_commit;
-    binding->present.notify = handle_present;
-    binding->request_state.notify = handle_request_state;
-    binding->destroy.notify = handle_destroy;
-    wl_signal_add(&output->events.frame, &binding->frame);
-    wl_signal_add(&output->events.commit, &binding->commit);
-    wl_signal_add(&output->events.present, &binding->present);
-    wl_signal_add(&output->events.request_state, &binding->request_state);
-    wl_signal_add(&output->events.destroy, &binding->destroy);
-    wl_list_insert(adapter->outputs.prev, &binding->link);
+    listen_to_output(binding);
     /* Keep the backend panel orientation. A portrait panel is often a landscape
      * mode plus a 90/270 transform; forcing NORMAL commits the picture sideways.
      * A desktop monitor rotated on a stand does not report that transform.
      * A matching output profile overlays mode, position, scale, transform,
      * enable, adaptive-sync, and workspace onto this base. */
-    const struct hikaru_output_config config = hotplug_base_config(output);
-    const int output_index = hikaru_state_output_index_from_id(adapter->core, binding->output_id);
-    if (output->serial != NULL && output->serial[0] != '\0') {
-        hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
-    }
-    const char *serial = output_index >= 0 && adapter->core->outputs[output_index].serial[0] != '\0' ?
-        adapter->core->outputs[output_index].serial : NULL;
-    const struct hikaru_output_profile *profile = adapter->config == NULL || output_index < 0 ?
-        NULL : hikaru_config_find_output(adapter->config, output->name, serial);
-    if (profile != NULL && output_index >= 0) {
-        if (apply_profile_config(adapter, output_index, &config, profile, true) || adapter->failed) {
-            return;
-        }
-        fprintf(stderr, "Hikaru: output %s profile was not applied; using the backend mode\n", output->name);
-    }
-    struct hikaru_change_set changes;
-    if (!hikaru_state_prepare_output(adapter->core, binding->output_id, &config, &changes) ||
-        !hikaru_output_reconcile(adapter, &changes)) {
-        fprintf(stderr, "Hikaru: output %d not activated; awaiting a valid configuration\n", binding->output_id);
-    }
+    activate_hotplug(adapter, binding, output);
 }
 
 static void handle_backend_destroy(struct wl_listener *listener, void *data) {
@@ -1042,18 +1074,11 @@ bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output
     if (index < 0) {
         return false;
     }
-    config = (struct hikaru_output_config){
-        .width = adapter->core->outputs[index].width,
-        .height = adapter->core->outputs[index].height,
-        .refresh_mhz = adapter->core->outputs[index].refresh_mhz,
-        .scale = adapter->core->outputs[index].scale,
-        .transform = adapter->core->outputs[index].transform,
-        .enabled = enabled,
-        .x = adapter->core->outputs[index].layout_x,
-        .y = adapter->core->outputs[index].layout_y,
-        .custom_position = adapter->core->outputs[index].layout_explicit,
-        .adaptive_sync = adapter->core->outputs[index].adaptive_sync
-    };
+    /* Copy the live configuration, then change only enablement. A handwritten
+     * initializer that forgets a field stores zero. adaptive_sync would turn
+     * off on the next commit. */
+    config = output_base_config(&adapter->core->outputs[index]);
+    config.enabled = enabled;
     if (!hikaru_state_prepare_output(adapter->core, output_id, &config, &changes)) {
         return false;
     }

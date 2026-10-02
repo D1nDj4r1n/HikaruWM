@@ -974,10 +974,22 @@ struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     return result;
 }
 
+/* Keep one colour channel inside 0..1. The black-body approximation can
+ * step outside that range; a later cast to 16-bit colour must not see it. */
+static double clamp_unit(double value) {
+    if (value < 0.0) {
+        return 0.0;
+    }
+    if (value > 1.0) {
+        return 1.0;
+    }
+    return value;
+}
+
 /* Approximate a black-body colour. log and pow are natural log and power
- * from libm (meson links -lm). They are not in the C core language.
- * Temperature is clamped before the call so log is never given 0 or a
- * negative number. Each channel is then clamped to 0..1. */
+ * from libm (meson links -lm). They are not part of the C language itself.
+ * Kelvin is clamped first so log is never given 0 or a negative number.
+ * Dividing by 100 matches the usual form of this approximation. */
 static void hikaru_temperature_rgb(int temperature, double *red, double *green, double *blue) {
     double kelvin = temperature;
     double channel;
@@ -997,12 +1009,9 @@ static void hikaru_temperature_rgb(int temperature, double *red, double *green, 
         *green = 1.129890860895294 * pow(channel - 60.0, -0.0755148492);
         *blue = 1.0;
     }
-    if (*red < 0.0) *red = 0.0;
-    if (*green < 0.0) *green = 0.0;
-    if (*blue < 0.0) *blue = 0.0;
-    if (*red > 1.0) *red = 1.0;
-    if (*green > 1.0) *green = 1.0;
-    if (*blue > 1.0) *blue = 1.0;
+    *red = clamp_unit(*red);
+    *green = clamp_unit(*green);
+    *blue = clamp_unit(*blue);
 }
 
 bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
@@ -1057,6 +1066,10 @@ int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_
         second < 0 || second > 59 || state->night_light_from == state->night_light_to) {
         return -1;
     }
+    /* Inside the window the next edge is "to". Outside it the next edge is
+     * "from". A negative distance means that edge is tomorrow, so add one day.
+     * The multiply uses long: delta * 60 * 1000 fits in 32-bit int here, but
+     * doing the minute math in long keeps the intermediate obvious. */
     target = hikaru_night_light_active(state->night_light_from, state->night_light_to, minute_of_day) ?
         state->night_light_to : state->night_light_from;
     delta = target - minute_of_day;
