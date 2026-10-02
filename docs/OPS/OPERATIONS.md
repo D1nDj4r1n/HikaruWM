@@ -4,7 +4,9 @@ Date: 2026-09-21
 
 ## Build
 
-See [README.md](../../README.md). Development matrix:
+See [README.md](../../README.md). `scripts/hikaru-install` is the checkout
+installer for Arch, Debian, Void, and FreeBSD. It does not upgrade the
+system and does not enable services. Development matrix:
 
 ```bash
 meson setup build --buildtype=debug
