@@ -1857,6 +1857,9 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 432, .y = 32 });
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_surface == second_window.surface);
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    const int second_pointer_x = reply.pointer_x;
+    const int second_pointer_y = reply.pointer_y;
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_PRESSED });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 500, .y = 400 });
@@ -1864,7 +1867,9 @@ static int test_input_client(const char *socket, int control) {
     assert(second.pointer_surface == second_window.surface);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
-    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = -367, .y = -567 });
+    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
+    input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION,
+        .x = second_pointer_x - reply.pointer_x, .y = second_pointer_y - reply.pointer_y });
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_AXIS });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
