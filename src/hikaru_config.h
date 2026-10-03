@@ -203,6 +203,10 @@ struct hikaru_config {
 void hikaru_config_defaults(struct hikaru_config *config);
 bool hikaru_config_parse(struct hikaru_config *config, const char *text);
 bool hikaru_config_load_path(struct hikaru_config *config, const char *path);
+/* The file hikaru_config_load reads, in its search order: HIKARU_CONFIG,
+ * XDG_CONFIG_HOME, ~/.config, then the system directory. False when none
+ * exists and the compiled defaults apply. */
+bool hikaru_config_find(char *path, size_t size);
 bool hikaru_config_load(struct hikaru_config *config);
 bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru_state *state);
 bool hikaru_config_can_reload(const struct hikaru_config *current, const struct hikaru_config *next);

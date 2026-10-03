@@ -66,6 +66,8 @@ test('headless runtime lifecycle', test_runtime,
   args: [hikaru_runtime], timeout: 30)
 test('runtime version', hikaru_runtime, args: ['--version'])
 test('runtime help', hikaru_runtime, args: ['--help'])
+test('configuration check', find_program('sh'),
+  args: [files('test_check_config.sh'), hikaru_runtime, meson.project_source_root()])
 test('hikaructl version', hikaructl, args: ['--version'])
 test('hikaructl help', hikaructl, args: ['--help'])
 

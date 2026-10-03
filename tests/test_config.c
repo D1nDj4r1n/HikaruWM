@@ -157,6 +157,14 @@ static void test_defaults_and_parse(void) {
     assert(!hikaru_config_parse(&config, "exec launcher /usr/bin/wmenu-run\n"));
     assert(!hikaru_config_parse(&config, "bind Super+a close\nbind Super+a close\n"));
     assert(strstr(config.error, "duplicate") != NULL);
+    /* Errors name the file line; comments and blank lines count. */
+    assert(!hikaru_config_parse(&config, "terminal foot\n\n# note\nbnd Super+x close\n"));
+    assert(strcmp(config.error, "line 4: unknown configuration key") == 0);
+    assert(!hikaru_config_parse(&config, "gap-inner 999"));
+    assert(strcmp(config.error, "line 1: gap-inner out of range") == 0);
+    /* A check after the last line has no single line to name. */
+    assert(!hikaru_config_parse(&config, "workspace main\nwindow-rule firefox workspace web\n"));
+    assert(strcmp(config.error, "window rule workspace is unknown") == 0);
     assert(hikaru_config_parse(&config,
         "exec notes ghostty -e nvim\n"
         "bind Super+e exec notes\n"));

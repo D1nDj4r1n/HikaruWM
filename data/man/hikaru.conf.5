@@ -25,6 +25,10 @@ by default) followed by
 Without any file, compiled defaults apply.
 A file that exists but is invalid is an error; a later location is not
 tried instead.
+Error messages name the line.
+.B "hikaru \-\-check"
+reports which file would be read and validates it without starting a
+session.
 The file must be a regular file of at most 64 KiB without NUL bytes.
 .PP
 The file is data.

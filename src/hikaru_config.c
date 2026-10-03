@@ -1091,7 +1091,9 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
     return true;
 }
 
-bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
+/* *line_number is the file line being parsed, or 0 once the line loop ends,
+ * so the caller can tell a line error from a whole-file one. */
+static bool parse_text(struct hikaru_config *config, const char *text, int *line_number) {
     hikaru_config_defaults(config);
     config->binding_count = 0;
     config->workspace_count = 0;
@@ -1100,6 +1102,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
     }
     char line[512];
     const char *cursor = text;
+    bool line_start = true;
     while (*cursor != '\0') {
         size_t length = 0;
         while (cursor[length] != '\0' && cursor[length] != '\n' && length + 1 < sizeof(line)) {
@@ -1108,6 +1111,9 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
         memcpy(line, cursor, length);
         line[length] = '\0';
         cursor += length;
+        /* An overlong line is read in pieces; they share one line number. */
+        *line_number += line_start ? 1 : 0;
+        line_start = *cursor == '\n';
         if (*cursor == '\n') {
             cursor += 1;
         }
@@ -1411,6 +1417,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             return fail_parse(config, "unknown configuration key");
         }
     }
+    *line_number = 0;
     if (config->workspace_count == 0) {
         hikaru_copy(config->workspaces[0], HIKARU_NAME_LEN, "default");
         config->workspace_count = 1;
@@ -1446,6 +1453,20 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
     return true;
 }
 
+bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
+    int line_number = 0;
+    if (parse_text(config, text, &line_number)) {
+        return true;
+    }
+    if (line_number > 0) {
+        char message[sizeof(config->error)];
+        if (snprintf(message, sizeof(message), "line %d: %s", line_number, config->error) > 0) {
+            hikaru_copy(config->error, sizeof(config->error), message);
+        }
+    }
+    return false;
+}
+
 bool hikaru_config_load_path(struct hikaru_config *config, const char *path) {
     /* A FIFO/device must not block the compositor during a reload. Check the
      * opened descriptor, not the path before opening (which can change). */
@@ -1479,38 +1500,50 @@ bool hikaru_config_load_path(struct hikaru_config *config, const char *path) {
     return ok;
 }
 
-bool hikaru_config_load(struct hikaru_config *config) {
+static bool readable_at(char *path, size_t size, const char *directory, const char *suffix) {
+    const int length = snprintf(path, size, "%s%s", directory, suffix);
+    return length > 0 && (size_t)length < size && access(path, R_OK) == 0;
+}
+
+bool hikaru_config_find(char *path, size_t size) {
+    if (path == NULL || size == 0) {
+        return false;
+    }
+    path[0] = '\0';
+    /* An explicit file is returned even when unreadable; loading reports why.
+     * One too long for path leaves it empty, which fails to open. */
     const char *explicit_path = getenv("HIKARU_CONFIG");
     if (explicit_path != NULL && explicit_path[0] != '\0') {
-        return hikaru_config_load_path(config, explicit_path);
+        if (strlen(explicit_path) < size) {
+            memcpy(path, explicit_path, strlen(explicit_path) + 1);
+        }
+        return true;
     }
-    char path[512];
     const char *config_home = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
-    if (config_home != NULL && snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", config_home) > 0 &&
-        access(path, R_OK) == 0) {
-        return hikaru_config_load_path(config, path);
+    if (config_home != NULL && readable_at(path, size, config_home, "/hikaru/hikaru.conf")) {
+        return true;
     }
-    if (home != NULL && snprintf(path, sizeof(path), "%s/.config/hikaru/hikaru.conf", home) > 0 &&
-        access(path, R_OK) == 0) {
-        return hikaru_config_load_path(config, path);
+    const char *home = getenv("HOME");
+    if (home != NULL && readable_at(path, size, home, "/.config/hikaru/hikaru.conf")) {
+        return true;
     }
     /* HIKARU_SYSCONFDIR replaces both system locations when it is set. */
     const char *system_dir = getenv("HIKARU_SYSCONFDIR");
     if (system_dir != NULL && system_dir[0] != '\0') {
-        const int length = snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", system_dir);
-        if (length > 0 && (size_t)length < sizeof(path) && access(path, R_OK) == 0) {
-            return hikaru_config_load_path(config, path);
-        }
-    } else {
+        return readable_at(path, size, system_dir, "/hikaru/hikaru.conf");
+    }
 #ifdef HIKARU_SYSCONFDIR
-        if (access(HIKARU_SYSCONFDIR "/hikaru/hikaru.conf", R_OK) == 0) {
-            return hikaru_config_load_path(config, HIKARU_SYSCONFDIR "/hikaru/hikaru.conf");
-        }
+    if (readable_at(path, size, HIKARU_SYSCONFDIR, "/hikaru/hikaru.conf")) {
+        return true;
+    }
 #endif
-        if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
-            return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
-        }
+    return readable_at(path, size, "/etc", "/hikaru/hikaru.conf");
+}
+
+bool hikaru_config_load(struct hikaru_config *config) {
+    char path[4096];
+    if (hikaru_config_find(path, sizeof(path))) {
+        return hikaru_config_load_path(config, path);
     }
     hikaru_config_defaults(config);
     config->error[0] = '\0';

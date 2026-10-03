@@ -237,6 +237,88 @@ static bool runtime_directory_is_valid(void) {
         (directory.st_mode & 0077) == 0;
 }
 
+/* True when name is an executable on PATH, or an executable absolute path. */
+static bool program_on_path(const char *name) {
+    if (name[0] == '/') {
+        return access(name, X_OK) == 0;
+    }
+    const char *search = getenv("PATH");
+    if (search == NULL || search[0] == '\0') {
+        search = "/bin:/usr/bin";
+    }
+    while (*search != '\0') {
+        const char *end = strchr(search, ':');
+        const size_t length = end != NULL ? (size_t)(end - search) : strlen(search);
+        char candidate[1024];
+        if (length > 0 && length < 512) {
+            const int written = snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, search, name);
+            if (written > 0 && (size_t)written < sizeof(candidate) && access(candidate, X_OK) == 0) {
+                return true;
+            }
+        }
+        if (end == NULL) {
+            break;
+        }
+        search = end + 1;
+    }
+    return false;
+}
+
+static void warn_missing(const char *path, const char *role, const char *program) {
+    if (program[0] != '\0' && !program_on_path(program)) {
+        fprintf(stderr, "%s: warning: %s program '%s' is not installed or not on PATH\n",
+            path, role, program);
+    }
+}
+
+/* hikaru --check [FILE]: validate the file the session would read, or FILE,
+ * the way startup does, without opening a display or any device. Missing
+ * programs are warnings: the session still starts and logs a failed launch. */
+static int check_configuration(const char *file) {
+    static struct hikaru_config config;
+    static hikaru_state core;
+    char path[4096];
+    if (file != NULL) {
+        if (strlen(file) >= sizeof(path)) {
+            fprintf(stderr, "hikaru: configuration path is too long\n");
+            return EXIT_FAILURE;
+        }
+        memcpy(path, file, strlen(file) + 1);
+    } else if (!hikaru_config_find(path, sizeof(path))) {
+        puts("hikaru: no configuration file found; the compiled defaults apply");
+        return EXIT_SUCCESS;
+    }
+    if (!hikaru_config_load_path(&config, path)) {
+        fprintf(stderr, "%s: %s\n", path, config.error);
+        return EXIT_FAILURE;
+    }
+    hikaru_state_init(&core);
+    if (!hikaru_config_apply_state(&config, &core)) {
+        fprintf(stderr, "%s: the values do not fit together\n", path);
+        return EXIT_FAILURE;
+    }
+    struct xkb_keymap *keymap = hikaru_input_build_keymap(&config);
+    if (keymap == NULL) {
+        fprintf(stderr, "%s: keyboard layout does not build: xkb-layout '%s' xkb-variant '%s' xkb-options '%s'\n",
+            path, config.xkb_layout, config.xkb_variant, config.xkb_options);
+        return EXIT_FAILURE;
+    }
+    xkb_keymap_unref(keymap);
+    warn_missing(path, "terminal", config.terminal);
+    warn_missing(path, "locker", config.locker);
+    char autostart[sizeof(config.autostart)];
+    memcpy(autostart, config.autostart, sizeof(autostart));
+    autostart[strcspn(autostart, " \t")] = '\0';
+    warn_missing(path, "autostart", autostart);
+    for (int index = 0; index < config.command_count; ++index) {
+        char role[64];
+        snprintf(role, sizeof(role), "exec %s", config.commands[index].name);
+        warn_missing(path, role, config.commands[index].argv[0]);
+    }
+    printf("%s: OK\n", path);
+    return EXIT_SUCCESS;
+}
+
 /* Order is fixed: arguments, private runtime directory, Core, config,
  * Wayland display, backend, renderer, outputs, shell, lock, input, socket,
  * autostart, control socket, then the event loop. goto fail shares one
@@ -247,9 +329,13 @@ int main(int argc, char **argv) {
         puts("Hikaru " HIKARU_VERSION);
         return EXIT_SUCCESS;
     }
+    if ((argc == 2 || argc == 3) && strcmp(argv[1], "--check") == 0) {
+        return check_configuration(argc == 3 ? argv[2] : NULL);
+    }
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
-        puts("Usage: hikaru [--help | --version]\n"
+        puts("Usage: hikaru [--help | --version | --check [FILE]]\n"
              "Wayland compositor. Requires a private XDG_RUNTIME_DIR.\n"
+             "--check validates the configuration file and exits.\n"
              "Default terminal is ghostty. Control the session with hikaructl.\n"
              "SIGINT/SIGTERM stop the session.");
         return EXIT_SUCCESS;

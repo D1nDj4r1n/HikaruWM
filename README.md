@@ -12,6 +12,10 @@ Ghostty is the intended terminal and the primary compatibility target. Hikaru
 does not ship a terminal, a launcher, or a desktop environment. Those programs
 stay outside the compositor.
 
+First time here? [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) explains Hikaru from
+zero, and [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) walks through
+the configuration file.
+
 ## Origin
 
 Hikaru is based on [Hikari](https://hikari.acmelabs.space/), a stacking Wayland
@@ -284,8 +288,14 @@ A real seat is described in [the session runbook](docs/RUN/SESSION.md).
 
 ## Configuration
 
+New to Hikaru? Read [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) (how Hikaru works
+and how to use it) and [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md)
+(the configuration file, step by step, with recipes).
+
 Configuration is data. Commands are unqualified names plus literal arguments.
-Nothing in the file is passed through a shell.
+Nothing in the file is passed through a shell. `hikaru --check [FILE]`
+validates the file a session would read (or FILE) without starting one;
+errors name the line.
 
 Search order:
 
@@ -436,6 +446,8 @@ installed wallpaper path.
 
 | Document | Subject |
 | --- | --- |
+| [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) | Start here: what Hikaru is, starting it, everyday keys |
+| [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) | The configuration file step by step, recipes, error messages |
 | `man hikaru`, `man hikaructl`, `man 5 hikaru.conf` | Installed manual pages (`data/man/`) |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |
 | [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md) | What the tree implements today |
