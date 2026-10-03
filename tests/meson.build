@@ -11,7 +11,7 @@ test_config = executable(
   'test_config',
   'test_config.c',
   dependencies: hikaru_config_dep,
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
+  c_args: posix_args + ['-UNDEBUG']
 )
 test('configuration parser', test_config,
   args: [meson.project_source_root() / 'data' / 'hikaru.conf'])
@@ -51,7 +51,7 @@ test_runtime = executable(
   session_lock_protocol_code,
   include_directories: hikaru_inc,
   dependencies: [dependency('wayland-client', version: '>=1.22'), xkb_dep],
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG']
+  c_args: posix_args + ['-UNDEBUG']
 )
 
 test('headless runtime lifecycle', test_runtime,
@@ -62,7 +62,7 @@ test('hikaructl version', hikaructl, args: ['--version'])
 test('hikaructl help', hikaructl, args: ['--help'])
 
 test_ctl_transport = executable('test_ctl_transport', 'test_ctl_transport.c',
-  c_args: ['-UNDEBUG', '-DHIKARU_VERSION="' + meson.project_version() + '"'])
+  c_args: posix_args + ['-UNDEBUG', '-DHIKARU_VERSION="' + meson.project_version() + '"'])
 test('hikaructl transport faults', test_ctl_transport)
 test('hikaructl Unix stream replies', find_program('python3'),
   args: [files('test_ctl.py'), hikaructl], timeout: 30)
@@ -81,13 +81,13 @@ test_output_transactions = executable('test_output_transactions', 'test_output_t
 test('output configuration rollback', test_output_transactions, timeout: 15)
 
 test_processes = executable('test_processes', 'test_processes.c',
-  dependencies: hikaru_process_dep, c_args: ['-UNDEBUG'])
+  dependencies: hikaru_process_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('owned child process lifecycle', test_processes, timeout: 25)
 test('spawned application session environment', find_program('python3'),
   args: [files('test_spawn.py'), hikaru_runtime, hikaructl], timeout: 25)
 
 test_input = executable('test_input', 'test_input.c',
-  dependencies: hikaru_input_dep, c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+  dependencies: hikaru_input_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
 test('locked IME keyboard and pointer routing', test_input,
   args: ['--lock-isolation', test_runtime], timeout: 30)
@@ -95,7 +95,7 @@ test('locked IME keyboard and pointer routing', test_input,
 test_lock = executable('test_lock', 'test_lock.c',
   session_lock_client_header,
   session_lock_protocol_code,
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  c_args: posix_args + xopen_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
 
@@ -104,14 +104,14 @@ test_logind = executable('test_logind', 'test_logind.c',
 test('logind adapter lifecycle', test_logind, timeout: 10)
 
 test_lock_presentation = executable('test_lock_presentation', 'test_lock_presentation.c',
-  dependencies: hikaru_shell_dep, c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG'])
+  dependencies: hikaru_shell_dep, c_args: posix_args + ['-UNDEBUG'])
 test('protected lock presentation', test_lock_presentation, args: [test_lock], timeout: 15)
 
 test_session = executable('test_session', 'test_session.c',
   xdg_client_header, xdg_protocol_code,
   content_type_client_header, content_type_client_code,
   security_context_client_header, security_context_protocol_code,
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  c_args: posix_args + xopen_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session diagnostics and security context', test_session, args: [hikaru_runtime, hikaructl], timeout: 50)
 
@@ -128,7 +128,7 @@ test_protocols = executable('test_protocols', 'test_protocols.c',
   activation_client_header, activation_protocol_code,
   input_method_client_header, input_method_protocol_code,
   session_lock_client_header, session_lock_protocol_code,
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'],
+  c_args: posix_args + xopen_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)
 
@@ -137,7 +137,7 @@ test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
   screencopy_client_header, screencopy_protocol_code,
   session_lock_client_header, session_lock_protocol_code,
   xdg_protocol_code,
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-UNDEBUG'],
+  c_args: posix_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('layer shell and controlled screencopy', test_desktop, args: [hikaru_runtime], timeout: 30)
 
@@ -170,7 +170,7 @@ test('session lock and idle helpers', find_program('sh'),
   })
 
 test_application = executable('test_application', 'test_application.c',
-  c_args: ['-D_POSIX_C_SOURCE=200809L', '-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+  c_args: posix_args + xopen_args + ['-UNDEBUG'])
 foot = find_program('foot', required: false)
 if foot.found()
   test('foot application lifecycle', test_application,
@@ -227,6 +227,6 @@ if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
     xdg_client_header, xdg_protocol_code,
     primary_selection_client_header, primary_selection_protocol_code,
     dependencies: [hikaru_input_dep, dependency('wayland-client', version: '>=1.22')],
-    c_args: ['-D_XOPEN_SOURCE=700', '-UNDEBUG'])
+    c_args: xopen_args + ['-UNDEBUG'])
   test('xwayland clipboard bridge', test_x11_clipboard, timeout: 40, env: x11_env)
 endif

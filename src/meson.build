@@ -23,7 +23,7 @@ wlroots_dep = dependency('wlroots-0.20', version: ['>=0.20.2', '<0.21'])
 pixman_dep = dependency('pixman-1', version: '>=0.43')
 xkb_dep = dependency('xkbcommon', version: '>=1.8')
 
-hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
+hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE'] + posix_args
 libsystemd_dep = dependency('libsystemd', required: false)
 hikaru_logind_args = ['-D_GNU_SOURCE']
 if libsystemd_dep.found()
@@ -92,7 +92,7 @@ hikaru_config = static_library(
   'hikaru_config',
   'hikaru_config.c',
   dependencies: [hikaru_dep, xkb_dep],
-  c_args: ['-D_POSIX_C_SOURCE=200809L']
+  c_args: posix_args
 )
 hikaru_config_dep = declare_dependency(
   link_with: hikaru_config,
@@ -308,7 +308,7 @@ hikaru_ipc_dep = declare_dependency(
 )
 
 hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
-  dependencies: wayland_server_dep, c_args: ['-D_POSIX_C_SOURCE=200809L'])
+  dependencies: wayland_server_dep, c_args: posix_args)
 hikaru_process_dep = declare_dependency(link_with: hikaru_process,
   include_directories: hikaru_inc, dependencies: wayland_server_dep)
 
@@ -335,7 +335,7 @@ hikaru_runtime = executable(
 hikaructl = executable(
   'hikaructl',
   'hikaru_ctl.c',
-  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"', '-D_POSIX_C_SOURCE=200809L'],
+  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'] + posix_args,
   install: true
 )
 

@@ -1,6 +1,5 @@
 /* Deterministic CLI transport faults; no socket syscalls or Wayland needed.
  * The separate test_ctl.py exercises actual Unix streams on supported hosts. */
-#define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>

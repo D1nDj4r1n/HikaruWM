@@ -1,7 +1,6 @@
 /* hikaructl: a small client of the local socket. It prints replies. It does
  * not contain compositor policy. See docs/ARC/INTERN-READING.md section 9.
  */
-#define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
 #include <poll.h>

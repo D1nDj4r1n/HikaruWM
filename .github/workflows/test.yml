@@ -14,7 +14,7 @@ jobs:
       - name: Install the versioned wlroots 0.20 toolchain
         run: |
           pacman -Syu --noconfirm --needed \
-            git base-devel meson ninja pkgconf python \
+            git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
             xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm
           pkg-config --modversion wlroots-0.20
@@ -25,30 +25,61 @@ jobs:
           command -v xeyes
           command -v xterm
           command -v xclip
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Native Wayland build and tests
         run: |
-          meson setup build/wlroots020 --buildtype=debug \
-            -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/wlroots020
-          meson test -C build/wlroots020 --print-errorlogs
+          sh .github/ci/build-and-test.sh "Arch native" build/wlroots020 \
+            --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
           ldd build/wlroots020/src/hikaru | grep 'libwlroots-0.20.so'
       - name: XWayland build and tests
         run: |
           meson setup build/xwayland --buildtype=debug \
             -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/xwayland
           meson test -C build/xwayland --list > /tmp/xwayland-tests.txt
           # Meson 1.12 prints "Hikaru:name"; older Meson prints "name".
           grep -E -q '(^|:)xeyes xwayland lifecycle$' /tmp/xwayland-tests.txt
           grep -E -q '(^|:)xterm xwayland lifecycle$' /tmp/xwayland-tests.txt
           grep -E -q '(^|:)xwayland clipboard bridge$' /tmp/xwayland-tests.txt
-          meson test -C build/xwayland --print-errorlogs
+          rm -rf build/xwayland
+          sh .github/ci/build-and-test.sh "Arch XWayland" build/xwayland \
+            --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: Clang build and tests
+        run: |
+          CC=clang sh .github/ci/build-and-test.sh "Arch Clang" build/clang \
+            --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: Release build and tests
+        run: |
+          sh .github/ci/build-and-test.sh "Arch release" build/release \
+            --buildtype=release -Db_ndebug=true -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
       - name: Sanitizer build and tests
         run: |
-          CC=gcc meson setup build/sanitize --buildtype=debug \
-            -Dxwayland=enabled \
+          CC=gcc sh .github/ci/build-and-test.sh "Arch ASan/UBSan" build/sanitize \
+            --buildtype=debug -Dxwayland=enabled \
             -Db_sanitize=address,undefined -Db_lundef=false \
             -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/sanitize
-          meson test -C build/sanitize --print-errorlogs
+
+  freebsd-wlroots-0-20:
+    name: FreeBSD wlroots 0.20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and test in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.3"
+          usesh: true
+          prepare: |
+            mkdir -p /usr/local/etc/pkg/repos
+            echo 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' \
+              > /usr/local/etc/pkg/repos/FreeBSD.conf
+            pkg update -f
+            pkg install -y meson ninja pkgconf python3 \
+              wayland wayland-protocols pixman libxkbcommon libinput \
+              wlroots020 evdev-proto libxcb xcb-util-wm
+          run: |
+            uname -a
+            pkg-config --modversion wlroots-0.20 wayland-server pixman-1 xkbcommon
+            cc --version | head -n 1
+            sh .github/ci/build-and-test.sh "FreeBSD native" build/freebsd \
+              --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
