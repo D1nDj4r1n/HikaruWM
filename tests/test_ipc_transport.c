@@ -187,8 +187,12 @@ static void test_backpressure(struct hikaru_ipc *ipc) {
     assert(expected_size > 4608 && expected_size < (int)sizeof(expected));
     const int fd = connect_peer(ipc);
     struct hikaru_ipc_client *client = wl_container_of(ipc->clients.next, client, link);
+    /* A unix(4) stream writer is limited by its own send buffer on Linux and
+     * FreeBSD 14, and by the peer's receive buffer on FreeBSD 15 and later.
+     * Shrink both so the reply cannot fit on any of them. */
     const int small_buffer = 1024;
     assert(setsockopt(client->fd, SOL_SOCKET, SO_SNDBUF, &small_buffer, sizeof(small_buffer)) == 0);
+    assert(setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &small_buffer, sizeof(small_buffer)) == 0);
     assert(send(fd, "views", 5, MSG_NOSIGNAL) == 5);
     assert(shutdown(fd, SHUT_WR) == 0);
     pump(ipc, 0);
