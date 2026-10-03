@@ -190,10 +190,13 @@ test_application = executable('test_application', 'test_application.c',
   c_args: posix_args + xopen_args + ['-UNDEBUG'])
 foot = find_program('foot', required: false)
 if foot.found()
+  # foot needs a monospace font through fontconfig; CI installs DejaVu.
+  foot_config = '--config=' + meson.current_source_dir() / 'foot.ini'
   test('foot application lifecycle', test_application,
-    args: [hikaru_runtime, '230', foot.full_path(), '--config=/dev/null', '/usr/bin/cat'], timeout: 30)
+    args: [hikaru_runtime, '230', foot.full_path(), foot_config, find_program('cat').full_path()],
+    timeout: 30)
   test('foot keyboard input', test_input,
-    args: ['--application', foot.full_path(), '--config=/dev/null', test_application, '--input-sink'], timeout: 30)
+    args: ['--application', foot.full_path(), foot_config, test_application, '--input-sink'], timeout: 30)
 endif
 weston_terminal = find_program('weston-terminal', required: false)
 if weston_terminal.found()

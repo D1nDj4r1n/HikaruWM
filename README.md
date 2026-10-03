@@ -184,7 +184,9 @@ detection.
 Session programs are not part of `hikaru-install`. Install `wbg`, `waylock`,
 `stasis`, and `mako` yourself. The Linux sample terminal is `ghostty`,
 brightness is `brightnessctl`, and volume is `wpctl`. The FreeBSD sample
-terminal is `foot`, brightness is `backlight`, and volume is `mixer`.
+terminal is `foot`, brightness is `backlight`, and volume is `mixer`. The
+FreeBSD `foot` package does not pull in a font and foot exits without one;
+`pkg install foot dejavu` is enough.
 
 ### Arch
 

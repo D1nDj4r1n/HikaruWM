@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs inside the FreeBSD CI VM: packages, versions, then native and XWayland builds.
+# Runs inside the FreeBSD CI VM: packages, versions, native and XWayland builds,
+# then the checkout installer and a start of the installed compositor.
 # The workflow keeps this script's output in a file and reports it from the
 # host, so a failure here is readable even when the VM step itself fails.
 set -u
@@ -16,9 +17,10 @@ echo 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' \
 step "pkg update"
 env ASSUME_ALWAYS_YES=yes pkg update -f || exit 10
 
+# foot loads no primary font without one installed; dejavu is its monospace.
 packages="meson ninja pkgconf python3 wayland wayland-protocols pixman \
     libxkbcommon libinput wlroots020 evdev-proto libxcb xcb-util-wm \
-    xwayland xeyes xterm xclip foot"
+    xwayland xeyes xterm xclip foot dejavu"
 step "pkg install $packages"
 # shellcheck disable=SC2086
 if ! env ASSUME_ALWAYS_YES=yes pkg install -y $packages; then
@@ -44,3 +46,6 @@ for name in 'foot application lifecycle' 'xeyes xwayland lifecycle' \
         'xterm xwayland lifecycle' 'xwayland clipboard bridge' 'manual page hikaru.1'; do
     grep -E -q "(^|:)$name\$" xwayland-tests.txt || { echo "missing test: $name"; exit 15; }
 done
+
+step "install from the checkout and start the installed compositor"
+sh .github/ci/install-smoke.sh || exit 16
