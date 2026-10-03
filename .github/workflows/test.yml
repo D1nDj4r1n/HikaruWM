@@ -16,7 +16,8 @@ jobs:
           pacman -Syu --noconfirm --needed \
             git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
-            xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm
+            xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm \
+            foot weston ttf-dejavu
           pkg-config --modversion wlroots-0.20
           pkg-config --exists 'wlroots-0.20 >= 0.20.2'
           pkg-config --exists 'wlroots-0.20 < 0.21'
@@ -36,6 +37,8 @@ jobs:
           meson setup build/xwayland --buildtype=debug \
             -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
           meson test -C build/xwayland --list > /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)foot application lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)weston-terminal application lifecycle$' /tmp/xwayland-tests.txt
           # Meson 1.12 prints "Hikaru:name"; older Meson prints "name".
           grep -E -q '(^|:)xeyes xwayland lifecycle$' /tmp/xwayland-tests.txt
           grep -E -q '(^|:)xterm xwayland lifecycle$' /tmp/xwayland-tests.txt
@@ -43,6 +46,10 @@ jobs:
           rm -rf build/xwayland
           sh .github/ci/build-and-test.sh "Arch XWayland" build/xwayland \
             --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: Build and tests without logind
+        run: |
+          sh .github/ci/build-and-test.sh "Arch without logind" build/nologind \
+            --buildtype=debug -Dxwayland=disabled -Dlogind=disabled -Dwarning_level=3 -Dwerror=true
       - name: Clang build and tests
         run: |
           CC=clang sh .github/ci/build-and-test.sh "Arch Clang" build/clang \
@@ -82,6 +89,6 @@ jobs:
           echo "FreeBSD VM status: $status"
           if [ "$status" != 0 ]; then
             grep '^::error' freebsd-vm.log 2>/dev/null || true
-            sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 150
+            sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 7000
             exit 1
           fi
