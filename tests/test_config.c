@@ -468,6 +468,69 @@ static void test_load_rejects_present_invalid_file(void) {
     assert(unlink(path) == 0);
 }
 
+static void write_text(const char *path, const char *text) {
+    FILE *file = fopen(path, "w");
+    assert(file != NULL && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+/* Search order below HIKARU_CONFIG: XDG_CONFIG_HOME, ~/.config, then the system
+ * directory. HIKARU_SYSCONFDIR names that directory and replaces the compiled
+ * one and /etc, which is also how the test setup keeps installs out. */
+static void test_load_search_order(void) {
+    char root[] = "/tmp/hikaru-search-XXXXXX";
+    assert(mkdtemp(root) != NULL);
+    char home[256], xdg[256], system[256], path[512];
+    assert(snprintf(home, sizeof(home), "%s/home", root) > 0 && mkdir(home, 0700) == 0);
+    assert(snprintf(xdg, sizeof(xdg), "%s/xdg", root) > 0 && mkdir(xdg, 0700) == 0);
+    assert(snprintf(system, sizeof(system), "%s/etc", root) > 0 && mkdir(system, 0700) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru", system) > 0 && mkdir(path, 0700) == 0);
+    unsetenv("HIKARU_CONFIG");
+    assert(setenv("HOME", home, 1) == 0 && setenv("XDG_CONFIG_HOME", xdg, 1) == 0);
+    assert(setenv("HIKARU_SYSCONFDIR", system, 1) == 0);
+    struct hikaru_config config;
+
+    /* Nothing anywhere: compiled defaults, four workspaces. */
+    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 0);
+
+    /* An installed system sample is found. */
+    char system_file[512];
+    assert(snprintf(system_file, sizeof(system_file), "%s/hikaru/hikaru.conf", system) > 0);
+    write_text(system_file, "border 7\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 7);
+
+    /* ~/.config wins over the system file. */
+    char user_dir[512], user_file[512];
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config", home) > 0 && mkdir(user_dir, 0700) == 0);
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config/hikaru", home) > 0 && mkdir(user_dir, 0700) == 0);
+    assert(snprintf(user_file, sizeof(user_file), "%s/hikaru.conf", user_dir) > 0);
+    write_text(user_file, "border 5\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 5);
+
+    /* XDG_CONFIG_HOME wins over ~/.config. */
+    char xdg_dir[512], xdg_file[512];
+    assert(snprintf(xdg_dir, sizeof(xdg_dir), "%s/hikaru", xdg) > 0 && mkdir(xdg_dir, 0700) == 0);
+    assert(snprintf(xdg_file, sizeof(xdg_file), "%s/hikaru.conf", xdg_dir) > 0);
+    write_text(xdg_file, "border 3\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 3);
+
+    /* HIKARU_CONFIG wins over everything. */
+    char explicit_file[512];
+    assert(snprintf(explicit_file, sizeof(explicit_file), "%s/explicit.conf", root) > 0);
+    write_text(explicit_file, "border 1\n");
+    assert(setenv("HIKARU_CONFIG", explicit_file, 1) == 0);
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 1);
+    unsetenv("HIKARU_CONFIG");
+
+    assert(unlink(explicit_file) == 0 && unlink(xdg_file) == 0 && rmdir(xdg_dir) == 0);
+    assert(unlink(user_file) == 0 && rmdir(user_dir) == 0);
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config", home) > 0 && rmdir(user_dir) == 0);
+    assert(unlink(system_file) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru", system) > 0 && rmdir(path) == 0);
+    assert(rmdir(system) == 0 && rmdir(xdg) == 0 && rmdir(home) == 0 && rmdir(root) == 0);
+    unsetenv("HIKARU_SYSCONFDIR");
+    unsetenv("XDG_CONFIG_HOME");
+}
+
 static void test_sample_configuration(const char *path) {
     struct hikaru_config config;
     struct hikaru_action action = {0};
@@ -916,6 +979,7 @@ int main(int argc, char **argv) {
     test_session_ergonomics_config();
     test_load_file_boundaries();
     test_load_rejects_present_invalid_file();
+    test_load_search_order();
     if (argc == 2) {
         test_sample_configuration(argv[1]);
         test_freebsd_configuration(argv[1]);

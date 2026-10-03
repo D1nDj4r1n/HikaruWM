@@ -24,9 +24,10 @@ required for sanitizer linking on some toolchains.
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
 `hikaru-suspend`, `hikaru-lock`, `hikaru-lock-before-suspend`,
 `hikaru-ly-session`, `hikaru.desktop` under `$datadir/wayland-sessions`,
-`/etc/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.freebsd.conf`,
-`/etc/hikaru/stasis.rune`, `/etc/hikaru/stasis.desktop.rune`,
-`/etc/hikaru/stasis.freebsd.rune`, `/etc/hikaru/mako/config`, and example session
+`$sysconfdir/hikaru/hikaru.conf`, `hikaru.freebsd.conf`, `stasis.rune`,
+`stasis.desktop.rune`, `stasis.freebsd.rune`, and `mako/config` (`$sysconfdir`
+is `/usr/local/etc` for the default prefix and `/etc` for prefix `/usr`;
+`hikaru` and `hikaru-autostart` look there first, then in `/etc/hikaru`), and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
 not modify logind, TLP, greetd, or ly. `scripts/hikaru-install --ly` and
 `hikaru-ly-session` copy the desktop entry into the first directory named by

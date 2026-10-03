@@ -1,3 +1,11 @@
+# Tests start the real compositor without HIKARU_CONFIG. Keep a developer's
+# ~/.config/hikaru and an installed system sample out of them: HOME and the
+# system directory point into this build tree, where neither file exists.
+add_test_setup('isolated', is_default: true, env: {
+  'HOME': meson.current_build_dir(),
+  'HIKARU_SYSCONFDIR': meson.current_build_dir() / 'no-sysconfdir',
+})
+
 test_core = executable(
   'test_core',
   'test_core_state.c',

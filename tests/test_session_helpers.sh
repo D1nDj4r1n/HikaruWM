@@ -62,6 +62,10 @@ printf '%s\n' "$*" > "$HIKARU_MAKO_OUT"
 exit 0
 EOF
 chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako"
+# The autostart helper finds the official wallpaper beside the hikaru on PATH.
+# This stub has no share/ beside it, so an installed Hikaru cannot leak in.
+printf '#!/bin/sh\nexit 0\n' > "$root/bin/hikaru"
+chmod 755 "$root/bin/hikaru"
 
 # Isolate from host/CI environment (GitHub runners may export INVOCATION_ID).
 unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_MAKO_CONF HIKARU_PGREP_MATCH INVOCATION_ID
@@ -74,6 +78,7 @@ test "$(command -v waylock)" = "$root/bin/waylock"
 test "$(command -v wbg)" = "$root/bin/wbg"
 test "$(command -v stasis)" = "$root/bin/stasis"
 test "$(command -v uwsm)" = "$root/bin/uwsm"
+test "$(command -v hikaru)" = "$root/bin/hikaru"
 
 "$lock_helper"
 test "$(cat "$root/waylock-out")" = "-init-color 0x000000 -input-color 0x202020 -fail-color 0x8b0000"

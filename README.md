@@ -46,7 +46,9 @@ pkg-config file, and Wayland `>=1.24`. Do not link Ubuntu `libwlroots-dev`
 developed on. Debian, Void, and FreeBSD use the same `.pc` names.
 
 XWayland is a Meson feature (`-Dxwayland=auto|enabled|disabled`, default
-`auto`). A native Wayland build uses `-Dxwayland=disabled`. Optional X11 tests
+`auto`). A native Wayland build uses `-Dxwayland=disabled`. logind support
+(sleep delay inhibit and `LockedHint`) is `-Dlogind=auto|enabled|disabled`
+and needs libsystemd; FreeBSD and systems without libsystemd build without it. Optional X11 tests
 also need `xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and
 `xcb-util-wm` (the Debian and Void names differ; the installer lists them).
 
@@ -248,37 +250,6 @@ sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
 and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). This
 tree has not booted FreeBSD.
 
-## Ly
-
-`hikaru.desktop` is the Wayland session entry (`Name=Hikaru`, `Exec=hikaru`,
-`DesktopNames=Hikaru`). Meson installs it under
-`$prefix/share/wayland-sessions`. The default prefix is `/usr/local`.
-
-Ly lists Wayland sessions from the `waylandsessions` key in
-`/etc/ly/config.lua`. Older Ly builds use `/etc/ly/config.ini` with the same
-key. A packaged Ly points that key at `/usr/share/wayland-sessions`, so the
-file under `/usr/local` stays off the list. Current Ly sets
-`XDG_SESSION_TYPE=wayland` for an entry found in a `waylandsessions`
-directory. An entry in `/etc/ly/custom-sessions` is a custom session, and
-current Ly sets `XDG_SESSION_TYPE` to `unspecified` for it.
-
-After `meson install`, as root:
-
-```bash
-hikaru-ly-session
-```
-
-The command copies `hikaru.desktop` into the first directory named by
-`waylandsessions`. It leaves the Ly configuration file as it is. Ly reads the
-session list when it starts. Restart ly from another TTY, or reboot, before
-the name appears. Ly's default `path` includes `/usr/local/bin`, so
-`Exec=hikaru` resolves there. The entry has no `TryExec` key, because a scan
-`PATH` that omits `/usr/local/bin` would hide the session.
-
-`hikaru-ly-session --dry-run` prints the destination. `--config` and `--dest`
-select a config file or a directory. When no Ly config is on the machine, the
-destination is `/usr/share/wayland-sessions`. Ly was not started in this tree.
-
 ## Run without a display
 
 ```bash
@@ -316,10 +287,15 @@ Search order:
 1. `HIKARU_CONFIG`
 2. `$XDG_CONFIG_HOME/hikaru/hikaru.conf`
 3. `~/.config/hikaru/hikaru.conf`
-4. `/etc/hikaru/hikaru.conf`
+4. `$sysconfdir/hikaru/hikaru.conf`, then `/etc/hikaru/hikaru.conf`
+   (`$sysconfdir` is the Meson one: `/usr/local/etc` for the default
+   `/usr/local` prefix and FreeBSD ports, `/etc` for prefix `/usr`).
+   `HIKARU_SYSCONFDIR`, when set, names the only system directory searched.
 5. compiled defaults
 
-A present file that fails validation is not replaced by a later file. Reload
+A present file that fails validation is not replaced by a later file. The
+installed `hikaru.conf` is the daily sample described below; a file in
+`~/.config` takes precedence over it. Reload
 stages a candidate and publishes it only when the whole candidate is valid.
 XKB layout, variant, and options reload when the keymap builds. A name that
 does not build is rejected and the running session stays unchanged. Repeat
@@ -378,7 +354,10 @@ replaces `output *` rather than merging fields. `serial` matches that panel
 after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
-started by Super+Return or `exec`. Other new windows are marked urgent.
+started by Super+Return or `exec`. Those launches also pass an
+`XDG_ACTIVATION_TOKEN`, so a single-instance program (Ghostty, Firefox) that
+opens the window from its running process gets the keyboard too. Other new
+windows are marked urgent.
 `window-rule` places by `app_id`, and may also filter on a title substring
 or `type dialog`. `pointer-accel` is optional. `output NAME adaptive-sync on`
 requests variable refresh on that connector. `resize-edge` defaults to 4.

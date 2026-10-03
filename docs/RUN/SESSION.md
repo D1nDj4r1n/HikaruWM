@@ -15,7 +15,9 @@ key to another unqualified command name.
 ## Configuration
 
 Search order: `HIKARU_CONFIG`, `$XDG_CONFIG_HOME/hikaru/hikaru.conf`,
-`~/.config/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.conf`, compiled defaults.
+`~/.config/hikaru/hikaru.conf`, `$sysconfdir/hikaru/hikaru.conf` (the Meson
+sysconfdir, `/usr/local/etc` by default), `/etc/hikaru/hikaru.conf`, compiled
+defaults. `HIKARU_SYSCONFDIR` replaces both system locations when set.
 
 Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `xkb-variant`, `xkb-options`, `repeat-rate`, `repeat-delay`, `sheets`,

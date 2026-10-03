@@ -88,11 +88,14 @@ if hikaru_has_xwayland
   hikaru_wlroots_args += ['-DHIKARU_HAS_XWAYLAND']
 endif
 
+# Absolute: the sample configuration is installed here, and FreeBSD ports and
+# a /usr/local prefix put it under /usr/local/etc rather than /etc.
+hikaru_sysconfdir = get_option('prefix') / get_option('sysconfdir')
 hikaru_config = static_library(
   'hikaru_config',
   'hikaru_config.c',
   dependencies: [hikaru_dep, xkb_dep],
-  c_args: posix_args
+  c_args: posix_args + ['-DHIKARU_SYSCONFDIR="' + hikaru_sysconfdir + '"']
 )
 hikaru_config_dep = declare_dependency(
   link_with: hikaru_config,
@@ -327,6 +330,7 @@ hikaru_runtime = executable(
   c_args: [
     '-DHIKARU_VERSION="' + meson.project_version() + '"',
     '-DHIKARU_WALLPAPER_PATH="' + hikaru_wallpaper_path + '"',
+    '-DHIKARU_SYSCONFDIR="' + hikaru_sysconfdir + '"',
     '-D_GNU_SOURCE'
   ],
   install: true
@@ -343,19 +347,22 @@ install_data(
   meson.project_source_root() / 'data' / 'hikaru.desktop',
   install_dir: get_option('datadir') / 'wayland-sessions'
 )
+# hikaru reads $sysconfdir/hikaru/hikaru.conf and hikaru-autostart reads
+# stasis.rune there, so the sample for the target system takes those names.
+if host_machine.system() == 'freebsd'
+  hikaru_sample_conf = 'hikaru.freebsd.conf'
+  hikaru_sample_idle = 'stasis.freebsd.rune'
+else
+  hikaru_sample_conf = 'hikaru.conf'
+  hikaru_sample_idle = 'stasis.rune'
+endif
 install_data(
   [
-    meson.project_source_root() / 'data' / 'hikaru.conf',
-    meson.project_source_root() / 'data' / 'hikaru.freebsd.conf'
+    meson.project_source_root() / 'data' / hikaru_sample_conf,
+    meson.project_source_root() / 'data' / hikaru_sample_idle,
+    meson.project_source_root() / 'data' / 'stasis.desktop.rune'
   ],
-  install_dir: get_option('sysconfdir') / 'hikaru'
-)
-install_data(
-  [
-    meson.project_source_root() / 'data' / 'stasis.rune',
-    meson.project_source_root() / 'data' / 'stasis.desktop.rune',
-    meson.project_source_root() / 'data' / 'stasis.freebsd.rune'
-  ],
+  rename: ['hikaru.conf', 'stasis.rune', 'stasis.desktop.rune'],
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(

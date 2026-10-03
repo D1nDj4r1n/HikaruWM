@@ -389,6 +389,10 @@ int main(int argc, char **argv) {
     if (HIKARU_WALLPAPER_PATH[0] != '\0') {
         setenv("HIKARU_INSTALLED_WALLPAPER", HIKARU_WALLPAPER_PATH, 0);
     }
+#ifdef HIKARU_SYSCONFDIR
+    /* hikaru-autostart looks for the installed stasis and mako samples here. */
+    setenv("HIKARU_SYSCONFDIR", HIKARU_SYSCONFDIR, 0);
+#endif
     if (!runtime.autostart_spawned && runtime.config.autostart[0] != '\0') {
         if (runtime.config.autostart[0] == '/') {
             hikaru_process_spawn_path(&runtime.processes, runtime.config.autostart);
