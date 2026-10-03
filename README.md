@@ -5,7 +5,8 @@ with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
 backend, scene, and renderer realize that state. A FreeBSD build uses seatd
 instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
-It has not been booted here.
+CI builds and tests it on FreeBSD 14.3 headless; no FreeBSD seat or GPU
+session is recorded.
 
 Ghostty is the intended terminal and the primary compatibility target. Hikaru
 does not ship a terminal, a launcher, or a desktop environment. Those programs
@@ -250,8 +251,9 @@ installed and left disabled. Start seatd yourself before a DRM session.
 `data/stasis.freebsd.rune`. `data/session/freebsd-rc.suspend` is an example
 sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
 `--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
-and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). This
-tree has not booted FreeBSD.
+and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). CI
+runs this installer on FreeBSD 14.3 and starts the installed compositor
+headless; a seatd session on hardware is not recorded.
 
 ## Run without a display
 

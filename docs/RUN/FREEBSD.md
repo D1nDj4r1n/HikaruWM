@@ -1,10 +1,18 @@
 # FreeBSD
 
-Date: 2026-10-02
+Date: 2026-10-03
 
 Hikaru can build and open a Wayland session on FreeBSD. seatd is the device
 seat. logind is not. This page is a porting runbook. It is not a record of a
 boot on FreeBSD hardware. Status stays NOT READY.
+
+CI builds the tree in a FreeBSD 14.3 VM with the base Clang and
+`-Dwerror=true`, native and with XWayland, and runs the whole suite there:
+foot, xeyes, xterm, and xclip included. It then installs with
+`scripts/hikaru-install` and starts the installed `hikaru` headless
+(`.github/ci/freebsd-vm.sh`, gate ledger E59 and E60). The VM has no DRM
+device and no seatd session, so everything below about seats, GPUs, and
+sleep is still unrun.
 
 ## What the compositor uses
 

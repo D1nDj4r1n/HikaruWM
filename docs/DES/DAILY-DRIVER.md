@@ -14,6 +14,13 @@ external `mako`. Lock and the existing suspend plans are unchanged. Ly was not
 started. No GPU, hotplug, lid, Firefox, or FreeBSD boot is recorded. Status
 stays NOT READY.
 
+Update 2026-10-03, later: CI builds and tests the tree on Arch and on FreeBSD
+14.3 and starts the installed compositor on both (E59, E60, E62). Manual
+pages are installed. `scripts/hikaru-soak` records numbers for the two-workday
+and idle/power rows below once someone runs it on the laptop (E61). Launches
+from bindings carry activation tokens (E58). All of it is headless; the
+acceptance table below is still the gate. Status stays NOT READY.
+
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
 modules, build/configuration, tests and seven documentation layers at main
