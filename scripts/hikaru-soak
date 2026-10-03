@@ -59,6 +59,11 @@ ctl() {
     fi
 }
 
+if ! ctl state >/dev/null 2>&1; then
+    echo "hikaru-soak: hikaructl cannot reach the session; set WAYLAND_DISPLAY and XDG_RUNTIME_DIR or pass --socket" >&2
+    exit 1
+fi
+
 system=$(uname -s)
 
 # ps prints CPU time as [[dd-]hh:]mm:ss with optional fractions on both systems.

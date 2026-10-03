@@ -3,7 +3,8 @@
 # expected columns and numeric memory, CPU and descriptor values on this OS.
 set -eu
 hikaru=$1
-hikaructl=$2
+# Meson passes build-relative paths; the symlink below needs an absolute one.
+hikaructl=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 soak=$3
 root=$(mktemp -d)
 trap 'kill "$pid" 2>/dev/null || true; rm -rf "$root"' EXIT
