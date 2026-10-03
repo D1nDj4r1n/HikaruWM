@@ -1,5 +1,5 @@
 #include <assert.h>
-#include <linux/input-event-codes.h>
+#include "hikaru_evdev.h"
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -952,7 +952,7 @@ static pid_t start_runtime(const char *executable, const char *directory,
     pid_t child = fork();
     assert(child >= 0);
     if (child == 0) {
-        assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+        assert(hikaru_test_arm_parent_death());
         if (getppid() != parent) {
             _exit(127);
         }

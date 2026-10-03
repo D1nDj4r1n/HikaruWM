@@ -1,0 +1,74 @@
+@author "Hikaru"
+@description "Hikaru idle plan for Stasis on FreeBSD. Timeouts are sequential."
+
+# Same timeline as stasis.rune: 300s lock, +300s display off, +1200s suspend.
+# logind integration is off. There is no LockedHint on FreeBSD.
+# prepare_sleep_command stays None. Lid close is not this file.
+# If devd runs /etc/rc.suspend, that script calls hikaru-lock-before-suspend.
+# hikaru-suspend then uses acpiconf -s 3 only after Core reports lock=locked.
+# wlopm is optional. If it is missing, the dpms command fails and is Stasis's
+# error, not a compositor failure.
+
+default:
+    enable_loginctl_integration false
+    enable_dbus_inhibit true
+    pre_suspend_command None
+    prepare_sleep_command None
+    monitor_media false
+    ignore_remote_media true
+    debounce_seconds 5
+    notify_on_unpause false
+    notify_before_action false
+    low_power_when_idle false
+    inhibit_apps [ ]
+    suspend_inhibit_apps [ ]
+    suspend_inhibit_media [ ]
+
+    lock_screen:
+        timeout 300
+        command "hikaru-lock"
+    end
+
+    dpms:
+        timeout 300
+        command "wlopm --off '*'"
+        resume_command "wlopm --on '*'"
+    end
+
+    suspend:
+        timeout 1200
+        command "hikaru-suspend"
+    end
+
+    ac:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+        suspend:
+            timeout 1200
+            command "hikaru-suspend"
+        end
+    end
+
+    battery:
+        lock_screen:
+            timeout 300
+            command "hikaru-lock"
+        end
+        dpms:
+            timeout 300
+            command "wlopm --off '*'"
+            resume_command "wlopm --on '*'"
+        end
+        suspend:
+            timeout 1200
+            command "hikaru-suspend"
+        end
+    end
+end

@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -99,7 +99,7 @@ static pid_t spawn_locker(const char *executable, bool blank, int *ready_fd, int
     const pid_t child = fork();
     assert(child >= 0);
     if (child == 0) {
-        assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+        assert(hikaru_test_arm_parent_death());
         if (getppid() != parent) _exit(127);
         close(ready[0]);
         close(release[1]);

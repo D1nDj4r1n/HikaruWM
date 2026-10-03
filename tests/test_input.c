@@ -1,12 +1,12 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <ftw.h>
-#include <linux/input-event-codes.h>
+#include "hikaru_evdev.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -342,7 +342,7 @@ int main(int argc, char **argv) {
     pid_t client = fork();
     assert(client >= 0);
     if (client == 0) {
-        assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+        assert(hikaru_test_arm_parent_death());
         if (getppid() != parent) _exit(127);
         close(control[0]);
         if (application_mode) {
