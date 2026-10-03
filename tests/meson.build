@@ -86,6 +86,15 @@ test('owned child process lifecycle', test_processes, timeout: 25)
 test('spawned application session environment', find_program('python3'),
   args: [files('test_spawn.py'), hikaru_runtime, hikaructl], timeout: 25)
 
+test_activation_client = executable('test_activation_client', 'test_activation_client.c',
+  xdg_client_header, xdg_protocol_code,
+  activation_client_header, activation_protocol_code,
+  c_args: posix_args + ['-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('launch token focuses a running client window', find_program('python3'),
+  args: [files('test_activation.py'), hikaru_runtime, hikaructl, test_activation_client],
+  timeout: 40)
+
 test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)

@@ -144,7 +144,8 @@ static void runtime_lock(void *data) {
 
 static void runtime_terminal(void *data) {
     struct hikaru_runtime *runtime = data;
-    hikaru_process_spawn(&runtime->processes, runtime->config.terminal);
+    hikaru_process_launch(&runtime->processes, runtime->config.terminal,
+        hikaru_shell_launch_token(&runtime->shell));
 }
 
 static int handle_signal(int signal_number, void *data) {

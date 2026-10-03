@@ -21,7 +21,8 @@ def main():
             "from pathlib import Path\n"
             "target = Path(os.environ['HIKARU_TEST_RECORD'])\n"
             "keys = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', "
-            "'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE']\n"
+            "'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', "
+            "'XDG_ACTIVATION_TOKEN', 'DESKTOP_STARTUP_ID']\n"
             "temporary = target.with_suffix('.tmp')\n"
             "temporary.write_text(json.dumps({k: os.environ.get(k) for k in keys}))\n"
             "temporary.replace(target)\n"
@@ -35,6 +36,8 @@ def main():
             "WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman",
             "WLR_HEADLESS_OUTPUTS": "1", "DISPLAY": ":424242",
             "WAYLAND_DISPLAY": "parent-display", "WAYLAND_SOCKET": "999999",
+            "XDG_ACTIVATION_TOKEN": "stale-parent-token",
+            "DESKTOP_STARTUP_ID": "stale-parent-token",
             "PATH": directory + os.pathsep + os.environ.get("PATH", ""),
         }
         with (root / "runtime.log").open("w+") as logs:
@@ -49,7 +52,8 @@ def main():
                 child_display = ready.removeprefix("WAYLAND_DISPLAY=")
                 client_env = env | {"WAYLAND_DISPLAY": child_display}
                 client_env.pop("WAYLAND_SOCKET", None)
-                for command in (["action", "terminal"], ["lock"]):
+                tokens = set()
+                for command in (["action", "terminal"], ["lock"], ["action", "terminal"]):
                     result = subprocess.run([ctl, *command], env=client_env,
                                             capture_output=True, text=True, timeout=4)
                     assert result.returncode == 0, result.stdout + result.stderr
@@ -64,6 +68,17 @@ def main():
                     assert actual["WAYLAND_SOCKET"] is None, actual
                     assert actual["XDG_CURRENT_DESKTOP"] == "Hikaru", actual
                     assert actual["XDG_SESSION_TYPE"] == "wayland", actual
+                    token = actual["XDG_ACTIVATION_TOKEN"]
+                    if command[0] == "action":
+                        # A launch the user asked for carries a fresh token.
+                        assert token and token != "stale-parent-token", actual
+                        assert actual["DESKTOP_STARTUP_ID"] == token, actual
+                        assert token not in tokens, actual
+                        tokens.add(token)
+                    else:
+                        # A background helper never inherits one.
+                        assert token is None, actual
+                        assert actual["DESKTOP_STARTUP_ID"] is None, actual
                     record.unlink()
                 result = subprocess.run([ctl, "state"], env=client_env,
                                         capture_output=True, text=True, timeout=4)

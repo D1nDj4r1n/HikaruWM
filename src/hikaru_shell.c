@@ -1605,6 +1605,20 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     }
 }
 
+const char *hikaru_shell_launch_token(struct hikaru_shell_adapter *adapter) {
+    if (adapter == NULL || adapter->activation == NULL || adapter->seat == NULL ||
+        adapter->core->lock != HIKARU_LOCK_NORMAL) {
+        return NULL;
+    }
+    struct wlr_xdg_activation_token_v1 *token = wlr_xdg_activation_token_v1_create(adapter->activation);
+    if (token == NULL) {
+        return NULL;
+    }
+    /* handle_request_activate focuses only for tokens on this seat. */
+    token->seat = adapter->seat;
+    return wlr_xdg_activation_token_v1_get_name(token);
+}
+
 /* The adapter is not const. hikaru_shell_surface_id takes the same mutable
  * pointer it uses to walk the binding list. A const argument is a discarded
  * qualifier, and this build treats that warning as an error. The check

@@ -106,6 +106,10 @@ struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapt
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_shortcuts_inhibited(const struct hikaru_shell_adapter *adapter);
+/* A fresh xdg-activation token tied to this seat, for a program the user
+ * just launched. wlroots owns it and expires it; NULL while the session is
+ * locked or when no token could be made. Copy the name before returning. */
+const char *hikaru_shell_launch_token(struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
