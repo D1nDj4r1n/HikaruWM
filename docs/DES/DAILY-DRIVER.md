@@ -7,6 +7,13 @@ EDID serial match, `app_id` window rules, pointer acceleration, and
 `shortcuts-inhibit` are implemented (ADR 0010). They do not change this
 status. No primary-session certification is claimed.
 
+Update 2026-10-03: the checkout installer covers Arch, Debian, Void, and
+FreeBSD. `--ly` copies `hikaru.desktop` into Ly's `waylandsessions` directory
+and leaves the ly service stopped. Autostart still starts `wbg`, `stasis`, and
+external `mako`. Lock and the existing suspend plans are unchanged. Ly was not
+started. No GPU, hotplug, lid, Firefox, or FreeBSD boot is recorded. Status
+stays NOT READY.
+
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
 modules, build/configuration, tests and seven documentation layers at main

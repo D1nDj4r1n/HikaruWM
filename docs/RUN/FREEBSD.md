@@ -36,9 +36,18 @@ From a checkout, `scripts/hikaru-install` installs these packages with
 Arch, Debian, and Void; this page is the FreeBSD session.
 
 ```sh
-sh scripts/hikaru-install --dry-run
-sh scripts/hikaru-install
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
 ```
+
+`--user-config` copies `data/hikaru.freebsd.conf` and
+`data/stasis.freebsd.rune` when those files are absent. `--ly` adds a copy of
+`hikaru.desktop` into the first directory named by Ly's `waylandsessions`
+key after the build. It leaves Ly's configuration file unchanged and leaves
+ly stopped. Restart ly from another TTY, or reboot, before the name appears.
+If Hikaru is already installed, `hikaru-ly-session` is that same copy.
+Ly's default `path` includes `/usr/local/bin`, so `Exec=hikaru` resolves
+there.
 
 A manual build is the same Meson sequence:
 

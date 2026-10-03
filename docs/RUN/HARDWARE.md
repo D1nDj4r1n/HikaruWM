@@ -140,6 +140,7 @@ only in a nested session that must not suspend the host.
 
 - [ ] TTY `dbus-run-session hikaru` still starts
 - [ ] Optional: greetd + tuigreet starts `uwsm start -- hikaru.desktop` after review
+- [ ] Optional: Ly lists Hikaru after `hikaru-ly-session` and a ly restart from another TTY
 - [ ] wbg shows the local wallpaper or the compositor background if missing
 - [ ] Clean logout tears down Stasis and wbg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path

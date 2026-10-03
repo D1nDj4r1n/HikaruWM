@@ -214,30 +214,111 @@ these scripts.
 See [session and power requirements](../DES/SESSION-POWER.md) and
 [the hardware checklist](HARDWARE.md).
 
+## Ly
+
+The installed session entry is `hikaru.desktop` (`Name=Hikaru`, `Exec=hikaru`,
+`DesktopNames=Hikaru`). Meson places it in `$prefix/share/wayland-sessions`.
+With the default prefix that path is `/usr/local/share/wayland-sessions`.
+
+Ly discovers Wayland sessions from `waylandsessions` in `/etc/ly/config.lua`,
+or in `/etc/ly/config.ini` on older builds. A packaged Ly uses
+`/usr/share/wayland-sessions`. Current Ly sets `XDG_SESSION_TYPE=wayland` for
+an entry in that directory. `/etc/ly/custom-sessions` is a custom session, and
+current Ly sets `XDG_SESSION_TYPE` to `unspecified` there (`tty` when
+`Terminal=true`).
+
+`scripts/hikaru-install --ly` runs `data/scripts/hikaru-ly-session`. That
+helper copies the entry into the first `waylandsessions` directory and leaves
+Ly's configuration file unchanged. The flag is off unless named. After Meson
+install, `hikaru-ly-session` is the same copy. Ly loads the list at startup,
+so restart ly from another TTY, or reboot, before Hikaru shows in the menu.
+Ly's default `path` includes `/usr/local/bin`. The desktop entry omits
+`TryExec`. This repository did not start ly.
+
 ## Daily use
 
-1. Install compositor build packages from the README, including
-   `libsystemd-dev` if you want delay inhibit and `LockedHint`. On Ubuntu
-   24.04 also install `wlopm`, `tlp`, `powertop`, and `brightnessctl` if you
-   want those host tools. Build or otherwise obtain `waylock`, `wbg`, `stasis`,
-   `uwsm`, and `tuigreet`; they are not in noble.
-2. Copy `data/hikaru.conf` to `~/.config/hikaru/hikaru.conf`.
-3. Copy `data/stasis.rune` to `~/.config/hikaru/stasis.rune` on a laptop if
-   you need local timeouts. On a desktop, copy `data/stasis.desktop.rune`
-   instead so idle locks and blanks without suspend. Confirm `xkb-layout`
-   matches an installed layout. For a rotated external monitor, uncomment an
-   `output` line and set the connector name from `hikaructl outputs`.
-4. A normal install already provides `hikaru-main.png` as the wallpaper.
-   `~/.config/hikaru/wallpaper` or `HIKARU_WALLPAPER` replaces it. If `wbg`
-   or every image path is missing, the compositor background remains.
-5. Start Hikaru from a spare TTY (`dbus-run-session hikaru`) or nested under
-   Sway. Do not replace the login session for the first runs. Optional greetd
-   and uwsm files are examples only.
-6. Open Ghostty with Super+Return, the launcher with Super+d, and Firefox
-   with Super+b. Start Yazi from that Ghostty session.
-7. Reload with Super+Shift+c. An invalid file keeps the running session.
-8. Leave the known-good session installed. Switch back by selecting it at the
-   greeter, or by returning to the TTY that is running it.
+Status stays NOT READY. These steps prepare a session on Arch, Debian, Void,
+and FreeBSD. They do not record a GPU, Firefox, hotplug, lid, suspend/resume,
+or a FreeBSD boot. `hikaru-autostart` starts one `wbg`, one `stasis`, and one
+external `mako` when those programs are on `PATH`. `hikaru-lock` starts
+waylock. `data/stasis.rune` still suspends after lock and remains the Linux
+autostart plan. Copy `data/stasis.desktop.rune` yourself when a desktop must
+not sleep. Hikaru does not pick an idle file from the chassis.
+
+Install `wbg`, `waylock`, `stasis`, and `mako` yourself. The installer does
+not pull them in.
+
+### Arch
+
+```sh
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+Build packages include `wlroots0.20` via `pacman -S --needed`. `--user-config`
+copies `data/hikaru.conf` (`xkb-layout eu`, terminal `ghostty`,
+`brightnessctl`, `wpctl`) and `data/stasis.rune`. Restart ly from another TTY
+after `--ly`.
+
+### Debian
+
+```sh
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The script requests `libwlroots-0.20-dev` and does not install unversioned
+`libwlroots-dev`. The config copy is the Linux sample. On Ubuntu 24.04 also
+install `wlopm`, `tlp`, `powertop`, and `brightnessctl` if you want those host
+tools, plus `libsystemd-dev` when you want delay inhibit and `LockedHint`.
+`waylock`, `wbg`, `stasis`, `uwsm`, and `tuigreet` are not in noble. Restart
+ly yourself after `--ly`.
+
+### Void
+
+```sh
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The script requests `wlroots0.20-devel`. The config copy is the Linux sample.
+Install `wbg`, `waylock`, `stasis`, `mako`, and `ghostty` (or change
+`terminal`) with the Void packages that provide those names. Restart ly
+yourself after `--ly`.
+
+### FreeBSD
+
+```sh
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The script requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
+seatd disabled. Start seatd yourself before DRM. `--user-config` copies
+`data/hikaru.freebsd.conf` (terminal `foot`, `xkb-layout us`, `backlight`,
+`mixer`) and `data/stasis.freebsd.rune`. Copy
+`data/session/freebsd-rc.suspend` yourself if devd should lock before sleep.
+Meson does not replace `/etc/rc.suspend`. Restart ly yourself after `--ly`.
+Seat notes are in [FREEBSD.md](FREEBSD.md).
+
+### Once Hikaru is running
+
+1. First runs stay on a spare TTY: `dbus-run-session hikaru` on Linux. On
+   FreeBSD, start `hikaru` only after seatd is running and `XDG_RUNTIME_DIR`
+   is a private directory. Nested evaluation under another compositor is
+   later in this file. Leave the known-good session installed.
+2. Confirm `xkb-layout` matches an installed layout. For a rotated external
+   monitor, set the connector name from `hikaructl outputs` on an `output`
+   line.
+3. A normal install provides `hikaru-main.png`. `~/.config/hikaru/wallpaper`
+   or `HIKARU_WALLPAPER` replaces it. A missing `wbg` or image leaves the
+   compositor background.
+4. Open the terminal with Super+Return, the launcher with Super+d, and
+   Firefox with Super+b. Sheets are Super+1..6. Workspaces are Super+Alt+1..6.
+   Lock with Super+Shift+m. Reload with Super+Shift+c. An invalid file keeps
+   the running session.
+5. Switch back by selecting the previous session at the greeter, or by
+   returning to the TTY that is running it.
 
 Example logind and TLP fragments in `data/session/` are not applied by meson
 install. Review them, then copy from a spare TTY if you want those host

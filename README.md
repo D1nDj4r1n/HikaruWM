@@ -67,7 +67,9 @@ install anything. The real run:
 2. Installs the build packages. This is not a full system upgrade.
 3. Stops if `pkg-config` cannot see `wlroots-0.20` at `>=0.20.2` and `<0.21`.
 4. Runs `meson setup`, `meson compile`, `meson test`, and `meson install`.
-5. Does not enable a display manager, seatd, or a sleep hook.
+5. Leaves display managers, seatd, and sleep hooks as the administrator set them.
+6. With `--ly`, copies `hikaru.desktop` into the first Ly `waylandsessions`
+   directory. Without `--ly`, that copy is skipped.
 
 | System | wlroots package the script requests |
 | --- | --- |
@@ -89,6 +91,7 @@ sh scripts/hikaru-install --xwayland disabled
 sh scripts/hikaru-install --skip-packages
 sh scripts/hikaru-install --skip-tests
 sh scripts/hikaru-install --skip-install
+sh scripts/hikaru-install --ly
 sh scripts/hikaru-install --help
 ```
 
@@ -114,7 +117,7 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend` | session helpers |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
 | `etc/hikaru/hikaru.conf`, `etc/hikaru/hikaru.freebsd.conf` | Linux sample and FreeBSD sample |
 | `etc/hikaru/stasis.rune`, `stasis.desktop.rune`, `stasis.freebsd.rune` | idle plans |
 | `etc/hikaru/mako/config` | mako appearance |
@@ -125,6 +128,125 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 `meson install --destdir` stages the same tree without writing the real prefix.
 The example units and `freebsd-rc.suspend` are not enabled and are not copied
 over `/etc/rc.suspend`.
+
+## Ly
+
+`hikaru.desktop` is the Wayland session entry (`Name=Hikaru`, `Exec=hikaru`,
+`DesktopNames=Hikaru`). Meson installs it under
+`$prefix/share/wayland-sessions`. The default prefix is `/usr/local`.
+
+Ly lists Wayland sessions from the `waylandsessions` key in
+`/etc/ly/config.lua`. Older Ly builds use `/etc/ly/config.ini` with the same
+key. A packaged Ly points that key at `/usr/share/wayland-sessions`, so the
+file under `/usr/local` stays off the list. Current Ly sets
+`XDG_SESSION_TYPE=wayland` for an entry found in a `waylandsessions`
+directory. An entry in `/etc/ly/custom-sessions` is a custom session, and
+current Ly sets `XDG_SESSION_TYPE` to `unspecified` for it.
+
+`--ly` is off unless you pass it. It runs `data/scripts/hikaru-ly-session`,
+which copies `hikaru.desktop` into the first directory named by
+`waylandsessions`. The Ly configuration file stays as it is. Ly reads the
+session list when it starts. Restart ly from another TTY, or reboot, before
+the name appears. Ly's default `path` includes `/usr/local/bin`, so
+`Exec=hikaru` resolves there. The entry has no `TryExec` key, because a scan
+`PATH` that omits `/usr/local/bin` would hide the session.
+
+After `meson install`, the same copy is:
+
+```bash
+hikaru-ly-session
+hikaru-ly-session --dry-run
+```
+
+`hikaru-ly-session --dry-run` prints the destination. `--config` and `--dest`
+select a config file or a directory. When no Ly config is on the machine, the
+destination is `/usr/share/wayland-sessions`. Ly was not started in this tree.
+
+## Daily session
+
+Status stays NOT READY. The commands below install Hikaru and, when asked,
+list it in Ly. They do not boot a seat, start Ly, drive a GPU, or certify
+Firefox, hotplug, lid close, or suspend/resume. The procedure for a real seat
+is [docs/RUN/SESSION.md](docs/RUN/SESSION.md). FreeBSD seat setup is
+[docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+
+On every system the compositor sample starts `hikaru-autostart` once
+`WAYLAND_DISPLAY` exists. That helper starts one `wbg`, one `stasis`, and one
+external `mako` when those programs are on `PATH`. Lock is `hikaru-lock`
+(waylock). The Linux laptop idle file `data/stasis.rune` still suspends after
+lock. `data/stasis.desktop.rune` locks and blanks and does not suspend; copy
+it yourself on a desktop. Hikaru does not switch idle files from chassis
+detection.
+
+Session programs are not part of `hikaru-install`. Install `wbg`, `waylock`,
+`stasis`, and `mako` yourself. The Linux sample terminal is `ghostty`,
+brightness is `brightnessctl`, and volume is `wpctl`. The FreeBSD sample
+terminal is `foot`, brightness is `backlight`, and volume is `mixer`.
+
+### Arch
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots0.20`. It is `pacman -S --needed`, not a
+full upgrade. `--user-config` copies `data/hikaru.conf` and `data/stasis.rune`
+when those files are absent. `--ly` adds the desktop-file copy after install.
+Restart ly yourself. First runs from a spare TTY:
+
+```bash
+dbus-run-session hikaru
+```
+
+### Debian
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `libwlroots-0.20-dev`. Leave the unversioned
+`libwlroots-dev` uninstalled. The config copy is the Linux sample. On Ubuntu
+24.04, `waylock`, `wbg`, and `stasis` are not in noble; build them from
+upstream. `brightnessctl` and `wlopm` are in noble. Restart ly yourself after
+`--ly`. First runs:
+
+```bash
+dbus-run-session hikaru
+```
+
+### Void
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots0.20-devel` through `xbps-install -S`. The
+config copy is the Linux sample. Install `wbg`, `waylock`, `stasis`, `mako`,
+and the sample terminal with the Void packages that provide those program
+names. Restart ly yourself after `--ly`. First runs:
+
+```bash
+dbus-run-session hikaru
+```
+
+### FreeBSD
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots020`, `evdev-proto`, and `seatd`. seatd is
+installed and left disabled. Start seatd yourself before a DRM session.
+`--user-config` copies `data/hikaru.freebsd.conf` and
+`data/stasis.freebsd.rune`. `data/session/freebsd-rc.suspend` is an example
+sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
+`--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
+and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). This
+tree has not booted FreeBSD.
 
 ## Run without a display
 
