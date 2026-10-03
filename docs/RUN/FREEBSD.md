@@ -87,8 +87,10 @@ be allowed to suspend.
 `~/.config/hikaru/hikaru.conf`. Do not point `HIKARU_CONFIG` at the Linux
 sample: that sample runs `brightnessctl` and `wpctl`.
 
-The FreeBSD file keeps the same bindings. It changes the programs those
-bindings start:
+The FreeBSD file keeps the same bindings and the same daily appearance as the
+Linux sample: `border 2`, `gap-inner 8`, `gap-outer 4`, and
+`focus-follows-mouse off`. Compiled defaults stay at border 0, gaps 0, and
+`focus-follows-mouse on`. It changes the programs those bindings start:
 
 | Key | Command | Meaning |
 | --- | --- | --- |

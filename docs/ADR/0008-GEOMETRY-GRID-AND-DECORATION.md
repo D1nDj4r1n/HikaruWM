@@ -49,15 +49,16 @@ could still shrink if a smaller commit was adopted as the outer box.
 
 ## Decoration and border
 
-Compiled defaults and `data/hikaru.conf` use `border 0`. A positive border
-remains a configuration value. Focus, urgency, and border colors stay.
-Hikaru does not draw a titlebar, shadow, corner radius, or blur.
+Compiled defaults use `border 0`. The daily samples set `border 2`, one width
+for tiled and floating windows. A positive border remains a configuration
+value. Focus, urgency, and border colors stay. Hikaru does not draw a
+titlebar, shadow, corner radius, or blur.
 
 `xdg-decoration` is answered with
 `WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE` after the decoration object
 is initialized. Server-side mode means the client should not draw its own
-window frame. Hikaru still draws no titlebar, so the result is a borderless
-window in both tiled and floating arrangement. This does not remove an
+window frame. Hikaru still draws no titlebar. A configured border is a frame
+around tiled and floating windows, not a titlebar. This does not remove an
 application-owned GTK header bar or browser chrome, and it does not crop the
 surface or force fullscreen.
 

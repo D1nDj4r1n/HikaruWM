@@ -21,7 +21,8 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `xkb-variant`, `xkb-options`, `repeat-rate`, `repeat-delay`, `sheets`,
 `layout`, `workspace`, `bind`, `border`, `gap-inner`, `gap-outer`,
 `color-background`, `color-focused`, `color-inactive`, `color-unfocused`,
-`color-urgent`, `cursor-theme`, `cursor-size`, `tap-to-click`,
+`color-urgent`, `focus-follows-mouse`, `cursor-theme`, `cursor-size`,
+`tap-to-click`,
 `natural-scroll`, `disable-while-typing`, `middle-emulation`,
 `pointer-accel`, `pointer-accel-profile`, `click-method`, `drag-lock`,
 `scroll-factor`, `shortcuts-inhibit`, `window-rule`, `output` (including
@@ -29,14 +30,20 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `allow-tearing`, `blur`, `gamma-temperature`, `gesture`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
-configuration key; Ghostty, wmenu, and fuzzel own their fonts. Keyboard
-layout, variant, and options reload when the keymap builds. A name that does
-not build is rejected and the running session stays unchanged.
+configuration key. Ghostty, wmenu, fuzzel, and mako own their fonts. The
+shipped mako config already uses JetBrainsMono Nerd Font 10. Hikaru does not
+write Ghostty's configuration. Keyboard layout, variant, and options reload
+when the keymap builds. A name that does not build is rejected and the
+running session stays unchanged.
 
 The sample file [data/hikaru.conf](../../data/hikaru.conf) is the working
-daily configuration. Compiled defaults use the same bindings and Catppuccin
-colors, with border and gaps left at 0, layout `us`, and an empty cursor
-theme. Copy the sample to `~/.config/hikaru/hikaru.conf` before changing it.
+daily configuration. It sets `border 2`, `gap-inner 8`, `gap-outer 4`, and
+`focus-follows-mouse off`. One border width covers tiled and floating
+windows. There is no second border width and no titlebar color.
+`color-background` is the compositor background. Compiled defaults use the
+same bindings and Catppuccin colors, with border and gaps left at 0,
+`focus-follows-mouse on`, layout `us`, and an empty cursor theme. Copy the
+sample to `~/.config/hikaru/hikaru.conf` before changing it.
 The sample sets `xkb-layout eu`. If that layout is not installed, keymap
 creation fails and Hikaru does not start; use `us` until `eu` is available.
 Sheet shortcuts follow keysyms, so a non-US layout can change shifted digits.

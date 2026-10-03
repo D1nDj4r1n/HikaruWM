@@ -298,10 +298,14 @@ NUL-free, and at most 64 KiB. Details are in
 
 The sample [data/hikaru.conf](data/hikaru.conf) is the working daily file.
 Copy it to `~/.config/hikaru/hikaru.conf` before editing. It uses layout
-`grid`, border `0`, inner gap `8`, outer gap `4`, and `xkb-layout eu`. If
-the `eu` layout is not installed, keymap creation fails and Hikaru does not
-start; use `us` until it is available. Compiled defaults use the same
-bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
+`grid`, border `2`, inner gap `8`, outer gap `4`, `focus-follows-mouse off`,
+and `xkb-layout eu`. One border width covers tiled and floating windows.
+There is no second border width and no titlebar color. If the `eu` layout is
+not installed, keymap creation fails and Hikaru does not start; use `us`
+until it is available. Compiled defaults use the same bindings, layout
+`grid`, border `0`, gaps `0`, `focus-follows-mouse on`, and `xkb-layout us`.
+A font line is not a compositor key. Ghostty, wmenu, fuzzel, and mako own
+their fonts. The shipped mako config already uses JetBrainsMono Nerd Font 10.
 
 | Keys | Action |
 | --- | --- |
@@ -351,7 +355,8 @@ Notifications are an external `mako` process started by `hikaru-autostart`.
 Hikaru does not implement `org.freedesktop.Notifications`. Super+Shift+n
 runs `makoctl dismiss`.
 `shortcuts-inhibit` defaults to `on`. `focus-follows-mouse` defaults to `on`:
-the view under the cursor takes the keyboard when no button is held.
+the view under the cursor takes the keyboard when no button is held. The
+daily sample sets `focus-follows-mouse off`, which keeps click-to-focus.
 `Super+Alt+1..6` focuses the output already showing that workspace. Moving the
 pointer onto another output focuses it. `Super+h/j/k/l` crosses onto a
 neighboring output. Super+left drag moves the view under the pointer and
@@ -389,7 +394,8 @@ tiled window leaves the grid and resizes as a floating window, which is the
 same size change a pointer drag already applies. Split `h`/`l` still changes
 column width. Split `j`/`k` does not change the column height.
 
-The default border is 0. A positive border still draws a frame. Decoration
+The compiled default border is 0. The daily sample sets border 2, one width
+for tiled and floating windows. A positive border draws a frame. Decoration
 requests are answered with server-side mode. Hikaru draws no titlebar.
 Application chrome, including GTK header bars, stays with the client.
 

@@ -24,8 +24,9 @@ xdg-desktop-portal and does not add a second capture path.
   workspace stashes visible scratchpad members when no other enabled output
   still shows that workspace. Logical disable does not stash them.
 - `focus-border` defaults to 1 and is drawn inside the outer box of the
-  focused view only. The sample `border` stays 0. Unfocused inset is still
-  `border`. RESIZE mode paints the focused border with the urgent color and
+  focused view only. Compiled `border` stays 0. The daily sample sets
+  `border 2`. Unfocused inset is still `border`. RESIZE mode paints the
+  focused border with the urgent color and
   does not add width.
 - `animation-ms` defaults to 0. A positive value, at most 1000, lerps view
   position for that many milliseconds on a 16 ms timer that is armed only

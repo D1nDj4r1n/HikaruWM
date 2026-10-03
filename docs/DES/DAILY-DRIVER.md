@@ -91,9 +91,9 @@ Behavior is the reference. The 2026-09-27 policies in [ADR 0010](../ADR/0010-SES
 | [Sway output management](https://github.com/swaywm/sway/blob/master/sway/sway-output.5.scd) | Power off a display while retaining its windows/workspaces; identify monitors beyond a changing connector name | Power is separate from logical disable. EDID serial match is in ADR 0010. Dock/undock policy and physical hotplug remain unvalidated. Do not simulate blanking by disabling the output. |
 | [Sway input configuration](https://github.com/swaywm/sway/blob/master/sway/sway-input.5.scd) | Device-specific keyboard/touchpad settings | Layout/options reload when the keymap builds. `input NAME` field-merges tap, scroll, dwt, middle emulation, left-handed, accel, click method, drag lock, scroll factor, calibration, send-events, and map-to-output over `*` and the global keys (ADR 0011, ADR 0015). Device tests on hardware are still required. |
 | [Sway commands](https://github.com/swaywm/sway/blob/master/sway/sway.5.scd) | Scratchpad and configurable focus behavior | Super+minus toggles a scratchpad: hide, show as floating, previous focus, and stash when the showing output is destroyed. It is not a workspace. IPC still cannot run a shell. |
-| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | Rules match `app_id`, a title substring, and `type dialog` or `normal` (ADR 0010, ADR 0015). A weaker match is not applied again. Sample `border` stays 0. A non-normal mode draws one urgent pixel when the border would otherwise be zero. Capture exclusions and Firefox screen sharing remain out. |
+| [niri window rules](https://niri-wm.github.io/niri/Configuration:-Window-Rules.html) | App-based placement, floating exceptions, opening focus policy, visible focus and capture exclusions | Rules match `app_id`, a title substring, and `type dialog` or `normal` (ADR 0010, ADR 0015). A weaker match is not applied again. The daily sample sets `border 2`. Compiled defaults stay at 0, and a non-normal mode draws one urgent pixel when the border would otherwise be zero. Capture exclusions and Firefox screen sharing remain out. |
 | [labwc integration](https://labwc.github.io/integration.html) | External tools for monitor profiles, locking, idle and input methods | Document one minimal session composition. Adopt only needed companions and the protocols they require; a panel/menu is not required. |
-| [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | `focus-follows-mouse` defaults to on and focuses the view under the cursor when no button is held (ADR 0014). `off` keeps click-to-focus. Background maps and NULL-seat activation set urgent (ADR 0010). A dialog of the focused view takes focus. Real-seat restoration is unvalidated. |
+| [KWin window behavior](https://docs.kde.org/trunk_kf6/en/kwin/kcontrol/windowbehaviour/index.html) | Explicit activation/raising policy and focus-stealing prevention | `focus-follows-mouse` defaults to on and focuses the view under the cursor when no button is held (ADR 0014). The daily sample sets it `off`, which keeps click-to-focus. Background maps and NULL-seat activation set urgent (ADR 0010). A dialog of the focused view takes focus. Real-seat restoration is unvalidated. |
 | [GNOME keyboard operation](https://help.gnome.org/gnome-help/keyboard-shortcuts-set.html) | Keyboard move, resize, maximize and restore | Super+Shift+r enters move mode; `h`/`j`/`k`/`l` slide that view as floating. Super+left drag moves the view under the pointer. Super+r resizes. Super+Shift+h/j/k/l still nudges a floating window or swaps tiles. Escape leaves the mode. |
 
 The niri documentation includes versioned and unreleased options. Treat this
@@ -184,9 +184,11 @@ Implemented in this tree, and covered by the Clang debug suite recorded as E34:
   changes both axes, exchanging space with the neighbor or detaching a lone
   window to floating. Floating resize still changes both axes.
 - Layer shell v4, lock-gated SHM screencopy, and output power as Core `powered`.
-- Sample Catppuccin colors, `border 0`, `layout grid`, 8/4 gaps, touchpad-only
-  libinput defaults, and `autostart hikaru-autostart`. Compiled defaults use
-  grid, keep gaps and borders at 0, and use keyboard layout `us`. A positive
+- Sample Catppuccin colors, `border 2`, `layout grid`, 8/4 gaps,
+  `focus-follows-mouse off`, touchpad-only libinput defaults, and
+  `autostart hikaru-autostart`. One border width covers tiled and floating
+  windows. Compiled defaults use grid, keep gaps and borders at 0, keep
+  `focus-follows-mouse on`, and use keyboard layout `us`. A positive
   `border` is still accepted.
 - External `hikaru-lock`, `hikaru-autostart`, and `hikaru-suspend`. Suspend is
   refused unless `hikaructl security` reports `lock=locked`. Stasis uses
