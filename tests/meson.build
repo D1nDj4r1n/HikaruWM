@@ -247,3 +247,11 @@ if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
     c_args: xopen_args + ['-UNDEBUG'])
   test('xwayland clipboard bridge', test_x11_clipboard, timeout: 40, env: x11_env)
 endif
+
+mandoc = find_program('mandoc', required: false)
+if mandoc.found()
+  foreach page : ['hikaru.1', 'hikaructl.1', 'hikaru.conf.5']
+    test('manual page ' + page, mandoc,
+      args: ['-Tlint', '-Wwarning', meson.project_source_root() / 'data' / 'man' / page])
+  endforeach
+endif

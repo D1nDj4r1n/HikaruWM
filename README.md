@@ -120,12 +120,13 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
 | `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
-| `etc/hikaru/hikaru.conf`, `etc/hikaru/hikaru.freebsd.conf` | Linux sample and FreeBSD sample |
-| `etc/hikaru/stasis.rune`, `stasis.desktop.rune`, `stasis.freebsd.rune` | idle plans |
+| `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
+| `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
 | `etc/hikaru/mako/config` | mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
+| `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
 The example units and `freebsd-rc.suspend` are not enabled and are not copied
@@ -397,7 +398,7 @@ not fullscreen. On a wider panel, including 3440×1440 and 5120×1440, that
 window is a centered 16:9 column, so the client is not given a full-width
 buffer. Fullscreen and maximize still cover the panel. Two or more tiled
 windows share the width. Layout cycle
-order is split, stack, full, grid. Super+r enters resize mode. `h`/`l` and
+order is split, stack, full, grid, scroll. Super+r enters resize mode. `h`/`l` and
 `j`/`k` then change width and height by 10 logical pixels. On a grid with a
 neighbor on that axis the tiles stay tiled and exchange that space. A single
 tiled window leaves the grid and resizes as a floating window, which is the

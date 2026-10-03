@@ -398,3 +398,8 @@ install_data(
   ],
   install_dir: get_option('datadir') / 'hikaru' / 'session'
 )
+install_man(
+  meson.project_source_root() / 'data' / 'man' / 'hikaru.1',
+  meson.project_source_root() / 'data' / 'man' / 'hikaructl.1',
+  meson.project_source_root() / 'data' / 'man' / 'hikaru.conf.5'
+)

@@ -1,0 +1,189 @@
+.TH HIKARUCTL 1 2026-10-03 "Hikaru 0.1.0" "User Commands"
+.SH NAME
+hikaructl \- inspect and control a running Hikaru session
+.SH SYNOPSIS
+.B hikaructl
+.RB [ \-\-socket
+.IR path ]
+.RB [ \-\-redact ]
+.I command
+.RI [ argument ...]
+.br
+.B hikaructl
+.RB [ \-\-help | \-\-version ]
+.SH DESCRIPTION
+.B hikaructl
+sends one command to the control socket of a running
+.BR hikaru (1)
+and prints the reply.
+A reply is one or more lines; the last line is
+.B OK
+or a single
+.B ERR
+line.
+Commands are a fixed list.
+None of them runs a program or a shell command.
+.PP
+The socket is
+.IR $XDG_RUNTIME_DIR/hikaru\-$WAYLAND_DISPLAY.sock .
+.B hikaru
+accepts connections only from processes of the same user.
+A command that has not completed after 3 seconds fails.
+.SH OPTIONS
+.TP
+.BI \-\-socket " path"
+Connect to
+.I path
+instead of the socket derived from
+.B XDG_RUNTIME_DIR
+and
+.BR WAYLAND_DISPLAY .
+.TP
+.B \-\-redact
+Replace names, window titles and application IDs in inspection replies with
+.BR [redacted] ,
+for sharing diagnostics.
+Commands that change state are refused with
+.BR "ERR redacted-inspection-only" .
+.TP
+.B \-\-help
+Print the command list and exit.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH INSPECTION COMMANDS
+.TP
+.B state
+Lock phase, input mode, and the number of clients, views, outputs,
+workspaces, sheets, groups and marks.
+.TP
+.B outputs
+Each output: identifier, name, mode, scale, workspace, layout position and
+frame counters.
+.TP
+.BR views ", " focus
+Each window with its workspace, sheet, group, geometry and visibility;
+the focused output, workspace, sheet and view.
+.TP
+.BR workspaces ", " sheets ", " groups ", " marks
+The corresponding objects.
+.TP
+.BR clients ", " surfaces
+Wayland clients and surfaces with their lifecycle phase.
+.TP
+.B input
+Input devices, pointer position, input mode, shortcut inhibition and input
+method state.
+.TP
+.BR renderer ", " damage
+Submitted, presented and direct-scanout frame counts.
+.TP
+.B security
+Lock phase, whether session contents are exposed, capture and XWayland
+state.
+.PP
+Names, titles and application IDs are percent-encoded so that every reply
+field is one printable token.
+.SH CONTROL COMMANDS
+.TP
+.B lock
+Start the configured locker.
+The session is locked once the locker connects.
+.TP
+.B reload
+Read and validate the configuration file again.
+The reply is
+.B OK reload-applied
+or
+.BR "ERR reload-rejected" ;
+a rejected file leaves the session unchanged.
+.TP
+.BI output\-disable " id" ", output\-enable " id
+Disable or enable an output by the identifier shown by
+.BR outputs .
+Refused while the session is locked.
+.TP
+.BR "output\-power off" | on
+Blank or wake every output without disabling it.
+Allowed while locked.
+.TP
+.BI action " name " \fR[\fIargument\fR]
+Apply a compositor action, as a key binding would.
+Refused while the session is locked.
+.SH ACTIONS
+.TP
+Windows
+.BR close ,
+.BR toggle\-float ,
+.BR maximize ,
+.BR fullscreen ,
+.BR minimize ,
+.BI focus\-view " id" ,
+.BR focus\-next ,
+.BR focus\-previous ,
+.BR focus\-left ", " focus\-down ", " focus\-up ", " focus\-right ,
+.BR move\-left ", " move\-down ", " move\-up ", " move\-right ,
+.BR focus\-urgent ,
+.BR focus\-back .
+.TP
+Sheets and workspaces
+.BI sheet " n" ,
+.BI workspace " n" ,
+.BI move\-sheet " n" ,
+.BI move\-workspace " n" ,
+.BR sheet\-next ,
+.BR sheet\-previous ,
+.BR workspace\-next ,
+.BR workspace\-previous ,
+.BR workspace\-back .
+Binding names such as
+.B sheet\-2
+are accepted as well.
+.TP
+Outputs
+.BR move\-output\-next ,
+.BR move\-output\-previous ,
+.BR focus\-output\-next ,
+.BR focus\-output\-previous .
+.TP
+Marks and groups
+.BI mark\-set " letter" ,
+.BI mark\-jump " letter" ,
+.BI mark\-clear " letter" ,
+.BI group\-assign " name" ,
+.BR group\-toggle " [" \fIname\fR "]" ,
+.BR group\-next ,
+.BR group\-only ,
+.BR group\-consume .
+.TP
+Layout
+.BR layout\-cycle ,
+.BR layout\-split ,
+.BR layout\-stack ,
+.BR layout\-full ,
+.BR layout\-grid ,
+.BR layout\-scroll .
+.TP
+Session
+.B terminal
+starts the configured terminal;
+.B stop
+ends the session.
+.SH EXIT STATUS
+0 when the reply ends with
+.BR OK ,
+1 when it is an
+.B ERR
+line or when the socket cannot be reached, the command is malformed, or the
+reply is incomplete.
+.SH EXAMPLES
+.nf
+hikaructl views
+hikaructl action sheet 2
+hikaructl action mark\-set a
+hikaructl \-\-redact views
+hikaructl output\-power off
+.fi
+.SH SEE ALSO
+.BR hikaru (1),
+.BR hikaru.conf (5)

@@ -1,0 +1,236 @@
+.TH HIKARU 1 2026-10-03 "Hikaru 0.1.0" "User Commands"
+.SH NAME
+hikaru \- keyboard-first Wayland compositor
+.SH SYNOPSIS
+.B hikaru
+.RB [ \-\-help | \-\-version ]
+.SH DESCRIPTION
+.B hikaru
+is a small Wayland compositor built on wlroots 0.20.
+Windows are arranged on sheets inside workspaces, may be joined into groups,
+and may be reached through single-letter marks.
+Each connected output shows one workspace.
+The compositor draws no panel, titlebar, launcher or notification area;
+those stay separate programs.
+.PP
+Run
+.B hikaru
+from a virtual terminal, from a display manager through its
+.I hikaru.desktop
+session entry, or nested inside another Wayland session.
+On a virtual terminal it needs access to the DRM and input devices,
+normally through
+.BR seatd (1)
+or systemd-logind.
+When ready it prints
+.BI WAYLAND_DISPLAY= name
+on standard output.
+Control a running session with
+.BR hikaructl (1).
+.SH OPTIONS
+.TP
+.B \-\-help
+Print a short usage message and exit.
+.TP
+.B \-\-version
+Print the version and exit.
+.PP
+Any other argument is an error.
+.SH CONFIGURATION
+The configuration file is described in
+.BR hikaru.conf (5).
+It is read at startup and again on the
+.B reload
+action
+.RB ( Super+Shift+c
+by default, or
+.BR "hikaructl reload" ).
+A file that fails validation stops startup; on reload it is rejected and
+the running session keeps its previous configuration.
+.SH DEFAULT KEY BINDINGS
+These apply when the configuration file contains no
+.B bind
+line.
+.TP
+.B Super+Return
+Start the terminal.
+.TP
+.BR Super+d ", " Super+b
+Start the launcher and the browser
+.RB ( exec
+commands
+.B launcher
+and
+.BR browser ).
+.TP
+.BR Super+q ", " Super+Shift+q
+Close the focused window.
+.TP
+.BR Super+Tab ", " Super+Shift+Tab
+Focus the next or previous window.
+.TP
+.BR Super+h / j / k / l
+Focus left, down, up or right, crossing onto a neighbouring output.
+.TP
+.BR Super+Shift+h / j / k / l
+Move the focused window in that direction.
+.TP
+.BR Super+1 .. 6 ", " Super+Shift+1 .. 6
+Switch to a sheet, or move the focused window to it.
+.TP
+.BR Super+Alt+1 .. 6 ", " Super+Ctrl+1 .. 6
+Switch to a workspace, or move the focused window to it.
+The compiled defaults define four workspaces.
+.TP
+.BR Super+] ", " Super+[
+Move the focused window to the next or previous output.
+.TP
+.BR Super+Ctrl+] ", " Super+Ctrl+[
+Focus the next or previous output.
+.TP
+.BR Super+c ", " Super+space
+Cycle the sheet layout: split, stack, full, grid, scroll.
+.BR Super+Alt+s / t / f / g / c
+select one directly.
+.TP
+.BR Super+s ", " Super+Shift+space
+Toggle floating.
+.TP
+.BR Super+f ", " Super+m ", " Super+n
+Fullscreen, maximize, minimize.
+.TP
+.BR Super+r ", " Super+Shift+r
+Resize mode and move mode; then
+.BR h / j / k / l
+change size or position and
+.B Escape
+leaves the mode.
+.TP
+.BR Super+\(dq " (Super+Shift+')" ", " Super+'
+Set a mark, jump to a mark; then type the mark letter.
+.TP
+.BR Super+g ", " Super+Ctrl+g
+Show or hide the focused group, focus the next group.
+.TP
+.B Super+u
+Focus the most recent urgent window.
+.TP
+.B Super+Shift+m
+Start the locker.
+.TP
+.B Super+Shift+Escape
+Stop the compositor.
+.PP
+Brightness, volume, mute and Print run the
+.BR brighter ,
+.BR dimmer ,
+.BR louder ,
+.BR quieter ,
+.B mute
+and
+.B screenshot
+commands.
+Three-finger swipes switch workspaces (left, right) and sheets (up, down).
+.SH FOCUS
+A new window takes the keyboard when it is the first window, a dialog of the
+focused window, or was started by
+.B Super+Return
+or an
+.B exec
+binding.
+Such launches also receive an
+.B XDG_ACTIVATION_TOKEN
+so a program that opens the window from an already running process can
+take the keyboard as well.
+Any other new window is marked urgent and the keyboard stays where it is.
+.SH SESSION LOCK
+.B hikaru
+implements
+.IR ext\-session\-lock\-v1 .
+The
+.B lock
+action starts the configured locker, by default
+.BR hikaru\-lock ,
+which runs
+.BR waylock (1).
+While locked, ordinary windows receive no input and are not shown.
+If the locker dies, the session stays locked and blank until another
+locker connects.
+.SH ENVIRONMENT
+.TP
+.B XDG_RUNTIME_DIR
+Required.
+It must be an absolute path to a directory owned by the current user and
+not accessible to anyone else.
+The Wayland socket and the control socket are created there.
+.TP
+.B HIKARU_CONFIG
+Path of the configuration file, overriding the search described in
+.BR hikaru.conf (5).
+.TP
+.B HIKARU_SYSCONFDIR
+System configuration directory searched for
+.IR hikaru/hikaru.conf .
+When unset, the directory chosen at build time and then
+.I /etc
+are searched.
+.B hikaru
+exports it to the programs it starts.
+.TP
+.B XDG_CONFIG_HOME ", " HOME
+Used to find the user configuration file.
+.TP
+.BR WLR_BACKENDS ", " WLR_RENDERER ", " WLR_HEADLESS_OUTPUTS
+Read by wlroots.
+For example,
+.B WLR_BACKENDS=headless WLR_RENDERER=pixman
+runs without a display.
+.PP
+Programs started by
+.B hikaru
+receive
+.BR WAYLAND_DISPLAY ,
+.BR XDG_CURRENT_DESKTOP=Hikaru ,
+.BR XDG_SESSION_TYPE=wayland ,
+and
+.B DISPLAY
+once the optional XWayland server is listening.
+An inherited
+.B DISPLAY
+or
+.B WAYLAND_SOCKET
+is removed at startup.
+.SH FILES
+.TP
+.I $XDG_RUNTIME_DIR/hikaru\-$WAYLAND_DISPLAY.sock
+Control socket used by
+.BR hikaructl (1),
+mode 0600.
+Only processes of the same user are served.
+.TP
+.I ~/.config/hikaru/hikaru.conf
+User configuration.
+.TP
+.I /usr/local/etc/hikaru/hikaru.conf
+Installed sample configuration (the build's sysconfdir;
+.I /etc/hikaru
+for a
+.I /usr
+prefix).
+.TP
+.I /usr/local/share/wayland\-sessions/hikaru.desktop
+Session entry for display managers.
+.SH SIGNALS
+.B SIGINT
+and
+.B SIGTERM
+stop the session cleanly.
+.SH EXIT STATUS
+0 after a requested stop.
+1 when startup fails, the configuration is invalid, or the backend or
+renderer is lost.
+.SH SEE ALSO
+.BR hikaructl (1),
+.BR hikaru.conf (5),
+.BR seatd (1),
+.BR waylock (1)
