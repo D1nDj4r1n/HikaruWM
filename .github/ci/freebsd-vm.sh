@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside the FreeBSD CI VM: packages, versions, then the native build.
+# Runs inside the FreeBSD CI VM: packages, versions, then native and XWayland builds.
 # The workflow keeps this script's output in a file and reports it from the
 # host, so a failure here is readable even when the VM step itself fails.
 set -u
@@ -17,7 +17,8 @@ step "pkg update"
 env ASSUME_ALWAYS_YES=yes pkg update -f || exit 10
 
 packages="meson ninja pkgconf python3 wayland wayland-protocols pixman \
-    libxkbcommon libinput wlroots020 evdev-proto libxcb xcb-util-wm"
+    libxkbcommon libinput wlroots020 evdev-proto libxcb xcb-util-wm \
+    xwayland xeyes xterm xclip foot"
 step "pkg install $packages"
 # shellcheck disable=SC2086
 if ! env ASSUME_ALWAYS_YES=yes pkg install -y $packages; then
@@ -34,3 +35,12 @@ meson --version
 step "native build and tests"
 sh .github/ci/build-and-test.sh "FreeBSD native" build/freebsd \
     --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true || exit 13
+
+step "XWayland build and tests (foot, xeyes, xterm, xclip)"
+sh .github/ci/build-and-test.sh "FreeBSD XWayland" build/freebsd-xwayland \
+    --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true || exit 14
+meson test -C build/freebsd-xwayland --list > xwayland-tests.txt
+for name in 'foot application lifecycle' 'xeyes xwayland lifecycle' \
+        'xterm xwayland lifecycle' 'xwayland clipboard bridge' 'manual page hikaru.1'; do
+    grep -E -q "(^|:)$name\$" xwayland-tests.txt || { echo "missing test: $name"; exit 15; }
+done
