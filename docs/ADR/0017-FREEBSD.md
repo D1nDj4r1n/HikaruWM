@@ -66,8 +66,12 @@ The first FreeBSD build found that the decisions above were not enough.
   there.
 - Tests take helper programs from `PATH` or check both locations: FreeBSD
   has `/bin/cat` and `/usr/bin/true`.
-- CI builds and tests the tree in a FreeBSD 14.3 VM with the base Clang and
-  `-Dwerror=true`, native and with XWayland, and runs the checkout installer
-  and the installed compositor. The VM is headless and uses Pixman; it has no
-  DRM device and runs no seatd session. That is evidence that the code builds
+- Tests must not depend on which side of a unix(4) stream socket limits a
+  writer. FreeBSD 15 limits it by the peer's receive buffer, Linux and
+  FreeBSD 14 by the writer's send buffer; a test that needs backpressure
+  shrinks both (E63).
+- CI builds and tests the tree in FreeBSD 14.3 and 15.0 VMs with the base
+  Clang and `-Dwerror=true`, native and with XWayland, and runs the checkout
+  installer and the installed compositor. The VMs are headless and use
+  Pixman; they have no DRM device and run no seatd session. That is evidence that the code builds
   and behaves on FreeBSD, not that a FreeBSD laptop session works.

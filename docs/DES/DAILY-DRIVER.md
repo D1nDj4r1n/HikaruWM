@@ -15,7 +15,8 @@ started. No GPU, hotplug, lid, Firefox, or FreeBSD boot is recorded. Status
 stays NOT READY.
 
 Update 2026-10-03, later: CI builds and tests the tree on Arch and on FreeBSD
-14.3 and starts the installed compositor on both (E59, E60, E62). Manual
+14.3 and 15.0 and starts the installed compositor on each (E59, E60, E62,
+E63). Manual
 pages are installed. `scripts/hikaru-soak` records numbers for the two-workday
 and idle/power rows below once someone runs it on the laptop (E61). Launches
 from bindings carry activation tokens (E58). All of it is headless; the
