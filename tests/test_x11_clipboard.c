@@ -191,6 +191,9 @@ static bool xclip_read(struct wl_display *display, const char *selection, char *
         char chunk[64];
         ssize_t n = read(pipefd[0], chunk, sizeof(chunk));
         if (n > 0) {
+            /* read(2) returns at most the count asked for; the analyzer
+             * does not know that. */
+            assert((size_t)n <= sizeof(chunk));
             if (got + (size_t)n > size - 1) {
                 n = (ssize_t)(size - 1 - got);
             }
@@ -206,6 +209,7 @@ static bool xclip_read(struct wl_display *display, const char *selection, char *
             int saved = fcntl(pipefd[0], F_GETFL);
             assert(saved >= 0 && fcntl(pipefd[0], F_SETFL, saved & ~O_NONBLOCK) == 0);
             while ((n = read(pipefd[0], chunk, sizeof(chunk))) > 0) {
+                assert((size_t)n <= sizeof(chunk));
                 if (got + (size_t)n > size - 1) {
                     n = (ssize_t)(size - 1 - got);
                 }
