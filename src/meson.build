@@ -39,7 +39,7 @@ hikaru_logind_dep = declare_dependency(
 )
 
 wayland_scanner = find_program('wayland-scanner')
-hikaru_protocol_dir = meson.project_source_root() / 'protocol'
+hikaru_protocol_dir = meson.project_source_root() / 'protocols'
 layer_shell_header = custom_target('layer-shell server header',
   input: hikaru_protocol_dir / 'wlr-layer-shell-unstable-v1.xml',
   output: 'wlr-layer-shell-unstable-v1-protocol.h',
@@ -273,7 +273,7 @@ primary_selection_protocol_code = custom_target('primary-selection protocol code
   output: 'primary-selection-unstable-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 # wayland-protocols ships input-method-v1 only. The v2 XML stays in-tree.
-input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_xml = hikaru_protocol_dir / 'input-method-unstable-v2.xml'
 input_method_client_header = custom_target('input-method client header',
   input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
   command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
