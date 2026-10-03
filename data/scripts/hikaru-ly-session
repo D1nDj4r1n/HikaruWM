@@ -1,0 +1,273 @@
+#!/bin/sh
+# Copy hikaru.desktop into a directory Ly already scans as a Wayland session.
+#
+# Ly's waylandsessions value is the display manager's own prefix plus
+# share/wayland-sessions. A packaged Ly uses /usr/share/wayland-sessions.
+# Meson installs this entry under the Hikaru prefix, which is
+# /usr/local/share/wayland-sessions unless --prefix is /usr.
+# Current Ly (fairyglade/ly) sets XDG_SESSION_TYPE=wayland only for a file
+# found in a waylandsessions directory. A file in custom-sessions is a custom
+# session: XDG_SESSION_TYPE=unspecified, or tty when Terminal=true.
+#
+# The command reads Ly's config and writes one desktop file. It leaves the
+# config text alone. Restart ly from another TTY, or reboot, before the name
+# shows up. Ly loads the session list at start.
+set -eu
+
+usage() {
+    cat <<'EOF'
+usage: hikaru-ly-session [--desktop FILE] [--config FILE] [--dest DIR]
+                         [--prefix DIR] [--dry-run]
+
+Copy hikaru.desktop into the first directory named by Ly's waylandsessions
+key. Ly lists that file as a Wayland session.
+
+--desktop   session entry to copy. Default: the entry installed beside this
+            program, then /usr/local/share and /usr/share.
+--config    Ly config.lua or config.ini. Default search: /etc/ly, then
+            /usr/local/etc/ly.
+--dest      Wayland session directory. Skips the config file.
+--prefix    Replacement for a leftover $PREFIX_DIRECTORY token.
+--dry-run   Print the destination and write nothing.
+
+When no Ly config is present, the destination is
+/usr/share/wayland-sessions. That is the directory a packaged Ly scans.
+EOF
+}
+
+die() {
+    echo "Hikaru: $*" >&2
+    exit 1
+}
+
+desktop=
+config=
+dest=
+prefix=
+dry_run=0
+config_given=0
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --desktop)
+            [ $# -ge 2 ] || die "--desktop needs a file"
+            desktop=$2
+            shift 2
+            ;;
+        --config)
+            [ $# -ge 2 ] || die "--config needs a file"
+            config=$2
+            config_given=1
+            shift 2
+            ;;
+        --dest)
+            [ $# -ge 2 ] || die "--dest needs a directory"
+            dest=$2
+            shift 2
+            ;;
+        --prefix)
+            [ $# -ge 2 ] || die "--prefix needs a directory"
+            prefix=$2
+            shift 2
+            ;;
+        --dry-run)
+            dry_run=1
+            shift
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        *)
+            die "unknown argument: $1"
+            ;;
+    esac
+done
+
+if [ -z "$desktop" ]; then
+    script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+    for candidate in \
+        "$script_dir/../share/wayland-sessions/hikaru.desktop" \
+        /usr/local/share/wayland-sessions/hikaru.desktop \
+        /usr/share/wayland-sessions/hikaru.desktop
+    do
+        if [ -f "$candidate" ]; then
+            desktop=$candidate
+            break
+        fi
+    done
+fi
+[ -n "$desktop" ] && [ -f "$desktop" ] || die "hikaru.desktop was not found. Pass --desktop."
+
+# Print the waylandsessions value. Exit 2 when the key is absent.
+read_waylandsessions() {
+    awk '
+        BEGIN { found = 0 }
+        /^[[:space:]]*[#;]/ { next }
+        /^[[:space:]]*--/ { next }
+        /^[[:space:]]*waylandsessions[[:space:]]*=/ {
+            val = $0
+            sub(/^[[:space:]]*waylandsessions[[:space:]]*=[[:space:]]*/, "", val)
+            sub(/[[:space:]]*--.*$/, "", val)
+            sub(/[[:space:]]*,[[:space:]]*$/, "", val)
+            sub(/[[:space:]]*$/, "", val)
+            if (substr(val, 1, 1) == "\"" && substr(val, length(val), 1) == "\"") {
+                val = substr(val, 2, length(val) - 2)
+            } else if (substr(val, 1, 1) == sprintf("%c", 39) &&
+                       substr(val, length(val), 1) == sprintf("%c", 39)) {
+                val = substr(val, 2, length(val) - 2)
+            }
+            print val
+            found = 1
+            exit 0
+        }
+        END { if (!found) exit 2 }
+    ' "$1"
+}
+
+sessions=
+config_note=given
+if [ -n "$dest" ]; then
+    sessions=$dest
+    config_note=dest
+else
+    if [ "$config_given" -eq 0 ]; then
+        config=
+        for candidate in \
+            /etc/ly/config.lua \
+            /etc/ly/config.ini \
+            /usr/local/etc/ly/config.lua \
+            /usr/local/etc/ly/config.ini
+        do
+            if [ -f "$candidate" ]; then
+                config=$candidate
+                break
+            fi
+        done
+    fi
+    if [ -n "$config" ]; then
+        [ -f "$config" ] || die "Ly config was not found: $config"
+        awk_status=0
+        raw=$(read_waylandsessions "$config") || awk_status=$?
+        if [ "$awk_status" -eq 2 ]; then
+            die "waylandsessions is missing from $config. Pass --dest."
+        fi
+        if [ "$awk_status" -ne 0 ]; then
+            die "could not read $config"
+        fi
+        case $raw in
+            nil|null|"")
+                die "Ly sets waylandsessions to null, so Wayland sessions stay hidden. Restore that key to a session directory."
+                ;;
+        esac
+        case $raw in
+            *'$PREFIX_DIRECTORY'*)
+                if [ -z "$prefix" ]; then
+                    case $config in
+                        /etc/ly/*) prefix=/usr ;;
+                        /usr/local/etc/ly/*) prefix=/usr/local ;;
+                        *) die "waylandsessions contains \$PREFIX_DIRECTORY. Pass --prefix." ;;
+                    esac
+                fi
+                raw=$(printf '%s\n' "$raw" | awk -v p="$prefix" '{ gsub(/\$PREFIX_DIRECTORY/, p); print }')
+                ;;
+        esac
+        sessions=$raw
+        config_note=config
+    else
+        sessions=/usr/share/wayland-sessions
+        config_note=default
+    fi
+fi
+
+first=
+found_same=
+found_owned=
+found_foreign=
+rest=$sessions
+while [ -n "$rest" ]; do
+    case $rest in
+        *:*)
+            dir=${rest%%:*}
+            rest=${rest#*:}
+            ;;
+        *)
+            dir=$rest
+            rest=
+            ;;
+    esac
+    while :; do
+        case $dir in
+            [[:space:]]*) dir=${dir#?} ;;
+            *[[:space:]]) dir=${dir%?} ;;
+            *) break ;;
+        esac
+    done
+    [ -n "$dir" ] || continue
+    if [ -z "$first" ]; then
+        first=$dir
+    fi
+    entry=$dir/hikaru.desktop
+    if [ -f "$entry" ]; then
+        if cmp -s "$desktop" "$entry"; then
+            found_same=$entry
+        elif grep -F -x -q '# hikaru-ly-session' "$entry"; then
+            found_owned=$entry
+        else
+            found_foreign=$entry
+        fi
+        break
+    fi
+done
+
+[ -n "$first" ] || die "waylandsessions has no directory"
+if [ -n "$found_foreign" ]; then
+    die "$found_foreign already exists and was not written by hikaru-ly-session"
+fi
+
+if [ -n "$found_same" ]; then
+    action=present
+    report_dir=$(dirname "$found_same")
+    target=
+elif [ -n "$found_owned" ]; then
+    action=updated
+    target=$found_owned
+    report_dir=$(dirname "$found_owned")
+else
+    action=installed
+    target=$first/hikaru.desktop
+    report_dir=$first
+fi
+
+if [ "$dry_run" -eq 1 ]; then
+    case $action in
+        installed|updated) action=dry-run ;;
+    esac
+else
+    case $action in
+        installed|updated)
+            mkdir -p "$(dirname "$target")"
+            cp "$desktop" "$target"
+            chmod 644 "$target"
+            ;;
+    esac
+fi
+
+printf 'dest=%s\n' "$report_dir"
+printf 'action=%s\n' "$action"
+printf 'config=%s\n' "$config_note"
+case $action in
+    present)
+        echo "Hikaru: hikaru.desktop is already in a directory Ly scans for Wayland sessions."
+        ;;
+    dry-run)
+        echo "Hikaru: would copy hikaru.desktop into $report_dir."
+        ;;
+    updated)
+        echo "Hikaru: replaced the hikaru-ly-session copy in $report_dir."
+        ;;
+    installed)
+        echo "Hikaru: copied hikaru.desktop into a Wayland session directory Ly already scans."
+        ;;
+esac
+echo "Hikaru: Ly reads that list when it starts. Restart ly from another TTY, or reboot, before the name appears."

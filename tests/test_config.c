@@ -475,9 +475,18 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_load_path(&config, path));
     assert(strcmp(config.xkb_layout, "eu") == 0);
     assert(config.layout == HIKARU_LAYOUT_GRID);
-    assert(config.appearance.border_px == 0);
+    assert(config.appearance.border_px == 2);
     assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
-    assert(config.appearance.background.r == 0x1e && config.appearance.focused.b == 0xfa);
+    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
+        config.appearance.background.b == 0x2e);
+    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
+        config.appearance.focused.b == 0xfa);
+    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
+        config.appearance.inactive.b == 0x70);
+    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
+        config.appearance.unfocused.b == 0x44);
+    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
+        config.appearance.urgent.b == 0xa8);
     assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);
     assert(config.tap_to_click && config.natural_scroll && config.disable_while_typing && config.middle_emulation);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
@@ -523,7 +532,7 @@ static void test_sample_configuration(const char *path) {
     assert(config.appearance.focus_border_px == 1);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
-    assert(config.focus_follows_mouse && config.night_light);
+    assert(!config.focus_follows_mouse && config.night_light);
     assert(config.night_light_from == 20 * 60 && config.night_light_to == 6 * 60);
     assert(config.night_light_temperature == 4000);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
@@ -875,6 +884,20 @@ static void test_freebsd_configuration(const char *linux_path) {
     assert(strcmp(config.commands[5].argv[1], "vol=+5%") == 0);
     assert(strcmp(config.commands[6].argv[1], "vol=-5%") == 0);
     assert(strcmp(config.commands[7].argv[1], "vol.mute=toggle") == 0);
+    assert(config.layout == HIKARU_LAYOUT_GRID);
+    assert(config.appearance.border_px == 2);
+    assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
+    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
+        config.appearance.background.b == 0x2e);
+    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
+        config.appearance.focused.b == 0xfa);
+    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
+        config.appearance.inactive.b == 0x70);
+    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
+        config.appearance.unfocused.b == 0x44);
+    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
+        config.appearance.urgent.b == 0xa8);
+    assert(!config.focus_follows_mouse);
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);

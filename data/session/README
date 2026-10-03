@@ -35,3 +35,11 @@ wayland-sessions/hikaru.desktop starts only the compositor. Session environment
 comes from the compositor after the Wayland socket exists. If systemd started
 Hikaru (INVOCATION_ID is set), hikaru-autostart runs `uwsm finalize` when uwsm
 is installed.
+
+Ly lists that file when it sits in a `waylandsessions` directory. The default
+Meson prefix installs it under `/usr/local`, which a packaged Ly does not scan.
+`hikaru-ly-session` copies it into the first directory from Ly's config.
+`scripts/hikaru-install --ly` runs that copy and is off unless named. The
+copy is a Wayland session. A file dropped in `/etc/ly/custom-sessions` is a
+custom session on current Ly. Restart ly from another TTY, or reboot, before
+the name appears. The helper leaves the ly service as the administrator set it.

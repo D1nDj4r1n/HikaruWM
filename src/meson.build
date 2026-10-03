@@ -368,7 +368,8 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock-before-suspend'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock-before-suspend',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-ly-session'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'

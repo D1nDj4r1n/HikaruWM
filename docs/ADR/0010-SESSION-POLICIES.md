@@ -54,7 +54,7 @@ a plugin language, or a title matcher.
 
 No portal, no per-device input language, no title match, no automatic DPI,
 no gamma control, no scratchpad context, no focus border change, and no
-sway command language. `border 0` stays the sample default.
+sway command language. Compiled `border` stays 0. The daily sample sets `border 2`.
 
 ## Consequences
 

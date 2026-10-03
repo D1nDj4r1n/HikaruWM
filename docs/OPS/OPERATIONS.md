@@ -6,7 +6,8 @@ Date: 2026-09-21
 
 See [README.md](../../README.md). `scripts/hikaru-install` is the checkout
 installer for Arch, Debian, Void, and FreeBSD. It does not upgrade the
-system and does not enable services. Development matrix:
+system and does not enable services. `--ly` copies the Wayland session entry
+and leaves ly stopped. Development matrix:
 
 ```bash
 meson setup build --buildtype=debug
@@ -21,12 +22,17 @@ required for sanitizer linking on some toolchains.
 ## Install
 
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
-`hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
-`/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`,
-`/etc/hikaru/stasis.desktop.rune`, `/etc/hikaru/mako/config`, and example session
+`hikaru-suspend`, `hikaru-lock`, `hikaru-lock-before-suspend`,
+`hikaru-ly-session`, `hikaru.desktop` under `$datadir/wayland-sessions`,
+`/etc/hikaru/hikaru.conf`, `/etc/hikaru/hikaru.freebsd.conf`,
+`/etc/hikaru/stasis.rune`, `/etc/hikaru/stasis.desktop.rune`,
+`/etc/hikaru/stasis.freebsd.rune`, `/etc/hikaru/mako/config`, and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
-not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
-provided.
+not modify logind, TLP, greetd, or ly. `scripts/hikaru-install --ly` and
+`hikaru-ly-session` copy the desktop entry into the first directory named by
+Ly's `waylandsessions` key. The Ly configuration file stays unchanged, and the
+ly service stays as the administrator set it. Distribution packaging beyond
+Meson is not provided.
 
 Arch build packages are in the README. They include `libinput` because the input
 adapter calls libinput directly, and `wlroots0.20` (pkg-config `wlroots-0.20`,

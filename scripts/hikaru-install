@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build and install Hikaru from a git checkout.
 # Arch, Debian (and Debian-like), Void, and FreeBSD.
-# Does not enable a display manager, seatd, or a sleep hook.
-# Does not replace an existing user config.
+# Does not enable a display manager, seatd, ly, or a sleep hook.
+# Does not replace an existing user config or rewrite Ly's config.
 # Does not install Ubuntu's unversioned libwlroots-dev (0.17).
 #
 # HIKARU_INSTALL_ID overrides detection. The test uses it. A normal run
@@ -20,12 +20,16 @@ Usage: scripts/hikaru-install [options]
   --skip-tests       Compile and install without meson test
   --skip-install     Stop after a successful build
   --user-config      Copy the sample config only if none exists yet
+  --ly               Copy hikaru.desktop into Ly's waylandsessions directory
   --dry-run          Print the commands and do not run them
   --help             Show this text
 
 The script must be run from a Hikaru checkout. It installs build
 dependencies, checks for wlroots-0.20 >= 0.20.2 and < 0.21, then runs
 Meson. Session programs (terminal, locker, mako) are not pulled in.
+--ly is off unless named. It runs data/scripts/hikaru-ly-session and
+leaves Ly's config file and the ly service as they are. Restart ly
+yourself afterwards.
 EOF
 }
 
@@ -41,6 +45,7 @@ skip_packages=0
 skip_tests=0
 skip_install=0
 user_config=0
+ly=0
 dry=0
 
 while [ $# -gt 0 ]; do
@@ -64,6 +69,7 @@ while [ $# -gt 0 ]; do
         --skip-tests) skip_tests=1; shift ;;
         --skip-install) skip_install=1; shift ;;
         --user-config) user_config=1; shift ;;
+        --ly) ly=1; shift ;;
         --dry-run) dry=1; shift ;;
         --help) usage; exit 0 ;;
         *) die "unknown argument: $1" ;;
@@ -221,6 +227,24 @@ install_user_config() {
     copy_if_absent "$idle" "$home/.config/hikaru/stasis.rune"
 }
 
+ly_session_step() {
+    helper=$root/data/scripts/hikaru-ly-session
+    desktop=$root/data/hikaru.desktop
+    if [ "$ly" -eq 0 ]; then
+        echo "Hikaru install: Ly was left unchanged. Optional follow-up: $helper"
+        return 0
+    fi
+    [ -f "$helper" ] || die "hikaru-ly-session is missing from this checkout"
+    [ -f "$desktop" ] || die "hikaru.desktop is missing from this checkout"
+    if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "$helper --desktop $desktop"
+        echo "Hikaru install: Ly step copies hikaru.desktop into the first waylandsessions directory. Restart ly from another TTY, or reboot. Ly is not started and its config is not rewritten."
+        return 0
+    fi
+    as_root "$helper" --desktop "$desktop"
+    echo "Hikaru install: Restart ly from another TTY, or reboot, before Hikaru appears. Ly is not started and its config is not rewritten."
+}
+
 echo "Hikaru install: family=$family prefix=$prefix xwayland=$xwayland"
 
 if [ "$skip_packages" -eq 0 ]; then
@@ -246,6 +270,7 @@ if [ "$dry" -eq 1 ]; then
         echo "meson install -C $build_path"
     fi
     install_user_config
+    ly_session_step
     echo "Hikaru install: dry run only. No display manager, seatd, or sleep hook was enabled."
     exit 0
 fi
@@ -264,5 +289,6 @@ if [ "$skip_install" -eq 0 ]; then
     as_root meson install -C "$build_path"
 fi
 install_user_config
+ly_session_step
 echo "Hikaru install: finished. No display manager, seatd, or sleep hook was enabled."
 echo "Hikaru install: status remains NOT READY until a real seat is checked."

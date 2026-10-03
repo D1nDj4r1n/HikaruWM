@@ -19,11 +19,13 @@ notes for the run. This slice was built against wlroots 0.20.2
 ## Adaptive grid and geometry
 
 PHYSICAL VALIDATION REQUIRED. Headless Core tests are not this checklist.
-Use the sample configuration (`layout grid`, `border 0`) unless a step says
-otherwise. Do not edit Ghostty's config unless step 14 says to try
+The daily sample uses `layout grid`, `border 2`, gaps 8/4, and
+`focus-follows-mouse off`. Steps that name `border 0` or
+`focus-follows-mouse on` set that key for the check, then restore the sample.
+Do not edit Ghostty's config unless step 14 says to try
 `window-decoration = none`.
 
-1. [ ] Ghostty tiled: one window fills the usable area, no compositor border, stable size after a few seconds
+1. [ ] Ghostty tiled: one window fills the usable area inside the sample 2 px border, stable size after a few seconds
 2. [ ] Ghostty floating: Super+Shift+space (or the configured float binding) keeps a useful size and position; toggling back to tiled and to floating again restores that floating box; it does not jump to 640×480 or shrink on each commit
 3. [ ] Firefox tiled: ordinary window, not forced fullscreen
 4. [ ] Firefox floating: same size rules as Ghostty floating
@@ -37,7 +39,7 @@ otherwise. Do not edit Ghostty's config unless step 14 says to try
 12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
 13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`) shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
 14. [ ] Where the client honors xdg-decoration, there is no client-drawn titlebar or window buttons. A GTK header bar or Firefox toolbar may remain. Optional Ghostty check: `window-decoration = none`
-15. [ ] No compositor border at `border 0`. Set `border 2`, reload, and confirm a frame appears without the shrink loop, then return to `border 0`
+15. [ ] The sample `border 2` draws a frame and does not shrink the window on each commit. Set `border 0`, reload, and confirm the frame is gone, then restore `border 2`
 16. [ ] A stationary floating window does not change size across repeated identical client commits
 17. [ ] No horizontal transition while switching sheets or workspaces (same observation as 9 and 10, judged on the pixels)
 18. [ ] Focus stays on the window that was focused across sheet switches, output changes, and float toggles, unless the binding itself moves focus
@@ -140,6 +142,7 @@ only in a nested session that must not suspend the host.
 
 - [ ] TTY `dbus-run-session hikaru` still starts
 - [ ] Optional: greetd + tuigreet starts `uwsm start -- hikaru.desktop` after review
+- [ ] Optional: Ly lists Hikaru after `hikaru-ly-session` and a ly restart from another TTY
 - [ ] wbg shows the local wallpaper or the compositor background if missing
 - [ ] Clean logout tears down Stasis and wbg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path
@@ -166,7 +169,7 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
 - [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
 - [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; Escape drops it inside the output
-- [ ] With `focus-follows-mouse on`, moving the pointer onto a window focuses it, and a held button does not
+- [ ] Set `focus-follows-mouse on` (the daily sample is `off`): moving the pointer onto a window focuses it, and a held button does not. Restore `off` afterward
 - [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 
 ## PowerTOP
