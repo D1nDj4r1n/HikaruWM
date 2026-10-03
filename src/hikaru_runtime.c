@@ -144,7 +144,8 @@ static void runtime_lock(void *data) {
 
 static void runtime_terminal(void *data) {
     struct hikaru_runtime *runtime = data;
-    hikaru_process_spawn(&runtime->processes, runtime->config.terminal);
+    hikaru_process_launch(&runtime->processes, runtime->config.terminal,
+        hikaru_shell_launch_token(&runtime->shell));
 }
 
 static int handle_signal(int signal_number, void *data) {
@@ -388,6 +389,10 @@ int main(int argc, char **argv) {
     if (HIKARU_WALLPAPER_PATH[0] != '\0') {
         setenv("HIKARU_INSTALLED_WALLPAPER", HIKARU_WALLPAPER_PATH, 0);
     }
+#ifdef HIKARU_SYSCONFDIR
+    /* hikaru-autostart looks for the installed stasis and mako samples here. */
+    setenv("HIKARU_SYSCONFDIR", HIKARU_SYSCONFDIR, 0);
+#endif
     if (!runtime.autostart_spawned && runtime.config.autostart[0] != '\0') {
         if (runtime.config.autostart[0] == '/') {
             hikaru_process_spawn_path(&runtime.processes, runtime.config.autostart);

@@ -3,7 +3,9 @@
 Hikaru 0.1.0 is a small, keyboard-first Wayland compositor for daily work
 with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
-backend, scene, and renderer realize that state.
+backend, scene, and renderer realize that state. A FreeBSD build uses seatd
+instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+It has not been booted here.
 
 Ghostty is the intended terminal and the primary compatibility target. Hikaru
 does not ship a terminal, a launcher, or a desktop environment. Those programs
@@ -24,7 +26,7 @@ real locker, suspend/resume, or battery behavior.
 ## What a session includes
 
 - Views, focus, workspaces, sheets, groups, and marks
-- Adaptive grid by default, plus split, stack, and full
+- Adaptive grid by default, plus split, stack, full, and scroll
 - Keyboard and pointer input, including resize mode
 - Output layout, hotplug policy, and display power separate from logical disable
 - Session lock through `ext-session-lock-v1`
@@ -38,25 +40,73 @@ or portal inside Hikaru.
 
 ## Requirements
 
-Arch Linux is the supported host. The runtime needs wlroots `>=0.20.2,<0.21`
-through the `wlroots-0.20` pkg-config file, and Wayland `>=1.24`. Do not link
-Ubuntu `libwlroots-dev` (0.17) or an unversioned `wlroots.pc`.
-
-```bash
-sudo pacman -S --needed base-devel meson ninja pkgconf python \
-    wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols
-pkg-config --modversion wlroots-0.20
-python3 scripts/hikaru-preflight.py --profile build
-```
+The runtime needs wlroots `>=0.20.2,<0.21` through the `wlroots-0.20`
+pkg-config file, and Wayland `>=1.24`. Do not link Ubuntu `libwlroots-dev`
+(0.17) or an unversioned `wlroots.pc`. Arch is the host this tree was
+developed on. Debian, Void, and FreeBSD use the same `.pc` names.
 
 XWayland is a Meson feature (`-Dxwayland=auto|enabled|disabled`, default
-`auto`). A native Wayland build uses `-Dxwayland=disabled`. Optional X11 tests
+`auto`). A native Wayland build uses `-Dxwayland=disabled`. logind support
+(sleep delay inhibit and `LockedHint`) is `-Dlogind=auto|enabled|disabled`
+and needs libsystemd; FreeBSD and systems without libsystemd build without it. Optional X11 tests
 also need `xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and
-`xcb-util-wm`.
+`xcb-util-wm` (the Debian and Void names differ; the installer lists them).
 
-## Build and install
+## Installation
+
+From a checkout of this repository:
 
 ```bash
+sh scripts/hikaru-install --dry-run
+sh scripts/hikaru-install
+sh scripts/hikaru-install --user-config
+```
+
+`--dry-run` prints the package command and the Meson commands. It does not
+install anything. The real run:
+
+1. Detects Arch, Debian (including Ubuntu via `ID_LIKE`), Void, or FreeBSD.
+2. Installs the build packages. This is not a full system upgrade.
+3. Stops if `pkg-config` cannot see `wlroots-0.20` at `>=0.20.2` and `<0.21`.
+4. Runs `meson setup`, `meson compile`, `meson test`, and `meson install`.
+5. Leaves display managers, seatd, and sleep hooks as the administrator set them.
+6. With `--ly`, copies `hikaru.desktop` into the first Ly `waylandsessions`
+   directory. Without `--ly`, that copy is skipped.
+
+| System | wlroots package the script requests |
+| --- | --- |
+| Arch | `wlroots0.20` |
+| Debian | `libwlroots-0.20-dev` |
+| Void | `wlroots0.20-devel` |
+| FreeBSD | `wlroots020`, plus `evdev-proto` and `seatd` |
+
+Debian is not given the unversioned `libwlroots-dev`. On Ubuntu 24.04 that
+package is 0.17, and the installer stops before Meson if 0.20 is absent.
+FreeBSD installs `seatd` and does not enable it. Start seatd yourself before
+a DRM session. See [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+
+Useful options:
+
+```bash
+sh scripts/hikaru-install --prefix /usr/local
+sh scripts/hikaru-install --xwayland disabled
+sh scripts/hikaru-install --skip-packages
+sh scripts/hikaru-install --skip-tests
+sh scripts/hikaru-install --skip-install
+sh scripts/hikaru-install --ly
+sh scripts/hikaru-install --help
+```
+
+`--user-config` copies a sample only when `~/.config/hikaru/hikaru.conf` does
+not exist yet. Linux receives `data/hikaru.conf` and `data/stasis.rune`.
+FreeBSD receives `data/hikaru.freebsd.conf` and `data/stasis.freebsd.rune`.
+An existing file is left in place.
+
+The same build by hand, after the packages are installed:
+
+```bash
+pkg-config --modversion wlroots-0.20
+python3 scripts/hikaru-preflight.py --profile build
 meson setup build/wlroots020 --buildtype=debug \
     -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
 meson compile -C build/wlroots020
@@ -69,13 +119,18 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-ly-session` | session helpers |
-| `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune`, `etc/hikaru/mako/config` | sample config, idle policy, mako appearance |
-| `share/wayland-sessions/hikaru.desktop` | Wayland session entry |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
+| `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
+| `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
+| `etc/hikaru/mako/config` | mako appearance |
+| `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
-| `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
+| `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
+| `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
+The example units and `freebsd-rc.suspend` are not enabled and are not copied
+over `/etc/rc.suspend`.
 
 ## Ly
 
@@ -91,22 +146,112 @@ file under `/usr/local` stays off the list. Current Ly sets
 directory. An entry in `/etc/ly/custom-sessions` is a custom session, and
 current Ly sets `XDG_SESSION_TYPE` to `unspecified` for it.
 
-After `meson install`, as root:
-
-```bash
-hikaru-ly-session
-```
-
-The command copies `hikaru.desktop` into the first directory named by
-`waylandsessions`. It leaves the Ly configuration file as it is. Ly reads the
+`--ly` is off unless you pass it. It runs `data/scripts/hikaru-ly-session`,
+which copies `hikaru.desktop` into the first directory named by
+`waylandsessions`. The Ly configuration file stays as it is. Ly reads the
 session list when it starts. Restart ly from another TTY, or reboot, before
 the name appears. Ly's default `path` includes `/usr/local/bin`, so
 `Exec=hikaru` resolves there. The entry has no `TryExec` key, because a scan
 `PATH` that omits `/usr/local/bin` would hide the session.
 
+After `meson install`, the same copy is:
+
+```bash
+hikaru-ly-session
+hikaru-ly-session --dry-run
+```
+
 `hikaru-ly-session --dry-run` prints the destination. `--config` and `--dest`
 select a config file or a directory. When no Ly config is on the machine, the
 destination is `/usr/share/wayland-sessions`. Ly was not started in this tree.
+
+## Daily session
+
+Status stays NOT READY. The commands below install Hikaru and, when asked,
+list it in Ly. They do not boot a seat, start Ly, drive a GPU, or certify
+Firefox, hotplug, lid close, or suspend/resume. The procedure for a real seat
+is [docs/RUN/SESSION.md](docs/RUN/SESSION.md). FreeBSD seat setup is
+[docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
+
+On every system the compositor sample starts `hikaru-autostart` once
+`WAYLAND_DISPLAY` exists. That helper starts one `wbg`, one `stasis`, and one
+external `mako` when those programs are on `PATH`. Lock is `hikaru-lock`
+(waylock). The Linux laptop idle file `data/stasis.rune` still suspends after
+lock. `data/stasis.desktop.rune` locks and blanks and does not suspend; copy
+it yourself on a desktop. Hikaru does not switch idle files from chassis
+detection.
+
+Session programs are not part of `hikaru-install`. Install `wbg`, `waylock`,
+`stasis`, and `mako` yourself. The Linux sample terminal is `ghostty`,
+brightness is `brightnessctl`, and volume is `wpctl`. The FreeBSD sample
+terminal is `foot`, brightness is `backlight`, and volume is `mixer`. The
+FreeBSD `foot` package does not pull in a font and foot exits without one;
+`pkg install foot dejavu` is enough.
+
+### Arch
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots0.20`. It is `pacman -S --needed`, not a
+full upgrade. `--user-config` copies `data/hikaru.conf` and `data/stasis.rune`
+when those files are absent. `--ly` adds the desktop-file copy after install.
+Restart ly yourself. First runs from a spare TTY:
+
+```bash
+dbus-run-session hikaru
+```
+
+### Debian
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `libwlroots-0.20-dev`. Leave the unversioned
+`libwlroots-dev` uninstalled. The config copy is the Linux sample. On Ubuntu
+24.04, `waylock`, `wbg`, and `stasis` are not in noble; build them from
+upstream. `brightnessctl` and `wlopm` are in noble. Restart ly yourself after
+`--ly`. First runs:
+
+```bash
+dbus-run-session hikaru
+```
+
+### Void
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots0.20-devel` through `xbps-install -S`. The
+config copy is the Linux sample. Install `wbg`, `waylock`, `stasis`, `mako`,
+and the sample terminal with the Void packages that provide those program
+names. Restart ly yourself after `--ly`. First runs:
+
+```bash
+dbus-run-session hikaru
+```
+
+### FreeBSD
+
+```bash
+sh scripts/hikaru-install --dry-run --ly
+sh scripts/hikaru-install --user-config --ly
+```
+
+The package line requests `wlroots020`, `evdev-proto`, and `seatd`. seatd is
+installed and left disabled. Start seatd yourself before a DRM session.
+`--user-config` copies `data/hikaru.freebsd.conf` and
+`data/stasis.freebsd.rune`. `data/session/freebsd-rc.suspend` is an example
+sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
+`--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
+and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). This
+tree has not booted FreeBSD.
 
 ## Run without a display
 
@@ -145,10 +290,15 @@ Search order:
 1. `HIKARU_CONFIG`
 2. `$XDG_CONFIG_HOME/hikaru/hikaru.conf`
 3. `~/.config/hikaru/hikaru.conf`
-4. `/etc/hikaru/hikaru.conf`
+4. `$sysconfdir/hikaru/hikaru.conf`, then `/etc/hikaru/hikaru.conf`
+   (`$sysconfdir` is the Meson one: `/usr/local/etc` for the default
+   `/usr/local` prefix and FreeBSD ports, `/etc` for prefix `/usr`).
+   `HIKARU_SYSCONFDIR`, when set, names the only system directory searched.
 5. compiled defaults
 
-A present file that fails validation is not replaced by a later file. Reload
+A present file that fails validation is not replaced by a later file. The
+installed `hikaru.conf` is the daily sample described below; a file in
+`~/.config` takes precedence over it. Reload
 stages a candidate and publishes it only when the whole candidate is valid.
 XKB layout, variant, and options reload when the keymap builds. A name that
 does not build is rejected and the running session stays unchanged. Repeat
@@ -158,10 +308,14 @@ NUL-free, and at most 64 KiB. Details are in
 
 The sample [data/hikaru.conf](data/hikaru.conf) is the working daily file.
 Copy it to `~/.config/hikaru/hikaru.conf` before editing. It uses layout
-`grid`, border `0`, inner gap `8`, outer gap `4`, and `xkb-layout eu`. If
-the `eu` layout is not installed, keymap creation fails and Hikaru does not
-start; use `us` until it is available. Compiled defaults use the same
-bindings, layout `grid`, border `0`, gaps `0`, and `xkb-layout us`.
+`grid`, border `2`, inner gap `8`, outer gap `4`, `focus-follows-mouse off`,
+and `xkb-layout eu`. One border width covers tiled and floating windows.
+There is no second border width and no titlebar color. If the `eu` layout is
+not installed, keymap creation fails and Hikaru does not start; use `us`
+until it is available. Compiled defaults use the same bindings, layout
+`grid`, border `0`, gaps `0`, `focus-follows-mouse on`, and `xkb-layout us`.
+A font line is not a compositor key. Ghostty, wmenu, fuzzel, and mako own
+their fonts. The shipped mako config already uses JetBrainsMono Nerd Font 10.
 
 | Keys | Action |
 | --- | --- |
@@ -203,7 +357,10 @@ replaces `output *` rather than merging fields. `serial` matches that panel
 after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
-started by Super+Return or `exec`. Other new windows are marked urgent.
+started by Super+Return or `exec`. Those launches also pass an
+`XDG_ACTIVATION_TOKEN`, so a single-instance program (Ghostty, Firefox) that
+opens the window from its running process gets the keyboard too. Other new
+windows are marked urgent.
 `window-rule` places by `app_id`, and may also filter on a title substring
 or `type dialog`. `pointer-accel` is optional. `output NAME adaptive-sync on`
 requests variable refresh on that connector. `resize-edge` defaults to 4.
@@ -211,7 +368,8 @@ Notifications are an external `mako` process started by `hikaru-autostart`.
 Hikaru does not implement `org.freedesktop.Notifications`. Super+Shift+n
 runs `makoctl dismiss`.
 `shortcuts-inhibit` defaults to `on`. `focus-follows-mouse` defaults to `on`:
-the view under the cursor takes the keyboard when no button is held.
+the view under the cursor takes the keyboard when no button is held. The
+daily sample sets `focus-follows-mouse off`, which keeps click-to-focus.
 `Super+Alt+1..6` focuses the output already showing that workspace. Moving the
 pointer onto another output focuses it. `Super+h/j/k/l` crosses onto a
 neighboring output. Super+left drag moves the view under the pointer and
@@ -242,14 +400,15 @@ not fullscreen. On a wider panel, including 3440×1440 and 5120×1440, that
 window is a centered 16:9 column, so the client is not given a full-width
 buffer. Fullscreen and maximize still cover the panel. Two or more tiled
 windows share the width. Layout cycle
-order is split, stack, full, grid. Super+r enters resize mode. `h`/`l` and
+order is split, stack, full, grid, scroll. Super+r enters resize mode. `h`/`l` and
 `j`/`k` then change width and height by 10 logical pixels. On a grid with a
 neighbor on that axis the tiles stay tiled and exchange that space. A single
 tiled window leaves the grid and resizes as a floating window, which is the
 same size change a pointer drag already applies. Split `h`/`l` still changes
 column width. Split `j`/`k` does not change the column height.
 
-The default border is 0. A positive border still draws a frame. Decoration
+The compiled default border is 0. The daily sample sets border 2, one width
+for tiled and floating windows. A positive border draws a frame. Decoration
 requests are answered with server-side mode. Hikaru draws no titlebar.
 Application chrome, including GTK header bars, stays with the client.
 
@@ -275,6 +434,7 @@ installed wallpaper path.
 
 | Document | Subject |
 | --- | --- |
+| `man hikaru`, `man hikaructl`, `man 5 hikaru.conf` | Installed manual pages (`data/man/`) |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |
 | [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md) | What the tree implements today |
 | [docs/ARC/INTERN-READING.md](docs/ARC/INTERN-READING.md) | Read the C in the order the session starts |
@@ -286,6 +446,7 @@ installed wallpaper path.
 | [docs/OPS/OPERATIONS.md](docs/OPS/OPERATIONS.md) | Operations notes |
 | [docs/RUN/SESSION.md](docs/RUN/SESSION.md) | Session runbook |
 | [docs/RUN/HARDWARE.md](docs/RUN/HARDWARE.md) | Physical checklists |
+| [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md) | FreeBSD build and seatd session |
 | [docs/SEC/CONTROLS.md](docs/SEC/CONTROLS.md) | Security controls |
 
 ## Validation builds
@@ -309,6 +470,15 @@ meson setup build/analyze . --buildtype=debug -Dc_args=-fanalyzer \
     -Dwarning_level=3 -Dwerror=true
 meson compile -C build/analyze
 ```
+
+CI (`.github/workflows/test.yml`) runs every push on two systems. An Arch
+Linux container builds native, XWayland, without logind, Clang, release,
+GCC `-fanalyzer`, and ASan/UBSan, all with `-Dwerror=true`, and runs the
+suite against foot, weston clients, xeyes, xterm, and xclip. A FreeBSD 14.3
+VM builds native and XWayland with the base Clang and runs the same suite.
+Both then install with `scripts/hikaru-install` and start the installed
+`hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
+CI is headless and uses Pixman. It runs no GPU, seatd, or logind session.
 
 Recorded host results belong in the gate ledger, not in this page. Output
 policy is in [ADR 0001](docs/ADR/0001-RUNTIME-FOUNDATION.md).

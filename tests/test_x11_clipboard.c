@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -46,6 +46,7 @@ struct clip_compositor {
     pid_t client;
     int client_status;
     bool client_finished;
+    bool x11_focused;
     struct wl_event_source *client_timer;
 };
 
@@ -73,7 +74,7 @@ struct clip_client {
 };
 
 static void child_lifetime(pid_t parent) {
-    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(hikaru_test_arm_parent_death());
     if (getppid() != parent) {
         _exit(127);
     }
@@ -770,6 +771,19 @@ static int check_client(void *data) {
         runtime->client_finished = true;
         wl_display_terminate(runtime->display);
         return 0;
+    }
+    /* Core does not let a window it did not launch steal the keyboard, so the
+     * xeyes map leaves it urgent. Focus it once, as a user click would, so XWM
+     * will bridge the selections this test is about. */
+    for (int index = 0; !runtime->x11_focused && index < runtime->core.view_count; ++index) {
+        const struct hikaru_view *view = &runtime->core.views[index];
+        if (view->mapped && index != runtime->core.focus.view_index && strcmp(view->title, "x11-clipboard") != 0) {
+            struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = view->id };
+            struct hikaru_change_set changes = {0};
+            assert(hikaru_state_apply_action(&runtime->core, &action, &changes));
+            hikaru_shell_reconcile(&runtime->shell, &changes);
+            runtime->x11_focused = true;
+        }
     }
     assert(wl_event_source_timer_update(runtime->client_timer, 50) == 0);
     return 0;

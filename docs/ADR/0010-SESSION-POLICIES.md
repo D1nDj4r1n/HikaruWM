@@ -50,11 +50,31 @@ a plugin language, or a title matcher.
   activates only while that view is fullscreen. `off` leaves inhibitors
   inactive. Reconciliation activates or deactivates each live inhibitor.
 
+## Amendment: launch tokens (2026-10-03)
+
+The credit follows a new Wayland connection. A program that opens its window
+on a connection that already exists never spends it: an X11 program behind
+the running Xwayland, and single-instance programs (Ghostty, Firefox) whose
+second launch asks the running process for a window. Their window stayed
+urgent, and the unspent credit went to whichever client connected next.
+
+- `terminal`, `exec`, and `hikaructl action terminal` also mint an
+  `xdg-activation` token on this seat and give it to the child as
+  `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID`. GTK, Qt, Firefox, and foot
+  forward that token to the instance that opens the window, which activates
+  it. wlroots expires an unused token.
+- No token is minted while the lock is not NORMAL.
+- Autostart and the locker get no token. Every child, launched or not, has an
+  inherited `XDG_ACTIVATION_TOKEN` or `DESKTOP_STARTUP_ID` removed, so a token
+  handed to the compositor never reaches its children.
+- X11 programs do not read the token. They stay urgent unless they are the
+  first window or a dialog of the focused view.
+
 ## Non-goals
 
 No portal, no per-device input language, no title match, no automatic DPI,
 no gamma control, no scratchpad context, no focus border change, and no
-sway command language. `border 0` stays the sample default.
+sway command language. Compiled `border` stays 0. The daily sample sets `border 2`.
 
 ## Consequences
 

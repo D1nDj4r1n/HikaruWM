@@ -22,6 +22,23 @@ _Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPL
 _Static_assert(HIKARU_MAX_SURFACES * 128 < HIKARU_IPC_REPLY_CAPACITY,
     "surface snapshots must fit the IPC wire bound");
 
+/* The kernel's view of who connected. Linux reports it through SO_PEERCRED;
+ * FreeBSD and the other BSDs through getpeereid(). Neither trusts the peer. */
+static bool ipc_peer_uid(int fd, uid_t *uid) {
+#if defined(__linux__)
+    struct ucred cred;
+    socklen_t cred_len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 || cred_len < sizeof(cred)) {
+        return false;
+    }
+    *uid = cred.uid;
+    return true;
+#else
+    gid_t gid;
+    return getpeereid(fd, uid, &gid) == 0;
+#endif
+}
+
 static const char *lock_name(enum hikaru_lock_phase phase) {
     switch (phase) {
     case HIKARU_LOCK_NORMAL: return "normal";
@@ -735,11 +752,9 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
             }
             break;
         }
-        struct ucred cred;
-        socklen_t cred_len = sizeof(cred);
+        uid_t peer = 0;
         if (ipc->client_count >= HIKARU_IPC_MAX_CLIENTS ||
-            getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
-            cred_len < sizeof(cred) || cred.uid != getuid()) {
+            !ipc_peer_uid(client_fd, &peer) || peer != getuid()) {
             close(client_fd);
             continue;
         }

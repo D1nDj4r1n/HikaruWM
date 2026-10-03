@@ -17,6 +17,7 @@
 #include <systemd/sd-login.h>
 #endif
 
+#ifdef HIKARU_HAS_LIBSYSTEMD
 static void close_inhibit(struct hikaru_logind *logind) {
     if (logind->inhibit_fd >= 0) {
         close(logind->inhibit_fd);
@@ -24,7 +25,6 @@ static void close_inhibit(struct hikaru_logind *logind) {
     }
 }
 
-#ifdef HIKARU_HAS_LIBSYSTEMD
 static sd_bus *logind_bus(struct hikaru_logind *logind) {
     return logind->bus;
 }
@@ -244,7 +244,11 @@ bool hikaru_logind_init(struct hikaru_logind *logind, struct wl_display *display
         .request_lock = request_lock,
         .userdata = userdata
     };
+#if defined(__FreeBSD__)
+    fprintf(stderr, "Hikaru: no logind on FreeBSD; seatd owns the device seat. Sleep lock and LockedHint are off\n");
+#else
     fprintf(stderr, "Hikaru: built without libsystemd; lock-hint and delay inhibit are off\n");
+#endif
     return true;
 }
 

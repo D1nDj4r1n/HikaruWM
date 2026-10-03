@@ -468,6 +468,69 @@ static void test_load_rejects_present_invalid_file(void) {
     assert(unlink(path) == 0);
 }
 
+static void write_text(const char *path, const char *text) {
+    FILE *file = fopen(path, "w");
+    assert(file != NULL && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+/* Search order below HIKARU_CONFIG: XDG_CONFIG_HOME, ~/.config, then the system
+ * directory. HIKARU_SYSCONFDIR names that directory and replaces the compiled
+ * one and /etc, which is also how the test setup keeps installs out. */
+static void test_load_search_order(void) {
+    char root[] = "/tmp/hikaru-search-XXXXXX";
+    assert(mkdtemp(root) != NULL);
+    char home[256], xdg[256], system[256], path[512];
+    assert(snprintf(home, sizeof(home), "%s/home", root) > 0 && mkdir(home, 0700) == 0);
+    assert(snprintf(xdg, sizeof(xdg), "%s/xdg", root) > 0 && mkdir(xdg, 0700) == 0);
+    assert(snprintf(system, sizeof(system), "%s/etc", root) > 0 && mkdir(system, 0700) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru", system) > 0 && mkdir(path, 0700) == 0);
+    unsetenv("HIKARU_CONFIG");
+    assert(setenv("HOME", home, 1) == 0 && setenv("XDG_CONFIG_HOME", xdg, 1) == 0);
+    assert(setenv("HIKARU_SYSCONFDIR", system, 1) == 0);
+    struct hikaru_config config;
+
+    /* Nothing anywhere: compiled defaults, four workspaces. */
+    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 0);
+
+    /* An installed system sample is found. */
+    char system_file[512];
+    assert(snprintf(system_file, sizeof(system_file), "%s/hikaru/hikaru.conf", system) > 0);
+    write_text(system_file, "border 7\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 7);
+
+    /* ~/.config wins over the system file. */
+    char user_dir[512], user_file[512];
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config", home) > 0 && mkdir(user_dir, 0700) == 0);
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config/hikaru", home) > 0 && mkdir(user_dir, 0700) == 0);
+    assert(snprintf(user_file, sizeof(user_file), "%s/hikaru.conf", user_dir) > 0);
+    write_text(user_file, "border 5\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 5);
+
+    /* XDG_CONFIG_HOME wins over ~/.config. */
+    char xdg_dir[512], xdg_file[512];
+    assert(snprintf(xdg_dir, sizeof(xdg_dir), "%s/hikaru", xdg) > 0 && mkdir(xdg_dir, 0700) == 0);
+    assert(snprintf(xdg_file, sizeof(xdg_file), "%s/hikaru.conf", xdg_dir) > 0);
+    write_text(xdg_file, "border 3\n");
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 3);
+
+    /* HIKARU_CONFIG wins over everything. */
+    char explicit_file[512];
+    assert(snprintf(explicit_file, sizeof(explicit_file), "%s/explicit.conf", root) > 0);
+    write_text(explicit_file, "border 1\n");
+    assert(setenv("HIKARU_CONFIG", explicit_file, 1) == 0);
+    assert(hikaru_config_load(&config) && config.appearance.border_px == 1);
+    unsetenv("HIKARU_CONFIG");
+
+    assert(unlink(explicit_file) == 0 && unlink(xdg_file) == 0 && rmdir(xdg_dir) == 0);
+    assert(unlink(user_file) == 0 && rmdir(user_dir) == 0);
+    assert(snprintf(user_dir, sizeof(user_dir), "%s/.config", home) > 0 && rmdir(user_dir) == 0);
+    assert(unlink(system_file) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru", system) > 0 && rmdir(path) == 0);
+    assert(rmdir(system) == 0 && rmdir(xdg) == 0 && rmdir(home) == 0 && rmdir(root) == 0);
+    unsetenv("HIKARU_SYSCONFDIR");
+    unsetenv("XDG_CONFIG_HOME");
+}
+
 static void test_sample_configuration(const char *path) {
     struct hikaru_config config;
     struct hikaru_action action = {0};
@@ -475,9 +538,18 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_load_path(&config, path));
     assert(strcmp(config.xkb_layout, "eu") == 0);
     assert(config.layout == HIKARU_LAYOUT_GRID);
-    assert(config.appearance.border_px == 0);
+    assert(config.appearance.border_px == 2);
     assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
-    assert(config.appearance.background.r == 0x1e && config.appearance.focused.b == 0xfa);
+    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
+        config.appearance.background.b == 0x2e);
+    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
+        config.appearance.focused.b == 0xfa);
+    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
+        config.appearance.inactive.b == 0x70);
+    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
+        config.appearance.unfocused.b == 0x44);
+    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
+        config.appearance.urgent.b == 0xa8);
     assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);
     assert(config.tap_to_click && config.natural_scroll && config.disable_while_typing && config.middle_emulation);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
@@ -523,7 +595,7 @@ static void test_sample_configuration(const char *path) {
     assert(config.appearance.focus_border_px == 1);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
-    assert(config.focus_follows_mouse && config.night_light);
+    assert(!config.focus_follows_mouse && config.night_light);
     assert(config.night_light_from == 20 * 60 && config.night_light_to == 6 * 60);
     assert(config.night_light_temperature == 4000);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
@@ -846,6 +918,57 @@ static void test_session_ergonomics_config(void) {
     assert(!hikaru_config_parse(&config, "input \"Touchpad\" events maybe\n"));
 }
 
+static void test_freebsd_configuration(const char *linux_path) {
+    char path[512];
+    const char *slash = strrchr(linux_path, '/');
+    struct hikaru_config config;
+    struct hikaru_action action;
+    hikaru_state state;
+    int wrote;
+    if (slash == NULL) {
+        wrote = snprintf(path, sizeof(path), "hikaru.freebsd.conf");
+    } else {
+        wrote = snprintf(path, sizeof(path), "%.*s/hikaru.freebsd.conf",
+            (int)(slash - linux_path), linux_path);
+    }
+    assert(wrote > 0 && (size_t)wrote < sizeof(path));
+    assert(hikaru_config_load_path(&config, path));
+    assert(strcmp(config.terminal, "foot") == 0);
+    assert(strcmp(config.xkb_layout, "us") == 0);
+    assert(strcmp(config.locker, "hikaru-lock") == 0);
+    assert(strcmp(config.autostart, "hikaru-autostart") == 0);
+    assert(config.command_count == 9);
+    assert(strcmp(config.commands[3].argv[0], "backlight") == 0);
+    assert(strcmp(config.commands[3].argv[1], "incr") == 0);
+    assert(strcmp(config.commands[3].argv[2], "5") == 0);
+    assert(strcmp(config.commands[4].argv[0], "backlight") == 0);
+    assert(strcmp(config.commands[4].argv[1], "decr") == 0);
+    assert(strcmp(config.commands[5].argv[0], "mixer") == 0);
+    assert(strcmp(config.commands[5].argv[1], "vol=+5%") == 0);
+    assert(strcmp(config.commands[6].argv[1], "vol=-5%") == 0);
+    assert(strcmp(config.commands[7].argv[1], "vol.mute=toggle") == 0);
+    assert(config.layout == HIKARU_LAYOUT_GRID);
+    assert(config.appearance.border_px == 2);
+    assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
+    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
+        config.appearance.background.b == 0x2e);
+    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
+        config.appearance.focused.b == 0xfa);
+    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
+        config.appearance.inactive.b == 0x70);
+    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
+        config.appearance.unfocused.b == 0x44);
+    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
+        config.appearance.urgent.b == 0xa8);
+    assert(!config.focus_follows_mouse);
+    assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
+    assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
+    assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
+    hikaru_state_init(&state);
+    assert(hikaru_config_apply_state(&config, &state));
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(int argc, char **argv) {
     test_defaults_and_parse();
     test_output_profiles();
@@ -856,8 +979,10 @@ int main(int argc, char **argv) {
     test_session_ergonomics_config();
     test_load_file_boundaries();
     test_load_rejects_present_invalid_file();
+    test_load_search_order();
     if (argc == 2) {
         test_sample_configuration(argv[1]);
+        test_freebsd_configuration(argv[1]);
     }
     return 0;
 }

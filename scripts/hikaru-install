@@ -1,0 +1,294 @@
+#!/bin/sh
+# Build and install Hikaru from a git checkout.
+# Arch, Debian (and Debian-like), Void, and FreeBSD.
+# Does not enable a display manager, seatd, ly, or a sleep hook.
+# Does not replace an existing user config or rewrite Ly's config.
+# Does not install Ubuntu's unversioned libwlroots-dev (0.17).
+#
+# HIKARU_INSTALL_ID overrides detection. The test uses it. A normal run
+# leaves it unset.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: scripts/hikaru-install [options]
+
+  --prefix DIR       Install prefix (default /usr/local)
+  --build-dir DIR    Meson build directory (default build/wlroots020)
+  --xwayland MODE    auto, enabled, or disabled (default auto)
+  --skip-packages    Do not install distribution packages
+  --skip-tests       Compile and install without meson test
+  --skip-install     Stop after a successful build
+  --user-config      Copy the sample config only if none exists yet
+  --ly               Copy hikaru.desktop into Ly's waylandsessions directory
+  --dry-run          Print the commands and do not run them
+  --help             Show this text
+
+The script must be run from a Hikaru checkout. It installs build
+dependencies, checks for wlroots-0.20 >= 0.20.2 and < 0.21, then runs
+Meson. Session programs (terminal, locker, mako) are not pulled in.
+--ly is off unless named. It runs data/scripts/hikaru-ly-session and
+leaves Ly's config file and the ly service as they are. Restart ly
+yourself afterwards.
+EOF
+}
+
+die() {
+    echo "Hikaru install: $*" >&2
+    exit 1
+}
+
+prefix=/usr/local
+build_dir=build/wlroots020
+xwayland=auto
+skip_packages=0
+skip_tests=0
+skip_install=0
+user_config=0
+ly=0
+dry=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix)
+            [ $# -ge 2 ] || die "--prefix needs a directory"
+            prefix=$2
+            shift 2
+            ;;
+        --build-dir)
+            [ $# -ge 2 ] || die "--build-dir needs a directory"
+            build_dir=$2
+            shift 2
+            ;;
+        --xwayland)
+            [ $# -ge 2 ] || die "--xwayland needs auto, enabled, or disabled"
+            xwayland=$2
+            shift 2
+            ;;
+        --skip-packages) skip_packages=1; shift ;;
+        --skip-tests) skip_tests=1; shift ;;
+        --skip-install) skip_install=1; shift ;;
+        --user-config) user_config=1; shift ;;
+        --ly) ly=1; shift ;;
+        --dry-run) dry=1; shift ;;
+        --help) usage; exit 0 ;;
+        *) die "unknown argument: $1" ;;
+    esac
+done
+
+case "$xwayland" in
+    auto|enabled|disabled) ;;
+    *) die "--xwayland must be auto, enabled, or disabled" ;;
+esac
+
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+[ -f "$root/meson.build" ] || die "meson.build is missing; run this from a Hikaru checkout"
+
+# A name override is for the installer test. Detection is the normal path.
+if [ -n "${HIKARU_INSTALL_ID:-}" ]; then
+    family=$HIKARU_INSTALL_ID
+else
+    family=
+    if [ "$(uname -s)" = "FreeBSD" ]; then
+        family=freebsd
+    elif [ -f /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        case "${ID:-}:${ID_LIKE:-}" in
+            arch:*|*:arch*) family=arch ;;
+            void:*|*:void*) family=void ;;
+            debian:*|ubuntu:*|*:debian*) family=debian ;;
+        esac
+    fi
+fi
+
+[ -n "$family" ] || die "unrecognised system. Supported: arch, debian, void, freebsd"
+
+run() {
+    if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "$*"
+        return 0
+    fi
+    "$@"
+}
+
+as_root() {
+    if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "$*"
+        return 0
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+        return
+    fi
+    if command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+        return
+    fi
+    if command -v doas >/dev/null 2>&1; then
+        doas "$@"
+        return
+    fi
+    die "need root, sudo, or doas to install packages and the prefix"
+}
+
+install_build_packages() {
+    case "$family" in
+        arch)
+            # wlroots0.20 provides the wlroots-0.20 pkg-config file.
+            # base-devel is the compiler and make. This is not a full upgrade.
+            as_root pacman -S --needed --noconfirm \
+                base-devel meson ninja pkgconf python \
+                wayland wlroots0.20 wayland-protocols \
+                pixman libxkbcommon libinput \
+                libxcb xcb-util-wm
+            ;;
+        debian)
+            # libwlroots-0.20-dev is the 0.20 series. The unversioned
+            # libwlroots-dev on Ubuntu 24.04 is 0.17 and is not installed.
+            as_root apt-get update
+            as_root apt-get install -y \
+                build-essential meson ninja-build pkgconf python3 \
+                libwayland-dev wayland-protocols \
+                libpixman-1-dev libxkbcommon-dev libinput-dev \
+                libwlroots-0.20-dev \
+                libxcb1-dev libxcb-icccm4-dev libxcb-ewmh-dev
+            ;;
+        void)
+            # wlroots0.20-devel ships the headers and the versioned .pc file.
+            as_root xbps-install -S -y \
+                base-devel meson ninja pkg-config \
+                wayland-devel wayland-protocols \
+                wlroots0.20-devel \
+                pixman-devel libxkbcommon-devel libinput-devel \
+                libxcb-devel xcb-util-wm-devel
+            ;;
+        freebsd)
+            # wlroots020 is the 0.20 port. evdev-proto provides the button
+            # codes header. seatd is installed and not enabled.
+            as_root pkg install -y \
+                meson ninja pkgconf \
+                wayland wayland-protocols pixman \
+                libxkbcommon libinput \
+                wlroots020 evdev-proto seatd \
+                libxcb xcb-util-wm
+            ;;
+        *)
+            die "no package list for $family"
+            ;;
+    esac
+}
+
+require_toolchain() {
+    if [ "$dry" -eq 1 ]; then
+        echo "pkg-config --exists wlroots-0.20 >= 0.20.2, < 0.21, wayland-server >= 1.24, pixman-1, xkbcommon, wayland-protocols, libinput"
+        return 0
+    fi
+    command -v pkg-config >/dev/null 2>&1 || die "pkg-config is missing after the package install"
+    command -v meson >/dev/null 2>&1 || die "meson is missing after the package install"
+    pkg-config --exists 'wlroots-0.20 >= 0.20.2' 'wlroots-0.20 < 0.21' \
+        || die "wlroots-0.20 >= 0.20.2 and < 0.21 was not found. An unversioned wlroots.pc is not used"
+    pkg-config --exists 'wayland-server >= 1.24' 'pixman-1 >= 0.43' 'xkbcommon >= 1.8' wayland-protocols \
+        || die "Wayland 1.24, pixman, xkbcommon, or wayland-protocols is missing"
+    echo "Hikaru install: wlroots $(pkg-config --modversion wlroots-0.20)"
+}
+
+copy_if_absent() {
+    src=$1
+    dest=$2
+    if [ -e "$dest" ]; then
+        echo "Hikaru install: leaving existing $dest"
+        return 0
+    fi
+    if [ "$dry" -eq 1 ]; then
+        echo "install -m 0644 $src $dest"
+        return 0
+    fi
+    mkdir -p "$(dirname "$dest")"
+    install -m 0644 "$src" "$dest"
+    echo "Hikaru install: wrote $dest"
+}
+
+install_user_config() {
+    [ "$user_config" -eq 1 ] || return 0
+    home=${HOME:-}
+    if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+        home=$(getent passwd "$SUDO_USER" | awk -F: 'NR==1 { print $6 }')
+    fi
+    [ -n "$home" ] || die "--user-config needs a home directory"
+    if [ "$family" = freebsd ]; then
+        conf=$root/data/hikaru.freebsd.conf
+        idle=$root/data/stasis.freebsd.rune
+    else
+        conf=$root/data/hikaru.conf
+        idle=$root/data/stasis.rune
+    fi
+    copy_if_absent "$conf" "$home/.config/hikaru/hikaru.conf"
+    copy_if_absent "$idle" "$home/.config/hikaru/stasis.rune"
+}
+
+ly_session_step() {
+    helper=$root/data/scripts/hikaru-ly-session
+    desktop=$root/data/hikaru.desktop
+    if [ "$ly" -eq 0 ]; then
+        echo "Hikaru install: Ly was left unchanged. Optional follow-up: $helper"
+        return 0
+    fi
+    [ -f "$helper" ] || die "hikaru-ly-session is missing from this checkout"
+    [ -f "$desktop" ] || die "hikaru.desktop is missing from this checkout"
+    if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "$helper --desktop $desktop"
+        echo "Hikaru install: Ly step copies hikaru.desktop into the first waylandsessions directory. Restart ly from another TTY, or reboot. Ly is not started and its config is not rewritten."
+        return 0
+    fi
+    as_root "$helper" --desktop "$desktop"
+    echo "Hikaru install: Restart ly from another TTY, or reboot, before Hikaru appears. Ly is not started and its config is not rewritten."
+}
+
+echo "Hikaru install: family=$family prefix=$prefix xwayland=$xwayland"
+
+if [ "$skip_packages" -eq 0 ]; then
+    install_build_packages
+else
+    echo "Hikaru install: skipping distribution packages"
+fi
+
+require_toolchain
+
+case "$build_dir" in
+    /*) build_path=$build_dir ;;
+    *) build_path=$root/$build_dir ;;
+esac
+
+if [ "$dry" -eq 1 ]; then
+    echo "meson setup $build_path $root --prefix $prefix --buildtype=debug -Dxwayland=$xwayland -Dwarning_level=3 -Dwerror=true"
+    echo "meson compile -C $build_path"
+    if [ "$skip_tests" -eq 0 ]; then
+        echo "meson test -C $build_path --print-errorlogs"
+    fi
+    if [ "$skip_install" -eq 0 ]; then
+        echo "meson install -C $build_path"
+    fi
+    install_user_config
+    ly_session_step
+    echo "Hikaru install: dry run only. No display manager, seatd, or sleep hook was enabled."
+    exit 0
+fi
+
+meson setup "$build_path" "$root" \
+    --prefix "$prefix" \
+    --buildtype=debug \
+    -Dxwayland="$xwayland" \
+    -Dwarning_level=3 \
+    -Dwerror=true
+meson compile -C "$build_path"
+if [ "$skip_tests" -eq 0 ]; then
+    meson test -C "$build_path" --print-errorlogs
+fi
+if [ "$skip_install" -eq 0 ]; then
+    as_root meson install -C "$build_path"
+fi
+install_user_config
+ly_session_step
+echo "Hikaru install: finished. No display manager, seatd, or sleep hook was enabled."
+echo "Hikaru install: status remains NOT READY until a real seat is checked."

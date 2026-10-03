@@ -1,4 +1,3 @@
-#define _XOPEN_SOURCE 700
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -6,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -29,7 +28,7 @@ static void drain(struct wl_event_loop *loop, struct hikaru_processes *processes
 }
 
 static void probe_child(void) {
-    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(hikaru_test_arm_parent_death());
     assert(getppid() == (pid_t)strtol(getenv("HIKARU_TEST_PARENT"), NULL, 10));
     alarm(10);
     sigset_t mask;
@@ -100,7 +99,9 @@ int main(int argc, char **argv) {
     assert(!hikaru_process_spawn_path(&processes, "true"));
     assert(!hikaru_process_spawn_path(&processes, "/tmp/../bin/true"));
     assert(hikaru_process_spawn_argv(&processes, argv_ok));
-    assert(hikaru_process_spawn_path(&processes, "/bin/true"));
+    /* Linux keeps true(1) in /bin; FreeBSD keeps it in /usr/bin. */
+    const char *true_path = access("/bin/true", X_OK) == 0 ? "/bin/true" : "/usr/bin/true";
+    assert(hikaru_process_spawn_path(&processes, true_path));
     drain(loop, &processes);
     assert(processes.count == 0);
     /* Parent dispositions and blocked signals must not leak into exec. */

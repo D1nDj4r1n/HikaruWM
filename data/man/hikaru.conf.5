@@ -1,0 +1,378 @@
+.TH HIKARU.CONF 5 2026-10-03 "Hikaru 0.1.0" "File Formats"
+.SH NAME
+hikaru.conf \- configuration file for the Hikaru compositor
+.SH SYNOPSIS
+.I $XDG_CONFIG_HOME/hikaru/hikaru.conf
+.SH DESCRIPTION
+.BR hikaru (1)
+reads its configuration from the first of these that exists:
+.IP 1. 4
+the file named by
+.BR HIKARU_CONFIG ;
+.IP 2. 4
+.IR $XDG_CONFIG_HOME/hikaru/hikaru.conf ;
+.IP 3. 4
+.IR ~/.config/hikaru/hikaru.conf ;
+.IP 4. 4
+.I hikaru/hikaru.conf
+in the system configuration directory: the one named by
+.BR HIKARU_SYSCONFDIR ,
+or else the build's sysconfdir
+.RI ( /usr/local/etc
+by default) followed by
+.IR /etc .
+.PP
+Without any file, compiled defaults apply.
+A file that exists but is invalid is an error; a later location is not
+tried instead.
+The file must be a regular file of at most 64 KiB without NUL bytes.
+.PP
+The file is data.
+Each line is a key followed by its arguments, separated by blanks.
+Empty lines and lines starting with
+.B #
+are ignored.
+An unknown key or an invalid value rejects the whole file.
+Commands are unqualified program names looked up in
+.BR PATH ,
+followed by literal arguments; nothing is passed to a shell, and the
+characters
+.B / $ ` ; | & < > \e \(aq \(dq ( )
+and blanks are not allowed inside a command token.
+.PP
+Switches take
+.BR on ", " off ", " true ", " false ", " yes " or " no .
+.SH PROGRAMS
+.TP
+.BI terminal " program"
+Started by the
+.B terminal
+action.
+Default
+.BR ghostty .
+.TP
+.BI locker " program"
+Started by the
+.B lock
+action.
+Default
+.BR hikaru\-lock .
+.TP
+.BI exec " name program " \fR[\fIargument\fR ...]
+Define a named command for
+.BR "bind ... exec" " " \fIname\fR.
+.I name
+starts with a letter.
+Defining a name again replaces it.
+A definition must come before the bindings that use it.
+.TP
+.BI autostart " program" \fR|\fI path
+Run once when the session starts, either an unqualified program name or an
+absolute path.
+The sample uses
+.BR hikaru\-autostart ,
+which starts wbg, stasis and mako when they are installed.
+.SH KEY BINDINGS
+.TP
+.BI bind " keys action"
+.I keys
+is modifiers and one key joined by
+.BR + ,
+for example
+.BR Super+Shift+q .
+Modifiers are
+.BR Super " (or " Logo ", " Mod4 ),
+.BR Shift ,
+.BR Ctrl " (or " Control )
+and
+.BR Alt " (or " Mod1 ).
+The key is an XKB keysym name such as
+.BR Return ,
+.B Print
+or
+.BR XF86AudioMute ,
+or a single character.
+With
+.BR Shift ,
+the shifted keysym of a letter or digit is bound as well.
+Binding the same keys twice is an error.
+.IP
+If the file contains at least one
+.B bind
+line, none of the default bindings remain; list every binding you want.
+.PP
+Actions:
+.RS
+.TP
+.BI "exec " name
+Run the command defined by
+.BR exec .
+.TP
+.BR terminal ", " lock ", " reload ", " stop
+Start the terminal, start the locker, reload this file, end the session.
+.TP
+.BR close ", " fullscreen ", " maximize ", " minimize ", " toggle\-float
+Act on the focused window.
+.TP
+.BR focus\-next ", " focus\-previous ", " focus\-left ", " focus\-down ", " focus\-up ", " focus\-right
+Move the keyboard focus.
+.TP
+.BR move\-left ", " move\-down ", " move\-up ", " move\-right
+Move the focused window.
+.TP
+.BR focus\-urgent ", " focus\-back
+Focus the most recent urgent window, or the previously focused one.
+.TP
+.BI sheet\- n\fR, " move\-sheet\- n\fR, " workspace\- n\fR, " move\-workspace\- n
+Switch to, or move the focused window to, sheet or workspace
+.IR n ,
+counted from 1.
+.TP
+.BR sheet\-next ", " sheet\-previous ", " workspace\-next ", " workspace\-previous ", " workspace\-back
+Switch relative to the current sheet or workspace.
+.TP
+.BR move\-output\-next ", " move\-output\-previous ", " focus\-output\-next ", " focus\-output\-previous
+Move the focused window to, or focus, another output.
+.TP
+.BR layout\-cycle ", " layout\-split ", " layout\-stack ", " layout\-full ", " layout\-grid ", " layout\-scroll
+Change the layout of the current sheet.
+.TP
+.BR group\-toggle ", " group\-next ", " group\-only ", " group\-consume
+Show or hide the focused window's group, focus the next group, show only
+the focused group, join the focused window to the previous window's group.
+.TP
+.BR mark\-set ", " mark\-jump ", " mode\-group ", " mode\-sheet ", " mode\-workspace ", " mode\-resize ", " mode\-move
+Enter a mode.
+The next letter or digit names the mark, group, sheet or workspace;
+in resize and move mode
+.BR h / j / k / l
+act until
+.BR Escape .
+.TP
+.BR overview ", " scratchpad
+Enter overview mode; toggle the scratchpad window.
+.RE
+.TP
+.BI gesture " fingers kind direction action"
+Bind a touchpad gesture with 2 to 5 fingers.
+.I kind
+is
+.B swipe
+with direction
+.BR left ", " right ", " up " or " down ,
+.B pinch
+with
+.BR in " or " out ,
+or
+.B hold
+with
+.BR none .
+.I action
+is any action above except
+.BR exec .
+Gestures without a binding are passed to the focused client.
+.SH KEYBOARD
+.TP
+.BI xkb\-layout " layout" "\fR, \fPxkb\-variant " variant "\fR, \fPxkb\-options " options
+XKB keymap names, for example
+.BR "xkb\-layout us,pl" " and " "xkb\-options grp:alt_shift_toggle" .
+Default layout
+.BR us .
+A keymap that does not compile stops startup; on reload it is rejected.
+.TP
+.BI repeat\-rate " n" "\fR, \fPrepeat\-delay " ms
+Key repeat per second (0 to 200, default 30) and delay
+(0 to 2000 ms, default 500).
+.TP
+.BR shortcuts\-inhibit " on" | fullscreen | off
+Whether a client may take all keys, for example a remote desktop or a
+virtual machine: always, only while fullscreen, or never.
+Default
+.BR on .
+.SH POINTER AND TOUCHPAD
+.TP
+.BR focus\-follows\-mouse " " \fIswitch\fR
+The window under the pointer takes the keyboard.
+Default
+.BR on .
+.TP
+.BR tap\-to\-click ", " natural\-scroll ", " disable\-while\-typing ", " middle\-emulation ", " drag\-lock " " \fIswitch\fR
+Touchpad settings for every device that supports them.
+The first four default to
+.BR on .
+.TP
+.BI pointer\-accel " value" "\fR, \fPpointer\-accel\-profile " adaptive\fR|\fPflat
+Acceleration from \-1 to 1 and its profile.
+.TP
+.BR click\-method " none" | button\-areas | clickfinger
+.TP
+.BI scroll\-factor " factor"
+From 0.1 to 10.
+.TP
+.BI cursor\-theme " name" "\fR, \fPcursor\-size " n
+Default size 24.
+.TP
+.BI input " device setting value " \fR...
+Settings for one device, by its name (quoted when it contains blanks).
+Settings are
+.BR tap ,
+.BR natural\-scroll ,
+.BR dwt ,
+.BR middle\-emulation ,
+.BR left\-handed ,
+.BR drag\-lock " (switches),"
+.BR accel ,
+.BR accel\-profile ,
+.BR click\-method ,
+.BR scroll\-factor ,
+.BR events " enabled" | disabled ,
+.BI map\-to\-output " name" \fR|\fPnone
+and
+.B calibration
+followed by six numbers.
+A later line for the same device replaces the earlier one.
+.SH OUTPUTS
+.TP
+.BI output " name option " \fR...
+.I name
+is a connector as shown by
+.BR "hikaructl outputs" ,
+for example
+.BR DP\-1 ,
+or
+.B *
+for every output without its own line.
+Options:
+.RS
+.TP
+.BI mode " width" x height\fR[\fP@ hz\fR]
+.TP
+.BI position " x" , y
+Position in the global layout; otherwise outputs are placed side by side.
+.TP
+.BI scale " factor"
+From 0.25 to 8.
+.TP
+.BI transform " t"
+.BR normal ,
+.BR 90 ,
+.BR 180 ,
+.BR 270 ,
+.BR flipped ,
+.BR flipped\-90 ,
+.B flipped\-180
+or
+.BR flipped\-270 .
+.TP
+.BR enable ", " disable
+.TP
+.BI workspace " name"
+Workspace shown on this output when it connects.
+.TP
+.BI serial " serial"
+Match the panel by its EDID serial before the connector name.
+.TP
+.BR adaptive\-sync " " \fIswitch\fR
+.RE
+.IP
+Omitted options keep the detected mode on connect.
+A later line for the same name (or serial) replaces the earlier one.
+.TP
+.BR allow\-tearing " " \fIswitch\fR
+Allow tearing page flips for the focused fullscreen window when its content
+type is video or game and the session is unlocked.
+.TP
+.BI gamma\-temperature " kelvin"
+Fixed colour temperature of every output while night light is off:
+0 (unchanged) or 1000 to 25000.
+.TP
+.BR night\-light " " \fIswitch\fR, " " night\-light\-from " " \fIHH:MM\fR, " " night\-light\-to " " \fIHH:MM\fR, " " night\-light\-temperature " " \fIkelvin\fR
+Warm the outputs between two times of day, and use 6500 K outside that
+window.
+Defaults 20:00, 06:00 and 4000.
+A client that controls gamma itself takes precedence.
+.SH WORKSPACES AND LAYOUT
+.TP
+.BI workspace " name"
+Define a workspace; up to six, in order.
+A file without
+.B workspace
+lines has one workspace,
+.BR default ;
+the compiled defaults have four.
+.TP
+.BI sheets " n"
+Sheets per workspace, 1 to 6 (default 6).
+.TP
+.BR layout " split" | stack | full | grid | scroll
+Initial layout of every sheet.
+Default
+.BR grid .
+.TP
+.BI window\-rule " app_id option " \fR...
+Place windows by application ID
+.RB ( *
+for any).
+Options are
+.BI workspace " name" ,
+.BI sheet " n" ,
+.B tiled
+or
+.BR floating ,
+and the filters
+.BI title " text"
+(a substring; quote it when it contains blanks) and
+.BR type " dialog" | normal | any .
+At least one of workspace, sheet, tiled or floating is required, and the
+workspace must be defined in the same file.
+.SH APPEARANCE
+.TP
+.BI border " px" "\fR, \fPfocus\-border " px
+Border width around windows (0 to 32, default 0) and the width used for the
+focused window when it is larger (default 1).
+.TP
+.BI gap\-inner " px" "\fR, \fPgap\-outer " px
+Space between tiled windows and at the output edges (0 to 256, default 0).
+.TP
+.BI color\-background " #rrggbb"
+The background, and with
+.B color\-focused
+the focused window's border,
+.B color\-unfocused
+other windows on the focused output,
+.B color\-inactive
+windows on other outputs, and
+.B color\-urgent
+urgent windows and the focused window while a mode is active.
+.TP
+.BI resize\-edge " px"
+Width of the pointer resize area at a window edge (0 to 32, default 4).
+.TP
+.BI animation\-ms " ms"
+Duration of window position changes, 0 to 1000; default 0, no animation.
+.TP
+.BR blur " off" | dim
+.B dim
+draws windows other than the focused one at reduced opacity.
+Default
+.BR off .
+.SH EXAMPLES
+.nf
+terminal ghostty
+exec launcher wmenu-run
+bind Super+Return terminal
+bind Super+d exec launcher
+bind Super+Shift+q close
+workspace main
+workspace web
+window-rule firefox workspace web
+output DP-1 mode 2560x1440@144 position 0,0 scale 1.25
+output eDP-1 position 2048,0 workspace main
+input "SynPS/2 Synaptics TouchPad" tap on natural-scroll off
+xkb-layout us,pl
+xkb-options grp:alt_shift_toggle
+.fi
+.SH SEE ALSO
+.BR hikaru (1),
+.BR hikaructl (1),
+.BR xkeyboard\-config (7)

@@ -152,6 +152,9 @@ Main still inherits parent DISPLAY and input uses waitpid(-1). PR #6 at
 selection bridging and application tests. Its source changes must be integrated
 with the new output/CLI regressions and tested as one tree. Its reported 24-test
 matrix is historical branch evidence, not a local run in this environment.
+Resolved since (E26): inherited `DISPLAY` is unset at startup, and SIGCHLD
+waits only for the PIDs in the owned-child table (`src/hikaru_process.c`).
+The tree has no `waitpid(-1)`.
 
 The IPC adapter now owns bounded asynchronous connections separately from the
 command parser and Core actions. Its full wire/timeout contract is in TDR.

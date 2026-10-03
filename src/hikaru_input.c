@@ -5,7 +5,7 @@
 #include "hikaru_input.h"
 #include "hikaru_lock.h"
 
-#include <linux/input-event-codes.h>
+#include "hikaru_evdev.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -147,7 +147,7 @@ static void spawn_configured(struct hikaru_input_adapter *adapter, int command_i
         argv[index] = (char *)command->argv[index];
     }
     argv[command->argc] = NULL;
-    hikaru_process_spawn_argv(adapter->processes, argv);
+    hikaru_process_launch_argv(adapter->processes, argv, hikaru_shell_launch_token(adapter->shell));
 }
 
 static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
@@ -158,7 +158,8 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
     hikaru_shell_reconcile(adapter->shell, &changes);
     if (changes.flags & HIKARU_CHANGE_STOP) wl_display_terminate(adapter->shell->display);
     if (changes.flags & HIKARU_CHANGE_TERMINAL) {
-        hikaru_process_spawn(adapter->processes, adapter->config != NULL ? adapter->config->terminal : "ghostty");
+        hikaru_process_launch(adapter->processes, adapter->config != NULL ? adapter->config->terminal : "ghostty",
+            hikaru_shell_launch_token(adapter->shell));
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
         if (adapter->shell->lock != NULL && !hikaru_lock_allows_locker_spawn(adapter->shell->lock)) {

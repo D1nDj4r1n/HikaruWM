@@ -21,6 +21,10 @@ resolve_mako_conf() {
         printf '%s\n' "$HOME/.config/mako/config"
         return 0
     fi
+    if [ -n "${HIKARU_SYSCONFDIR:-}" ] && [ -f "$HIKARU_SYSCONFDIR/hikaru/mako/config" ]; then
+        printf '%s\n' "$HIKARU_SYSCONFDIR/hikaru/mako/config"
+        return 0
+    fi
     if [ -f /etc/hikaru/mako/config ]; then
         printf '%s\n' /etc/hikaru/mako/config
         return 0
@@ -39,6 +43,10 @@ resolve_stasis_conf() {
     fi
     if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/hikaru/stasis.rune" ]; then
         printf '%s\n' "$HOME/.config/hikaru/stasis.rune"
+        return 0
+    fi
+    if [ -n "${HIKARU_SYSCONFDIR:-}" ] && [ -f "$HIKARU_SYSCONFDIR/hikaru/stasis.rune" ]; then
+        printf '%s\n' "$HIKARU_SYSCONFDIR/hikaru/stasis.rune"
         return 0
     fi
     if [ -f /etc/hikaru/stasis.rune ]; then

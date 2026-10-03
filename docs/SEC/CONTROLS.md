@@ -15,7 +15,7 @@ exposure.
 | Control | Mechanism | Limit |
 | --- | --- | --- |
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
-| Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus `SO_PEERCRED` uid match; inspect, allowlisted Core actions, and typed output enable/disable by ID | Same-user local process only; no shell; mutations refused while locked |
+| Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus a peer uid match (`SO_PEERCRED` on Linux, `getpeereid` on the BSDs); inspect, allowlisted Core actions, and typed output enable/disable by ID | Same-user local process only; no shell; mutations refused while locked |
 | Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Invalid reload keeps the session |
 | Spawned commands | `posix_spawnp` / `posix_spawn` for unqualified argv or one absolute path; Hikaru tracks only those PIDs and reaps them with `waitpid` on that PID | No shell, no `system()`, no command substitution. IPC cannot run `exec`. A missing executable is reported and is not replaced with another launcher |
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
@@ -27,7 +27,7 @@ exposure.
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
-| xdg-activation | `FOCUS_VIEW` only while lock is NORMAL and the token names this seat | A NULL seat sets urgent and does not move keyboard focus. Not a user-consent prompt |
+| xdg-activation | `FOCUS_VIEW` only while lock is NORMAL and the token names this seat. `terminal`, `exec`, and `hikaructl action terminal` mint one seat token for the child (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`); wlroots expires it unused | A NULL seat sets urgent and does not move keyboard focus. Autostart and the locker get no token, and no child keeps a token the compositor inherited. A launched program may hand its token to another client. Not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
 | Memory | ASan/UBSan used against wlroots 0.20.2 | The wlroots/Wayland libraries under test were not rebuilt with sanitizers |
 

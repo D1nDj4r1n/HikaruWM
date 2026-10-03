@@ -1495,8 +1495,22 @@ bool hikaru_config_load(struct hikaru_config *config) {
         access(path, R_OK) == 0) {
         return hikaru_config_load_path(config, path);
     }
-    if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
-        return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
+    /* HIKARU_SYSCONFDIR replaces both system locations when it is set. */
+    const char *system_dir = getenv("HIKARU_SYSCONFDIR");
+    if (system_dir != NULL && system_dir[0] != '\0') {
+        const int length = snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", system_dir);
+        if (length > 0 && (size_t)length < sizeof(path) && access(path, R_OK) == 0) {
+            return hikaru_config_load_path(config, path);
+        }
+    } else {
+#ifdef HIKARU_SYSCONFDIR
+        if (access(HIKARU_SYSCONFDIR "/hikaru/hikaru.conf", R_OK) == 0) {
+            return hikaru_config_load_path(config, HIKARU_SYSCONFDIR "/hikaru/hikaru.conf");
+        }
+#endif
+        if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
+            return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
+        }
     }
     hikaru_config_defaults(config);
     config->error[0] = '\0';

@@ -14,9 +14,10 @@ jobs:
       - name: Install the versioned wlroots 0.20 toolchain
         run: |
           pacman -Syu --noconfirm --needed \
-            git base-devel meson ninja pkgconf python \
+            git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
-            xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm
+            xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm \
+            foot weston ttf-dejavu mandoc
           pkg-config --modversion wlroots-0.20
           pkg-config --exists 'wlroots-0.20 >= 0.20.2'
           pkg-config --exists 'wlroots-0.20 < 0.21'
@@ -25,30 +26,82 @@ jobs:
           command -v xeyes
           command -v xterm
           command -v xclip
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Native Wayland build and tests
         run: |
-          meson setup build/wlroots020 --buildtype=debug \
-            -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/wlroots020
-          meson test -C build/wlroots020 --print-errorlogs
+          sh .github/ci/build-and-test.sh "Arch native" build/wlroots020 \
+            --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
           ldd build/wlroots020/src/hikaru | grep 'libwlroots-0.20.so'
+      - name: Install from the checkout and start the installed compositor
+        run: sh .github/ci/install-smoke.sh
       - name: XWayland build and tests
         run: |
           meson setup build/xwayland --buildtype=debug \
             -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/xwayland
           meson test -C build/xwayland --list > /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)foot application lifecycle$' /tmp/xwayland-tests.txt
+          grep -E -q '(^|:)weston-terminal application lifecycle$' /tmp/xwayland-tests.txt
           # Meson 1.12 prints "Hikaru:name"; older Meson prints "name".
           grep -E -q '(^|:)xeyes xwayland lifecycle$' /tmp/xwayland-tests.txt
           grep -E -q '(^|:)xterm xwayland lifecycle$' /tmp/xwayland-tests.txt
           grep -E -q '(^|:)xwayland clipboard bridge$' /tmp/xwayland-tests.txt
-          meson test -C build/xwayland --print-errorlogs
+          rm -rf build/xwayland
+          sh .github/ci/build-and-test.sh "Arch XWayland" build/xwayland \
+            --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: Build and tests without logind
+        run: |
+          sh .github/ci/build-and-test.sh "Arch without logind" build/nologind \
+            --buildtype=debug -Dxwayland=disabled -Dlogind=disabled -Dwarning_level=3 -Dwerror=true
+      - name: Clang build and tests
+        run: |
+          CC=clang sh .github/ci/build-and-test.sh "Arch Clang" build/clang \
+            --buildtype=debug -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: Release build and tests
+        run: |
+          sh .github/ci/build-and-test.sh "Arch release" build/release \
+            --buildtype=release -Db_ndebug=true -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: GCC static analysis
+        run: |
+          CC=gcc meson setup build/analyze --buildtype=debug -Dxwayland=enabled \
+            -Dc_args=-fanalyzer -Dwarning_level=3 -Dwerror=true > analyze-setup.log 2>&1 ||
+            { cat analyze-setup.log; exit 1; }
+          if ! meson compile -C build/analyze > analyze.log 2>&1; then
+            cat analyze.log
+            grep -E 'warning|error' analyze.log | head -n 200 > analyze-errors.log
+            sh .github/ci/annotate-failure.sh "Arch -fanalyzer" analyze-errors.log 10500
+            exit 1
+          fi
       - name: Sanitizer build and tests
         run: |
-          CC=gcc meson setup build/sanitize --buildtype=debug \
-            -Dxwayland=enabled \
+          CC=gcc sh .github/ci/build-and-test.sh "Arch ASan/UBSan" build/sanitize \
+            --buildtype=debug -Dxwayland=enabled \
             -Db_sanitize=address,undefined -Db_lundef=false \
             -Dwarning_level=3 -Dwerror=true
-          meson compile -C build/sanitize
-          meson test -C build/sanitize --print-errorlogs
+
+  freebsd-wlroots-0-20:
+    name: FreeBSD wlroots 0.20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and test in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.3"
+          usesh: true
+          copyback: true
+          run: |
+            status=0
+            sh .github/ci/freebsd-vm.sh > freebsd-vm.log 2>&1 || status=$?
+            echo "$status" > freebsd-vm.status
+      - name: Report the FreeBSD result
+        if: always()
+        run: |
+          cat freebsd-vm.log 2>/dev/null || true
+          status=$(cat freebsd-vm.status 2>/dev/null || echo missing)
+          echo "FreeBSD VM status: $status"
+          if [ "$status" != 0 ]; then
+            grep '^::error' freebsd-vm.log 2>/dev/null || true
+            sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 7000
+            exit 1
+          fi

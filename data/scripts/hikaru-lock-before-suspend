@@ -1,0 +1,51 @@
+#!/bin/sh
+# External FreeBSD sleep hook. Not part of the compositor process.
+# devd or /etc/rc.suspend may call this before the kernel sleeps.
+# A live session must reach lock=locked. No session means exit 0 so a
+# suspend without Hikaru still proceeds. A live session that does not
+# lock in time exits 1.
+# HIKARU_LOCK_WAIT_SECONDS bounds the wait. Default 15. Zero does not sleep.
+set -eu
+
+if ! command -v hikaructl >/dev/null 2>&1; then
+    echo "Hikaru: hikaructl is unavailable; suspend hook leaves the machine alone" >&2
+    exit 0
+fi
+
+security=$(hikaructl security 2>/dev/null) || {
+    echo "Hikaru: no running session; suspend hook does not lock" >&2
+    exit 0
+}
+case "$security" in
+    *lock=locked*)
+        exit 0
+        ;;
+esac
+
+hikaructl lock >/dev/null 2>&1 || {
+    echo "Hikaru: lock request failed; refusing to signal ready for suspend" >&2
+    exit 1
+}
+
+wait_seconds=${HIKARU_LOCK_WAIT_SECONDS:-15}
+case "$wait_seconds" in
+    *[!0-9]*) wait_seconds=15 ;;
+esac
+
+security=$(hikaructl security 2>/dev/null) || exit 1
+case "$security" in
+    *lock=locked*) exit 0 ;;
+esac
+
+i=0
+while [ "$i" -lt "$wait_seconds" ]; do
+    sleep 1
+    i=$((i + 1))
+    security=$(hikaructl security 2>/dev/null) || exit 1
+    case "$security" in
+        *lock=locked*) exit 0 ;;
+    esac
+done
+
+echo "Hikaru: session did not lock before suspend" >&2
+exit 1

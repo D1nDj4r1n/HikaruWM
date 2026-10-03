@@ -23,8 +23,8 @@ wlroots_dep = dependency('wlroots-0.20', version: ['>=0.20.2', '<0.21'])
 pixman_dep = dependency('pixman-1', version: '>=0.43')
 xkb_dep = dependency('xkbcommon', version: '>=1.8')
 
-hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE', '-D_POSIX_C_SOURCE=200809L']
-libsystemd_dep = dependency('libsystemd', required: false)
+hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE'] + posix_args
+libsystemd_dep = dependency('libsystemd', required: get_option('logind'))
 hikaru_logind_args = ['-D_GNU_SOURCE']
 if libsystemd_dep.found()
   hikaru_logind_args += ['-DHIKARU_HAS_LIBSYSTEMD']
@@ -39,7 +39,7 @@ hikaru_logind_dep = declare_dependency(
 )
 
 wayland_scanner = find_program('wayland-scanner')
-hikaru_protocol_dir = meson.project_source_root() / 'protocol'
+hikaru_protocol_dir = meson.project_source_root() / 'protocols'
 layer_shell_header = custom_target('layer-shell server header',
   input: hikaru_protocol_dir / 'wlr-layer-shell-unstable-v1.xml',
   output: 'wlr-layer-shell-unstable-v1-protocol.h',
@@ -88,11 +88,14 @@ if hikaru_has_xwayland
   hikaru_wlroots_args += ['-DHIKARU_HAS_XWAYLAND']
 endif
 
+# Absolute: the sample configuration is installed here, and FreeBSD ports and
+# a /usr/local prefix put it under /usr/local/etc rather than /etc.
+hikaru_sysconfdir = get_option('prefix') / get_option('sysconfdir')
 hikaru_config = static_library(
   'hikaru_config',
   'hikaru_config.c',
   dependencies: [hikaru_dep, xkb_dep],
-  c_args: ['-D_POSIX_C_SOURCE=200809L']
+  c_args: posix_args + ['-DHIKARU_SYSCONFDIR="' + hikaru_sysconfdir + '"']
 )
 hikaru_config_dep = declare_dependency(
   link_with: hikaru_config,
@@ -273,7 +276,7 @@ primary_selection_protocol_code = custom_target('primary-selection protocol code
   output: 'primary-selection-unstable-v1-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 # wayland-protocols ships input-method-v1 only. The v2 XML stays in-tree.
-input_method_xml = meson.project_source_root() / 'protocols' / 'input-method-unstable-v2.xml'
+input_method_xml = hikaru_protocol_dir / 'input-method-unstable-v2.xml'
 input_method_client_header = custom_target('input-method client header',
   input: input_method_xml, output: 'input-method-unstable-v2-client-protocol.h',
   command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
@@ -308,7 +311,7 @@ hikaru_ipc_dep = declare_dependency(
 )
 
 hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
-  dependencies: wayland_server_dep, c_args: ['-D_POSIX_C_SOURCE=200809L'])
+  dependencies: wayland_server_dep, c_args: posix_args)
 hikaru_process_dep = declare_dependency(link_with: hikaru_process,
   include_directories: hikaru_inc, dependencies: wayland_server_dep)
 
@@ -327,6 +330,7 @@ hikaru_runtime = executable(
   c_args: [
     '-DHIKARU_VERSION="' + meson.project_version() + '"',
     '-DHIKARU_WALLPAPER_PATH="' + hikaru_wallpaper_path + '"',
+    '-DHIKARU_SYSCONFDIR="' + hikaru_sysconfdir + '"',
     '-D_GNU_SOURCE'
   ],
   install: true
@@ -335,7 +339,7 @@ hikaru_runtime = executable(
 hikaructl = executable(
   'hikaructl',
   'hikaru_ctl.c',
-  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"', '-D_POSIX_C_SOURCE=200809L'],
+  c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'] + posix_args,
   install: true
 )
 
@@ -343,15 +347,22 @@ install_data(
   meson.project_source_root() / 'data' / 'hikaru.desktop',
   install_dir: get_option('datadir') / 'wayland-sessions'
 )
-install_data(
-  meson.project_source_root() / 'data' / 'hikaru.conf',
-  install_dir: get_option('sysconfdir') / 'hikaru'
-)
+# hikaru reads $sysconfdir/hikaru/hikaru.conf and hikaru-autostart reads
+# stasis.rune there, so the sample for the target system takes those names.
+if host_machine.system() == 'freebsd'
+  hikaru_sample_conf = 'hikaru.freebsd.conf'
+  hikaru_sample_idle = 'stasis.freebsd.rune'
+else
+  hikaru_sample_conf = 'hikaru.conf'
+  hikaru_sample_idle = 'stasis.rune'
+endif
 install_data(
   [
-    meson.project_source_root() / 'data' / 'stasis.rune',
+    meson.project_source_root() / 'data' / hikaru_sample_conf,
+    meson.project_source_root() / 'data' / hikaru_sample_idle,
     meson.project_source_root() / 'data' / 'stasis.desktop.rune'
   ],
+  rename: ['hikaru.conf', 'stasis.rune', 'stasis.desktop.rune'],
   install_dir: get_option('sysconfdir') / 'hikaru'
 )
 install_data(
@@ -364,6 +375,7 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-autostart',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock-before-suspend',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-ly-session'
   ],
   install_dir: get_option('bindir'),
@@ -381,7 +393,13 @@ install_data(
     meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'greetd-hikaru.toml',
-    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop'
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop',
+    meson.project_source_root() / 'data' / 'session' / 'freebsd-rc.suspend'
   ],
   install_dir: get_option('datadir') / 'hikaru' / 'session'
+)
+install_man(
+  meson.project_source_root() / 'data' / 'man' / 'hikaru.1',
+  meson.project_source_root() / 'data' / 'man' / 'hikaructl.1',
+  meson.project_source_root() / 'data' / 'man' / 'hikaru.conf.5'
 )

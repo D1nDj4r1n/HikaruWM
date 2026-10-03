@@ -1,0 +1,10 @@
+# Meson build directories (the README and CI use build/ and build/<name>).
+/build/
+/build-*/
+*-logs/
+
+# Editor and tool caches.
+/.cache/
+__pycache__/
+*.pyc
+compile_commands.json

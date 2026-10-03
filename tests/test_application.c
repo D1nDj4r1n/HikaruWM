@@ -1,16 +1,98 @@
 #include <assert.h>
+#include <errno.h>
 #include <ftw.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/prctl.h>
+#include <time.h>
+#include "hikaru_test_pdeath.h"
 #include <sys/wait.h>
 #include <unistd.h>
 
+/* Each phase has its own deadline and says which one expired, instead of a
+ * single alarm that kills the test without saying what it was waiting for. */
+static int64_t now_ms(void) {
+    struct timespec now;
+    assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+struct line_reader {
+    int fd;
+    char buffer[8192];
+    size_t used;
+    bool eof;
+};
+
+/* 1: a line (echoed to stderr), 0: end of file, -1: deadline passed. */
+static int read_line(struct line_reader *reader, char *line, size_t size, int64_t deadline) {
+    for (;;) {
+        char *newline = memchr(reader->buffer, '\n', reader->used);
+        if (newline != NULL || (reader->eof && reader->used > 0) || reader->used == sizeof(reader->buffer)) {
+            size_t length = newline != NULL ? (size_t)(newline - reader->buffer) + 1 : reader->used;
+            const size_t copied = length < size - 1 ? length : size - 1;
+            memcpy(line, reader->buffer, copied);
+            line[copied] = '\0';
+            memmove(reader->buffer, reader->buffer + length, reader->used - length);
+            reader->used -= length;
+            fputs(line, stderr);
+            return 1;
+        }
+        if (reader->eof) {
+            return 0;
+        }
+        const int64_t left = deadline - now_ms();
+        if (left <= 0) {
+            return -1;
+        }
+        struct pollfd fd = { .fd = reader->fd, .events = POLLIN };
+        const int ready = poll(&fd, 1, (int)left);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        assert(ready >= 0);
+        if (ready == 0) {
+            continue;
+        }
+        const ssize_t got = read(reader->fd, reader->buffer + reader->used, sizeof(reader->buffer) - reader->used);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        assert(got >= 0);
+        if (got == 0) {
+            reader->eof = true;
+        }
+        reader->used += (size_t)got;
+    }
+}
+
+/* true when the child exited before the deadline; status is filled in. */
+static bool wait_child(pid_t child, int *status, int64_t deadline) {
+    for (;;) {
+        const pid_t result = waitpid(child, status, WNOHANG);
+        if (result == child) {
+            return true;
+        }
+        assert(result == 0 || (result < 0 && errno == EINTR));
+        if (now_ms() >= deadline) {
+            return false;
+        }
+        struct timespec pause = { .tv_sec = 0, .tv_nsec = 20 * 1000000 };
+        nanosleep(&pause, NULL);
+    }
+}
+
+static _Noreturn void phase_failed(const char *phase) {
+    fprintf(stderr, "Hikaru application test: timed out %s\n", phase);
+    abort();
+}
+
 static void child_lifetime(pid_t parent) {
-    assert(prctl(PR_SET_PDEATHSIG, SIGKILL) == 0);
+    assert(hikaru_test_arm_parent_death());
     if (getppid() != parent) {
         _exit(127);
     }
@@ -43,7 +125,7 @@ int main(int argc, char **argv) {
     char *status_end;
     const long expected_exit = strtol(argv[argi + 1], &status_end, 10);
     assert(*status_end == '\0' && status_end != argv[argi + 1] && expected_exit >= 0 && expected_exit <= 255);
-    alarm(25);
+    alarm(38);
     char directory[] = "/tmp/hikaru-application-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -83,8 +165,8 @@ int main(int argc, char **argv) {
     close(ready_pipe[1]);
     close(log_pipe[1]);
     FILE *ready = fdopen(ready_pipe[0], "r");
-    FILE *logs = fdopen(log_pipe[0], "r");
-    assert(ready != NULL && logs != NULL);
+    assert(ready != NULL);
+    struct line_reader logs = { .fd = log_pipe[0] };
     char line[512];
     assert(fgets(line, sizeof(line), ready) != NULL);
     assert(strncmp(line, "WAYLAND_DISPLAY=", 16) == 0);
@@ -93,8 +175,9 @@ int main(int argc, char **argv) {
     fclose(ready);
     if (x11) {
         bool xwayland_display = false;
-        while (fgets(line, sizeof(line), logs) != NULL) {
-            fputs(line, stderr);
+        const int64_t deadline = now_ms() + 10000;
+        int got;
+        while ((got = read_line(&logs, line, sizeof(line), deadline)) == 1) {
             static const char prefix[] = "Hikaru: XWayland DISPLAY=";
             static const char ready_prefix[] = "Hikaru: XWayland ready on DISPLAY=";
             const char *display = NULL;
@@ -118,6 +201,9 @@ int main(int argc, char **argv) {
                 break;
             }
         }
+        if (got < 0) {
+            phase_failed("waiting for the XWayland DISPLAY");
+        }
         assert(xwayland_display);
     }
     pid_t application = fork();
@@ -129,8 +215,9 @@ int main(int argc, char **argv) {
         _exit(127);
     }
     bool mapped = false;
-    while (fgets(line, sizeof(line), logs) != NULL) {
-        fputs(line, stderr);
+    const int64_t map_deadline = now_ms() + 15000;
+    int got;
+    while ((got = read_line(&logs, line, sizeof(line), map_deadline)) == 1) {
         if (strstr(line, "Hikaru: view ") != NULL && strstr(line, " mapped\n") != NULL) {
             mapped = true;
             break;
@@ -139,14 +226,36 @@ int main(int argc, char **argv) {
             break;
         }
     }
+    if (got < 0) {
+        kill(application, SIGKILL);
+        kill(server, SIGKILL);
+        phase_failed("waiting for the application to map a view");
+    }
     kill(application, SIGTERM);
     int application_status;
-    assert(waitpid(application, &application_status, 0) == application);
+    if (!wait_child(application, &application_status, now_ms() + 5000)) {
+        fprintf(stderr, "Hikaru application test: the application ignored SIGTERM; killing it\n");
+        kill(application, SIGKILL);
+        assert(waitpid(application, &application_status, 0) == application);
+    }
     assert(kill(server, SIGTERM) == 0);
-    while (fgets(line, sizeof(line), logs) != NULL) fputs(line, stderr);
-    fclose(logs);
     int server_status;
-    assert(waitpid(server, &server_status, 0) == server);
+    const int64_t stop_deadline = now_ms() + 10000;
+    while (!wait_child(server, &server_status, now_ms() + 50)) {
+        /* Keep draining so a full pipe cannot block the compositor's own exit. */
+        while (read_line(&logs, line, sizeof(line), now_ms() + 10) == 1) {
+        }
+        if (now_ms() >= stop_deadline) {
+            kill(server, SIGKILL);
+            phase_failed("waiting for the compositor to exit after SIGTERM");
+        }
+    }
+    /* XWayland and its helpers inherit the compositor's stderr and may close it
+     * a little later. Print what arrives soon; do not wait for every holder. */
+    const int64_t drain_deadline = now_ms() + 2000;
+    while (read_line(&logs, line, sizeof(line), drain_deadline) == 1) {
+    }
+    close(log_pipe[0]);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
     assert(mapped);
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
