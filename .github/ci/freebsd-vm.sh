@@ -10,8 +10,13 @@ step() {
 }
 
 step "FreeBSD $(uname -r) on $(uname -m)"
+# Switch the base ports repository to latest. FreeBSD 15 names it
+# FreeBSD-ports; 14 names it FreeBSD. An override must reuse that name to
+# inherit its mirror type and signature settings.
+repo=FreeBSD
+grep -q '^FreeBSD-ports:' /etc/pkg/FreeBSD.conf && repo=FreeBSD-ports
 mkdir -p /usr/local/etc/pkg/repos
-echo 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' \
+echo "$repo: { url: \"pkg+https://pkg.FreeBSD.org/\${ABI}/latest\" }" \
     > /usr/local/etc/pkg/repos/FreeBSD.conf
 
 step "pkg update"
