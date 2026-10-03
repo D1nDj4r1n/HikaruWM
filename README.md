@@ -69,13 +69,44 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend` | session helpers |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-ly-session` | session helpers |
 | `etc/hikaru/hikaru.conf`, `etc/hikaru/stasis.rune`, `etc/hikaru/stasis.desktop.rune`, `etc/hikaru/mako/config` | sample config, idle policy, mako appearance |
-| `share/wayland-sessions/hikaru.desktop` | session entry |
+| `share/wayland-sessions/hikaru.desktop` | Wayland session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
+
+## Ly
+
+`hikaru.desktop` is the Wayland session entry (`Name=Hikaru`, `Exec=hikaru`,
+`DesktopNames=Hikaru`). Meson installs it under
+`$prefix/share/wayland-sessions`. The default prefix is `/usr/local`.
+
+Ly lists Wayland sessions from the `waylandsessions` key in
+`/etc/ly/config.lua`. Older Ly builds use `/etc/ly/config.ini` with the same
+key. A packaged Ly points that key at `/usr/share/wayland-sessions`, so the
+file under `/usr/local` stays off the list. Current Ly sets
+`XDG_SESSION_TYPE=wayland` for an entry found in a `waylandsessions`
+directory. An entry in `/etc/ly/custom-sessions` is a custom session, and
+current Ly sets `XDG_SESSION_TYPE` to `unspecified` for it.
+
+After `meson install`, as root:
+
+```bash
+hikaru-ly-session
+```
+
+The command copies `hikaru.desktop` into the first directory named by
+`waylandsessions`. It leaves the Ly configuration file as it is. Ly reads the
+session list when it starts. Restart ly from another TTY, or reboot, before
+the name appears. Ly's default `path` includes `/usr/local/bin`, so
+`Exec=hikaru` resolves there. The entry has no `TryExec` key, because a scan
+`PATH` that omits `/usr/local/bin` would hide the session.
+
+`hikaru-ly-session --dry-run` prints the destination. `--config` and `--dest`
+select a config file or a directory. When no Ly config is on the machine, the
+destination is `/usr/share/wayland-sessions`. Ly was not started in this tree.
 
 ## Run without a display
 

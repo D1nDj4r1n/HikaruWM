@@ -146,6 +146,12 @@ test('screenshot helper', find_program('sh'),
 test('suspend refuses an unlocked session', find_program('sh'),
   args: [files('test_suspend.sh'), meson.project_source_root() / 'data/scripts/hikaru-suspend'],
   timeout: 20)
+test('ly lists hikaru as a wayland session', find_program('sh'),
+  args: [
+    files('test_ly_session.sh'),
+    meson.project_source_root() / 'data/scripts/hikaru-ly-session',
+    meson.project_source_root() / 'data/hikaru.desktop'
+  ])
 test('session lock and idle helpers', find_program('sh'),
   args: [
     files('test_session_helpers.sh'),

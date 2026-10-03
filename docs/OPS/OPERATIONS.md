@@ -19,12 +19,14 @@ required for sanitizer linking on some toolchains.
 ## Install
 
 Meson installs `hikaru`, `hikaructl`, `hikaru-screenshot`, `hikaru-autostart`,
-`hikaru-suspend`, `hikaru-lock`, `hikaru.desktop` under `$datadir/wayland-sessions`,
-`/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`,
+`hikaru-suspend`, `hikaru-lock`, `hikaru-ly-session`, `hikaru.desktop` under
+`$datadir/wayland-sessions`, `/etc/hikaru/hikaru.conf`, `/etc/hikaru/stasis.rune`,
 `/etc/hikaru/stasis.desktop.rune`, `/etc/hikaru/mako/config`, and example session
 files under `$datadir/hikaru/session`. Those examples are not enabled and do
-not modify logind, TLP, or greetd. Distribution packaging beyond Meson is not
-provided.
+not modify logind, TLP, or greetd. `hikaru-ly-session` copies the desktop entry
+into the first directory named by Ly's `waylandsessions` key when an
+administrator runs it. Meson install leaves the ly service as it is.
+Distribution packaging beyond Meson is not provided.
 
 Arch build packages are in the README. They include `libinput` because the input
 adapter calls libinput directly, and `wlroots0.20` (pkg-config `wlroots-0.20`,
