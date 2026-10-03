@@ -58,6 +58,17 @@ jobs:
         run: |
           sh .github/ci/build-and-test.sh "Arch release" build/release \
             --buildtype=release -Db_ndebug=true -Dxwayland=enabled -Dwarning_level=3 -Dwerror=true
+      - name: GCC static analysis
+        run: |
+          CC=gcc meson setup build/analyze --buildtype=debug -Dxwayland=enabled \
+            -Dc_args=-fanalyzer -Dwarning_level=3 -Dwerror=true > analyze-setup.log 2>&1 ||
+            { cat analyze-setup.log; exit 1; }
+          if ! meson compile -C build/analyze > analyze.log 2>&1; then
+            cat analyze.log
+            grep -E 'warning|error' analyze.log | head -n 200 > analyze-errors.log
+            sh .github/ci/annotate-failure.sh "Arch -fanalyzer" analyze-errors.log 10500
+            exit 1
+          fi
       - name: Sanitizer build and tests
         run: |
           CC=gcc sh .github/ci/build-and-test.sh "Arch ASan/UBSan" build/sanitize \
