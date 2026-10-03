@@ -99,7 +99,9 @@ int main(int argc, char **argv) {
     assert(!hikaru_process_spawn_path(&processes, "true"));
     assert(!hikaru_process_spawn_path(&processes, "/tmp/../bin/true"));
     assert(hikaru_process_spawn_argv(&processes, argv_ok));
-    assert(hikaru_process_spawn_path(&processes, "/bin/true"));
+    /* Linux keeps true(1) in /bin; FreeBSD keeps it in /usr/bin. */
+    const char *true_path = access("/bin/true", X_OK) == 0 ? "/bin/true" : "/usr/bin/true";
+    assert(hikaru_process_spawn_path(&processes, true_path));
     drain(loop, &processes);
     assert(processes.count == 0);
     /* Parent dispositions and blocked signals must not leak into exec. */
