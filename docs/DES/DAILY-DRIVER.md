@@ -58,9 +58,13 @@ establish daily reliability. The following source findings block promotion:
 
 | Priority | Finding and consequence | Canonical implementation/security record |
 | --- | --- | --- |
-| P1 | Main inherits DISPLAY and reaps children with waitpid(-1); PR #6 addresses these along with additional protocol paths | [ARC: integration review](../ARC/BASELINE.md#daily-driver-review-2026-09-15) |
 | P1 | IPC replies are a 512 KiB buffer. Titles and app_ids are percent-encoded, and `hikaructl --redact` replaces them with `[redacted]`. A complete dump is not silently truncated. Daily diagnostic use is still unvalidated | [SEC: diagnostics](../SEC/CONTROLS.md#diagnostic-output-and-client-trust) |
 | P1 | No validated Ghostty/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
+
+The 2026-09-15 finding that main inherited `DISPLAY` and reaped with
+`waitpid(-1)` is closed (E26): `src/hikaru_runtime.c` unsets `DISPLAY` at
+startup and the SIGCHLD handler in `src/hikaru_process.c` waits only for the
+PIDs Hikaru spawned.
 
 Packed output overlap, CLI stream handling and the server IPC transport defect
 are fixed on this branch. IPC has bounded nonblocking connections, complete

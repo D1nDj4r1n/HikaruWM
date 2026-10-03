@@ -26,7 +26,7 @@ real locker, suspend/resume, or battery behavior.
 ## What a session includes
 
 - Views, focus, workspaces, sheets, groups, and marks
-- Adaptive grid by default, plus split, stack, and full
+- Adaptive grid by default, plus split, stack, full, and scroll
 - Keyboard and pointer input, including resize mode
 - Output layout, hotplug policy, and display power separate from logical disable
 - Session lock through `ext-session-lock-v1`
@@ -434,6 +434,7 @@ installed wallpaper path.
 
 | Document | Subject |
 | --- | --- |
+| `man hikaru`, `man hikaructl`, `man 5 hikaru.conf` | Installed manual pages (`data/man/`) |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |
 | [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md) | What the tree implements today |
 | [docs/ARC/INTERN-READING.md](docs/ARC/INTERN-READING.md) | Read the C in the order the session starts |
@@ -469,6 +470,15 @@ meson setup build/analyze . --buildtype=debug -Dc_args=-fanalyzer \
     -Dwarning_level=3 -Dwerror=true
 meson compile -C build/analyze
 ```
+
+CI (`.github/workflows/test.yml`) runs every push on two systems. An Arch
+Linux container builds native, XWayland, without logind, Clang, release,
+GCC `-fanalyzer`, and ASan/UBSan, all with `-Dwerror=true`, and runs the
+suite against foot, weston clients, xeyes, xterm, and xclip. A FreeBSD 14.3
+VM builds native and XWayland with the base Clang and runs the same suite.
+Both then install with `scripts/hikaru-install` and start the installed
+`hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
+CI is headless and uses Pixman. It runs no GPU, seatd, or logind session.
 
 Recorded host results belong in the gate ledger, not in this page. Output
 policy is in [ADR 0001](docs/ADR/0001-RUNTIME-FOUNDATION.md).

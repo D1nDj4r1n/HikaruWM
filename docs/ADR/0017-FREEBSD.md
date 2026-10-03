@@ -43,5 +43,31 @@ FreeBSD. Status stays NOT READY.
 ## Consequences
 
 A FreeBSD machine with wlroots 0.20, seatd, evdev, and DRM can compile and
-start Hikaru. This environment did not. The runbook is
-[docs/RUN/FREEBSD.md](../RUN/FREEBSD.md).
+start Hikaru. The runbook is [docs/RUN/FREEBSD.md](../RUN/FREEBSD.md).
+
+## Amendment: build and run on FreeBSD (2026-10-03)
+
+The first FreeBSD build found that the decisions above were not enough.
+
+- Meson defines `_POSIX_C_SOURCE=200809L` and `_XOPEN_SOURCE=700` only off
+  the BSDs. On FreeBSD those macros hide `accept4`, `SOCK_CLOEXEC`,
+  `MSG_NOSIGNAL`, and `getpeereid`, which the IPC code uses; the default BSD
+  namespace already has the POSIX interfaces. Sources do not define those
+  two macros themselves. `src/hikaru_ipc.c` defines `_GNU_SOURCE` for
+  glibc's `struct ucred`, and so does `tests/test_ipc_transport.c`, which
+  includes it.
+- The IPC peer check reads the peer uid with `SO_PEERCRED` on Linux and
+  `getpeereid(3)` elsewhere. The rule is unchanged: the peer uid must equal
+  the compositor's uid.
+- On a FreeBSD host Meson installs `data/hikaru.freebsd.conf` as
+  `$sysconfdir/hikaru/hikaru.conf` and `data/stasis.freebsd.rune` as
+  `stasis.rune`. `$sysconfdir` is `/usr/local/etc` for the default prefix,
+  where FreeBSD packages keep their configuration, and `hikaru` reads it
+  there.
+- Tests take helper programs from `PATH` or check both locations: FreeBSD
+  has `/bin/cat` and `/usr/bin/true`.
+- CI builds and tests the tree in a FreeBSD 14.3 VM with the base Clang and
+  `-Dwerror=true`, native and with XWayland, and runs the checkout installer
+  and the installed compositor. The VM is headless and uses Pixman; it has no
+  DRM device and runs no seatd session. That is evidence that the code builds
+  and behaves on FreeBSD, not that a FreeBSD laptop session works.
