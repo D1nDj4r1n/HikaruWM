@@ -255,3 +255,8 @@ if mandoc.found()
       args: ['-Tlint', '-Wwarning', meson.project_source_root() / 'data' / 'man' / page])
   endforeach
 endif
+
+test('soak sampler', find_program('sh'),
+  args: [files('test_soak.sh'), hikaru_runtime, hikaructl,
+    meson.project_source_root() / 'scripts' / 'hikaru-soak'],
+  timeout: 30)

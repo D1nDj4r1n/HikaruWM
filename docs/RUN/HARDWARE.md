@@ -172,11 +172,67 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Set `focus-follows-mouse on` (the daily sample is `off`): moving the pointer onto a window focuses it, and a held button does not. Restore `off` afterward
 - [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 
-## PowerTOP
+## Launch focus
 
-Record idle, terminal, Neovim, Firefox, video, and locked+panels-off once.
-Do not apply PowerTOP "tunables" as policy. Do not claim lower power than
-another compositor without those numbers.
+- [ ] With Ghostty already running, Super+Return opens a new Ghostty window and that window takes the keyboard (single-instance launch through `XDG_ACTIVATION_TOKEN`)
+- [ ] With Firefox already running, Super+b opens a new Firefox window that takes the keyboard
+- [ ] A program started from a terminal, not from a Hikaru binding, opens urgent and does not take the keyboard
+- [ ] An X11 program started by a binding opens urgent unless it is the first window; this is the documented limit
+
+## Long session
+
+Run a normal working day, or at least four hours, in one session: Ghostty
+with Neovim and SSH, Firefox with several tabs, workspace and sheet changes,
+lock and unlock, and an external monitor if one is used. Sample the
+compositor from a terminal inside the session:
+
+```bash
+sh scripts/hikaru-soak --interval 60 --output ~/hikaru-soak.csv
+```
+
+Stop it with Ctrl+C; it prints a summary. Close every window before the last
+samples so the counts return to the start.
+
+- [ ] `views`, `surfaces`, and `clients` return to their starting values after the windows close
+- [ ] Open descriptors return to the starting value (a steady rise is a leak)
+- [ ] Resident memory settles: after the first hour it grows by less than 1 MiB per hour
+- [ ] Compositor CPU time stays under 1% of one core while idle (no input, no animation, no video)
+- [ ] `submitted` does not increase while nothing on screen changes
+- [ ] No compositor restart, lost keyboard focus, or stuck modifier during the day
+
+Attach the CSV and the summary to the GATES entry for the run.
+
+## Battery
+
+Measure on battery, panel brightness fixed, Wi-Fi in the same state, after
+the system has settled for five minutes. Run each workload for 15 minutes
+with `hikaru-soak --interval 30`, which records the discharge rate in
+`battery_mw` where the system reports it (Linux `power_now`, or
+`current_now` and `voltage_now`; FreeBSD `acpiconf -i 0`).
+
+- [ ] Idle desktop, one Ghostty, nothing changing
+- [ ] Neovim editing in Ghostty
+- [ ] Firefox reading a static page
+- [ ] Firefox fullscreen 1080p video
+- [ ] Locked with panels powered off
+- [ ] The same five workloads under Sway on the same machine, as the baseline
+
+Report the mean `battery_mw` per workload next to the Sway numbers. Do not
+claim lower power than another compositor without those numbers. PowerTOP
+may be used to find wakeup sources; do not apply its "tunables" as policy.
+
+## FreeBSD
+
+CI builds and tests FreeBSD in a VM without a GPU, seat, or battery. On a
+FreeBSD machine, follow [FREEBSD.md](FREEBSD.md) for drm-kmod and seatd, then:
+
+- [ ] `seatd-launch hikaru` (or seatd as a service and plain `hikaru`) opens the panel, keyboard, and touchpad
+- [ ] foot, Neovim, and Firefox map and take the keyboard; workspace and sheet changes behave as on Linux
+- [ ] `backlight` brightness keys and `mixer` volume keys from the FreeBSD sample work
+- [ ] waylock locks and unlocks; killing it does not reveal the desktop
+- [ ] `hikaru-suspend` refuses while unlocked, suspends with `acpiconf -s 3` while locked, and resumes locked
+- [ ] An external monitor hotplug keeps workspaces
+- [ ] The long-session and battery checks above, with `procstat` and `acpiconf` as the data sources
 
 ## Recovery if the locker fails
 
