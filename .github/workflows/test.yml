@@ -69,17 +69,19 @@ jobs:
         with:
           release: "14.3"
           usesh: true
-          prepare: |
-            mkdir -p /usr/local/etc/pkg/repos
-            echo 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/latest" }' \
-              > /usr/local/etc/pkg/repos/FreeBSD.conf
-            pkg update -f
-            pkg install -y meson ninja pkgconf python3 \
-              wayland wayland-protocols pixman libxkbcommon libinput \
-              wlroots020 evdev-proto libxcb xcb-util-wm
+          copyback: true
           run: |
-            uname -a
-            pkg-config --modversion wlroots-0.20 wayland-server pixman-1 xkbcommon
-            cc --version | head -n 1
-            sh .github/ci/build-and-test.sh "FreeBSD native" build/freebsd \
-              --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
+            status=0
+            sh .github/ci/freebsd-vm.sh > freebsd-vm.log 2>&1 || status=$?
+            echo "$status" > freebsd-vm.status
+      - name: Report the FreeBSD result
+        if: always()
+        run: |
+          cat freebsd-vm.log 2>/dev/null || true
+          status=$(cat freebsd-vm.status 2>/dev/null || echo missing)
+          echo "FreeBSD VM status: $status"
+          if [ "$status" != 0 ]; then
+            grep '^::error' freebsd-vm.log 2>/dev/null || true
+            sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 150
+            exit 1
+          fi
