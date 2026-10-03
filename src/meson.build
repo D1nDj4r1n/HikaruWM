@@ -24,7 +24,7 @@ pixman_dep = dependency('pixman-1', version: '>=0.43')
 xkb_dep = dependency('xkbcommon', version: '>=1.8')
 
 hikaru_wlroots_args = ['-DWLR_USE_UNSTABLE'] + posix_args
-libsystemd_dep = dependency('libsystemd', required: false)
+libsystemd_dep = dependency('libsystemd', required: get_option('logind'))
 hikaru_logind_args = ['-D_GNU_SOURCE']
 if libsystemd_dep.found()
   hikaru_logind_args += ['-DHIKARU_HAS_LIBSYSTEMD']

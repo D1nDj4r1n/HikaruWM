@@ -1,2 +1,4 @@
 option('xwayland', type: 'feature', value: 'auto',
   description: 'Optional XWayland compatibility adapter (native Wayland remains usable without it)')
+option('logind', type: 'feature', value: 'auto',
+  description: 'Sleep delay inhibit and LockedHint through systemd-logind (libsystemd); not available on FreeBSD')
