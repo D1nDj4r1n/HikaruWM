@@ -249,7 +249,6 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->night_light_from = 20 * 60;
     state->night_light_to = 6 * 60;
     state->night_light_temperature = 4000;
-    state->appearance.focus_border_px = 1;
     state->appearance.resize_edge_px = 4;
     state->workspace_count = 1;
     state->sheet_count = 1;
@@ -304,8 +303,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->lock < HIKARU_LOCK_NORMAL || state->lock > HIKARU_LOCK_UNLOCKING) {
         return false;
     }
-    if (state->appearance.focus_border_px < 0 || state->appearance.focus_border_px > 32 ||
-        state->appearance.resize_edge_px < 0 || state->appearance.resize_edge_px > 32 ||
+    if (state->appearance.resize_edge_px < 0 || state->appearance.resize_edge_px > 32 ||
         state->appearance.animation_ms < 0 || state->appearance.animation_ms > 1000 ||
         state->blur < HIKARU_BLUR_OFF || state->blur > HIKARU_BLUR_DIM ||
         (state->gamma_temperature != 0 &&
@@ -900,20 +898,14 @@ bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int paren
     return true;
 }
 
-int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
-        int outer_width, int outer_height) {
+/* One width for every window. Focus and modes change only the color, so a
+ * focus change never resizes a client (ADR 0018). */
+int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height) {
     if (state == NULL || outer_width <= 0 || outer_height <= 0) {
         return 0;
     }
-    int border = state->appearance.border_px;
-    if (focused && state->appearance.focus_border_px > border) {
-        border = state->appearance.focus_border_px;
-    }
-    if (focused && state->mode != HIKARU_MODE_NORMAL && border < 1) {
-        border = 1;
-    }
-    if (border <= 0 || border > 32 || border > (INT_MAX / 2) ||
-        border * 2 >= outer_width || border * 2 >= outer_height) {
+    const int border = state->appearance.border_px;
+    if (border <= 0 || border > 32 || border * 2 >= outer_width || border * 2 >= outer_height) {
         return 0;
     }
     return border;
@@ -958,9 +950,6 @@ enum hikaru_gesture_direction hikaru_gesture_direction(double dx, double dy) {
     return dy < 0.0 ? HIKARU_GESTURE_UP : HIKARU_GESTURE_DOWN;
 }
 
-int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height) {
-    return hikaru_border_inset_for(state, false, outer_width, outer_height);
-}
 
 struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
         int elapsed_ms, int duration_ms) {
@@ -1724,7 +1713,6 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = y, .width = widths[column], .height = heights[row]
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
     /* One tiled window on a panel wider than 16:9 stays a centered 16:9
      * column. The client is not configured to the full panel width. Several
      * windows still share the usable width. Fullscreen and maximize are
@@ -1734,7 +1722,6 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
         if (cap > 0 && cap < presentation->geometry.width) {
             presentation->geometry.x += (presentation->geometry.width - cap) / 2;
             presentation->geometry.width = cap;
-            presentation->tiled_edges &= ~(HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT);
         }
     }
     /* Recorded client min/max do not resize neighboring tiles. A client whose
@@ -1795,7 +1782,6 @@ static bool hikaru_present_scroll(const struct hikaru_state *state, int index, i
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = usable.y, .width = column, .height = usable.height
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM;
     return true;
 }
 
@@ -1858,7 +1844,7 @@ static bool hikaru_present_overview(const struct hikaru_state *state, int index,
     return true;
 }
 
-bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
+static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         struct hikaru_view_presentation *presentation) {
     const int index = hikaru_state_view_index_from_id(state, view_id);
     if (index < 0 || presentation == NULL) {
@@ -1936,7 +1922,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
 
@@ -1944,7 +1929,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
 
@@ -2024,7 +2008,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
     const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
@@ -2050,12 +2033,19 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = usable.y, .width = widths[slot], .height = usable.height
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM;
-    if (slot > 0) {
-        presentation->tiled_edges |= HIKARU_EDGE_LEFT;
+    return true;
+}
+
+bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
+        struct hikaru_view_presentation *presentation) {
+    if (!hikaru_place_view(state, view_id, presentation)) {
+        return false;
     }
-    if (slot + 1 < tiled_count) {
-        presentation->tiled_edges |= HIKARU_EDGE_RIGHT;
+    /* Every shown window is told it is tiled on all four edges, floating ones
+     * included. Toolkits then draw square corners and no drop shadows; the
+     * border and the resize edges are the compositor's (ADR 0018). */
+    if (presentation->visible) {
+        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
     }
     return true;
 }

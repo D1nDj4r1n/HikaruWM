@@ -149,7 +149,10 @@ struct hikaru_output_profile_steps {
 };
 
 struct hikaru_config {
+    /* Program name of the terminal command, for logs and checks. */
     char terminal[HIKARU_COMMAND_LEN];
+    /* The terminal command with its arguments, e.g. foot -e tmux. */
+    struct hikaru_exec terminal_command;
     char locker[HIKARU_COMMAND_LEN];
     char autostart[HIKARU_AUTOSTART_LEN];
     char xkb_layout[HIKARU_NAME_LEN];
@@ -197,6 +200,8 @@ struct hikaru_config {
     int gesture_count;
     struct hikaru_output_profile output_profiles[HIKARU_MAX_OUTPUT_PROFILES];
     int output_profile_count;
+    /* The file has a focus-border line, which no longer has an effect. */
+    bool focus_border_obsolete;
     char error[256];
 };
 

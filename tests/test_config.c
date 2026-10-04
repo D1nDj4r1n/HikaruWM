@@ -11,12 +11,13 @@
 static void test_defaults_and_parse(void) {
     struct hikaru_config config;
     hikaru_config_defaults(&config);
-    assert(strcmp(config.terminal, "ghostty") == 0);
+    assert(strcmp(config.terminal, "foot") == 0);
+    assert(config.terminal_command.argc == 1 && strcmp(config.terminal_command.argv[0], "foot") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.workspace_count == 4);
     assert(config.sheets_per_workspace == 6);
     assert(config.layout == HIKARU_LAYOUT_GRID);
-    assert(config.appearance.border_px == 0);
+    assert(config.appearance.border_px == 1);
     assert(config.binding_count > 0);
 
     struct hikaru_action action = {0};
@@ -48,7 +49,7 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_FOCUS_OUTPUT && action.target_id == -1);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_bracketleft, &action));
     assert(action.type == HIKARU_ACTION_FOCUS_OUTPUT && action.target_id == -2);
-    assert(config.appearance.focus_border_px == 1);
+    assert(!config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing);
     assert(config.blur == HIKARU_BLUR_OFF);
@@ -152,6 +153,15 @@ static void test_defaults_and_parse(void) {
 
     assert(!hikaru_config_parse(&config, "terminal /bin/sh\n"));
     assert(strstr(config.error, "unqualified") != NULL);
+    /* terminal takes literal arguments like exec: foot running tmux. */
+    assert(hikaru_config_parse(&config, "terminal foot -e tmux new-session -A -s main\n"));
+    assert(strcmp(config.terminal, "foot") == 0 && config.terminal_command.argc == 7);
+    assert(strcmp(config.terminal_command.argv[2], "tmux") == 0);
+    assert(strcmp(config.terminal_command.argv[6], "main") == 0);
+    assert(!hikaru_config_parse(&config, "terminal foot -e $(tmux)\n"));
+    assert(!hikaru_config_parse(&config, "terminal foot -e /usr/bin/tmux\n"));
+    assert(!hikaru_config_parse(&config, "terminal a b c d e f g h i\n"));
+    assert(!hikaru_config_parse(&config, "terminal\n"));
     assert(!hikaru_config_parse(&config, "exec launcher wmenu-run;id\n"));
     assert(!hikaru_config_parse(&config, "exec launcher $(wmenu-run)\n"));
     assert(!hikaru_config_parse(&config, "exec launcher /usr/bin/wmenu-run\n"));
@@ -498,7 +508,7 @@ static void test_load_search_order(void) {
     struct hikaru_config config;
 
     /* Nothing anywhere: compiled defaults, four workspaces. */
-    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 0);
+    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 1);
 
     /* An installed system sample is found. */
     char system_file[512];
@@ -600,7 +610,7 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 8);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
     assert(action.type == HIKARU_ACTION_MINIMIZE);
-    assert(config.appearance.focus_border_px == 1);
+    assert(!config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
     assert(!config.focus_follows_mouse && config.night_light);
@@ -758,7 +768,8 @@ static void test_session_gaps(void) {
         "tap-to-click on\n"
         "input * tap off accel -0.2\n"
         "input \"Logitech MX Master\" left-handed on accel 0.1 accel-profile flat\n"));
-    assert(config.appearance.focus_border_px == 3);
+    /* Obsolete: still parsed so older files load, recorded, and without effect. */
+    assert(config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 120);
     assert(config.allow_tearing);
     assert(config.blur == HIKARU_BLUR_DIM);
@@ -790,7 +801,7 @@ static void test_session_gaps(void) {
         "gamma-temperature 0\n"
         "layout scroll\n"));
     assert(hikaru_config_apply_state(&config, &state));
-    assert(state.appearance.focus_border_px == 4);
+    assert(config.focus_border_obsolete);
     assert(state.appearance.animation_ms == 0);
     assert(!state.allow_tearing);
     assert(state.blur == HIKARU_BLUR_OFF);

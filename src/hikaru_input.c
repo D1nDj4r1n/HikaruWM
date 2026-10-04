@@ -131,14 +131,8 @@ static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surf
     wlr_pointer_constraint_v1_send_activated(next);
 }
 
-static void spawn_configured(struct hikaru_input_adapter *adapter, int command_index) {
+static void spawn_command(struct hikaru_input_adapter *adapter, const struct hikaru_exec *command) {
     char *argv[HIKARU_MAX_ARGV + 1];
-    const struct hikaru_exec *command;
-    if (adapter->config == NULL || command_index < 0 || command_index >= adapter->config->command_count) {
-        fprintf(stderr, "Hikaru: unknown configured command\n");
-        return;
-    }
-    command = &adapter->config->commands[command_index];
     if (command->argc < 1 || command->argc > HIKARU_MAX_ARGV) {
         fprintf(stderr, "Hikaru: configured command %s has no executable\n", command->name);
         return;
@@ -150,6 +144,22 @@ static void spawn_configured(struct hikaru_input_adapter *adapter, int command_i
     hikaru_process_launch_argv(adapter->processes, argv, hikaru_shell_launch_token(adapter->shell));
 }
 
+static void spawn_configured(struct hikaru_input_adapter *adapter, int command_index) {
+    if (adapter->config == NULL || command_index < 0 || command_index >= adapter->config->command_count) {
+        fprintf(stderr, "Hikaru: unknown configured command\n");
+        return;
+    }
+    spawn_command(adapter, &adapter->config->commands[command_index]);
+}
+
+void hikaru_input_launch_terminal(struct hikaru_input_adapter *adapter) {
+    static const struct hikaru_exec fallback = { .name = "terminal", .argv = {"foot"}, .argc = 1 };
+    if (adapter == NULL) {
+        return;
+    }
+    spawn_command(adapter, adapter->config != NULL ? &adapter->config->terminal_command : &fallback);
+}
+
 static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
     struct hikaru_change_set changes;
     if (!hikaru_state_apply_action(adapter->shell->core, action, &changes)) {
@@ -158,8 +168,7 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
     hikaru_shell_reconcile(adapter->shell, &changes);
     if (changes.flags & HIKARU_CHANGE_STOP) wl_display_terminate(adapter->shell->display);
     if (changes.flags & HIKARU_CHANGE_TERMINAL) {
-        hikaru_process_launch(adapter->processes, adapter->config != NULL ? adapter->config->terminal : "ghostty",
-            hikaru_shell_launch_token(adapter->shell));
+        hikaru_input_launch_terminal(adapter);
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
         if (adapter->shell->lock != NULL && !hikaru_lock_allows_locker_spawn(adapter->shell->lock)) {

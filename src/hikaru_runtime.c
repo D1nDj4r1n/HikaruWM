@@ -125,6 +125,9 @@ static bool runtime_reload(void *data) {
     }
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
+    if (runtime->config.focus_border_obsolete) {
+        fprintf(stderr, "Hikaru: focus-border has no effect; every window uses border\n");
+    }
     fprintf(stderr, "Hikaru: configuration reloaded\n");
     return true;
 }
@@ -144,8 +147,7 @@ static void runtime_lock(void *data) {
 
 static void runtime_terminal(void *data) {
     struct hikaru_runtime *runtime = data;
-    hikaru_process_launch(&runtime->processes, runtime->config.terminal,
-        hikaru_shell_launch_token(&runtime->shell));
+    hikaru_input_launch_terminal(&runtime->input);
 }
 
 static int handle_signal(int signal_number, void *data) {
@@ -271,6 +273,21 @@ static void warn_missing(const char *path, const char *role, const char *program
     }
 }
 
+/* The program, and the one a terminal runs after -e (foot -e tmux): a
+ * missing tmux closes the terminal the moment it opens. */
+static void warn_command(const char *path, const char *role, const struct hikaru_exec *command) {
+    if (command->argc < 1) {
+        return;
+    }
+    warn_missing(path, role, command->argv[0]);
+    for (int index = 1; index + 1 < command->argc; ++index) {
+        if (strcmp(command->argv[index], "-e") == 0) {
+            warn_missing(path, role, command->argv[index + 1]);
+            break;
+        }
+    }
+}
+
 /* hikaru --check [FILE]: validate the file the session would read, or FILE,
  * the way startup does, without opening a display or any device. Missing
  * programs are warnings: the session still starts and logs a failed launch. */
@@ -304,7 +321,10 @@ static int check_configuration(const char *file) {
         return EXIT_FAILURE;
     }
     xkb_keymap_unref(keymap);
-    warn_missing(path, "terminal", config.terminal);
+    if (config.focus_border_obsolete) {
+        fprintf(stderr, "%s: warning: focus-border has no effect any more; every window uses border\n", path);
+    }
+    warn_command(path, "terminal", &config.terminal_command);
     warn_missing(path, "locker", config.locker);
     char autostart[sizeof(config.autostart)];
     memcpy(autostart, config.autostart, sizeof(autostart));
@@ -313,7 +333,7 @@ static int check_configuration(const char *file) {
     for (int index = 0; index < config.command_count; ++index) {
         char role[64];
         snprintf(role, sizeof(role), "exec %s", config.commands[index].name);
-        warn_missing(path, role, config.commands[index].argv[0]);
+        warn_command(path, role, &config.commands[index]);
     }
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;
@@ -361,6 +381,9 @@ int main(int argc, char **argv) {
     if (!hikaru_config_apply_state(&runtime.config, &runtime.core)) {
         fprintf(stderr, "Hikaru: configuration could not be applied to Core\n");
         return EXIT_FAILURE;
+    }
+    if (runtime.config.focus_border_obsolete) {
+        fprintf(stderr, "Hikaru: focus-border has no effect; every window uses border\n");
     }
     const char *failure = "creating Wayland display";
     runtime.display = wl_display_create();

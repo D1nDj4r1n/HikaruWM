@@ -1522,9 +1522,9 @@ static void test_ultrawide_grid(void) {
     assert(first.geometry.height == 1440);
     assert(first.geometry.x == (3440 - first.geometry.width) / 2);
     assert(first.geometry.y == 0);
-    assert((first.tiled_edges & HIKARU_EDGE_LEFT) == 0);
-    assert((first.tiled_edges & HIKARU_EDGE_RIGHT) == 0);
-    assert((first.tiled_edges & HIKARU_EDGE_TOP) != 0);
+    /* Every shown window is tiled on all edges, so clients draw square
+     * corners and no shadows, even the centered column (ADR 0018). */
+    assert(first.tiled_edges == (HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT));
 
     struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
     assert(hikaru_state_apply_action(&wide, &fullscreen, &changes));
@@ -1699,12 +1699,11 @@ static void test_session_gaps(void) {
     struct hikaru_box mid;
 
     hikaru_state_init(&state);
-    assert(state.appearance.focus_border_px == 1);
     assert(state.scratchpad_return_id == -1);
-    assert(hikaru_border_inset_for(&state, true, 800, 600) == 1);
-    assert(hikaru_border_inset_for(&state, false, 800, 600) == 0);
+    /* One width for every window; Core alone starts without a border. */
+    assert(hikaru_border_inset(&state, 800, 600) == 0);
     state.appearance.border_px = 2;
-    assert(hikaru_border_inset_for(&state, true, 800, 600) == 2);
+    assert(hikaru_border_inset(&state, 800, 600) == 2);
     state.appearance.border_px = 0;
     mid = hikaru_lerp_box((struct hikaru_box){0, 0, 0, 0}, (struct hikaru_box){100, 50, 10, 20}, 50, 100);
     assert(mid.x == 50 && mid.y == 25 && mid.width == 5 && mid.height == 10);
@@ -2121,16 +2120,18 @@ static void test_session_ergonomics(void) {
     assert(hikaru_state_prepare_output(&state, state.outputs[0].id, &config, &changes));
     assert(changes.flags == 0);
 
+    /* A mode changes the border color only, never its width, so entering a
+     * mode does not resize any client (ADR 0018). */
     state.appearance.border_px = 0;
-    state.appearance.focus_border_px = 0;
     state.mode = HIKARU_MODE_MOVE;
-    assert(hikaru_border_inset_for(&state, true, 200, 100) == 1);
-    assert(hikaru_border_inset_for(&state, false, 200, 100) == 0);
-    assert(hikaru_border_inset_for(&state, true, 2, 2) == 0);
+    assert(hikaru_border_inset(&state, 200, 100) == 0);
+    state.appearance.border_px = 2;
     state.mode = HIKARU_MODE_MARK;
-    assert(hikaru_border_inset_for(&state, true, 200, 100) == 1);
+    assert(hikaru_border_inset(&state, 200, 100) == 2);
+    assert(hikaru_border_inset(&state, 4, 4) == 0);
     state.mode = HIKARU_MODE_NORMAL;
-    assert(hikaru_border_inset_for(&state, true, 200, 100) == 0);
+    assert(hikaru_border_inset(&state, 200, 100) == 2);
+    state.appearance.border_px = 0;
 
     assert(hikaru_state_add_workspace(&state, "research"));
     assert(hikaru_state_add_sheet(&state, 1, "notes"));

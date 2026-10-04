@@ -10,6 +10,7 @@ struct wlr_surface;
 struct wlr_scene_tree;
 struct wlr_xdg_shell;
 struct wlr_xdg_decoration_manager_v1;
+struct wlr_server_decoration_manager;
 struct wlr_xdg_activation_v1;
 struct wlr_pointer_constraints_v1;
 struct wlr_relative_pointer_manager_v1;
@@ -38,6 +39,8 @@ struct hikaru_shell_adapter {
     struct wlr_seat *seat;
     struct wlr_xdg_shell *xdg_shell;
     struct wlr_xdg_decoration_manager_v1 *decorations;
+    /* KDE protocol, for GTK3, which has no xdg-decoration (ADR 0018). */
+    struct wlr_server_decoration_manager *server_decorations;
     struct wlr_xdg_activation_v1 *activation;
     struct wlr_pointer_constraints_v1 *constraints;
     struct wlr_relative_pointer_manager_v1 *relative_pointer;
