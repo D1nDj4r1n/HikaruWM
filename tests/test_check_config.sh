@@ -29,7 +29,11 @@ printf 'terminal sh\nlocker sh\n' > "$root/home/.config/hikaru/hikaru.conf"
 check
 grep -qx "$root/home/.config/hikaru/hikaru.conf: OK" "$root/out"
 # sh exists; the compiled exec defaults (wmenu-run, firefox, ...) may not.
-! grep -q "terminal program\|locker program" "$root/err"
+# A bare "! cmd" never stops a set -e script; fail explicitly.
+if grep -q "terminal program\|locker program" "$root/err"; then
+    echo "--check reported an existing terminal or locker as missing" >&2
+    exit 1
+fi
 
 # An explicit file; errors carry the line number.
 printf 'terminal sh\n\n# note\nbnd Super+x close\n' > "$root/bad.conf"
