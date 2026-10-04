@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build and install Hikaru from a git checkout.
+# Build and install Hikaru from a git checkout, and update it later.
 # Arch, Debian (and Debian-like), Void, and FreeBSD.
 # Does not enable a display manager, seatd, ly, or a sleep hook.
 # Does not replace an existing user config or rewrite Ly's config.
@@ -19,14 +19,22 @@ Usage: scripts/hikaru-install [options]
   --skip-packages    Do not install distribution packages
   --skip-tests       Compile and install without meson test
   --skip-install     Stop after a successful build
-  --user-config      Copy the sample config only if none exists yet
+  --user-config      Copy the sample config and the session theme (foot,
+                     tmux, GTK) only where you have no file yet
+  --session          Also install the session programs (foot, tmux, wmenu,
+                     mako, waylock, grim, fonts, ...) your repositories have
+  --list-session-packages
+                     Print the session package names for this system and exit
+  --update           git pull --ff-only this checkout first, then rebuild,
+                     test, install, and check your config. Run it as yourself
   --ly               Copy hikaru.desktop into Ly's waylandsessions directory
   --dry-run          Print the commands and do not run them
   --help             Show this text
 
 The script must be run from a Hikaru checkout. It installs build
 dependencies, checks for wlroots-0.20 >= 0.20.2 and < 0.21, then runs
-Meson. Session programs (terminal, locker, mako) are not pulled in.
+Meson. Session programs are installed only with --session. An existing
+build directory is reconfigured, so the same command updates an install.
 --ly is off unless named. It runs data/scripts/hikaru-ly-session and
 leaves Ly's config file and the ly service as they are. Restart ly
 yourself afterwards.
@@ -45,6 +53,9 @@ skip_packages=0
 skip_tests=0
 skip_install=0
 user_config=0
+session=0
+list_session=0
+update=0
 ly=0
 dry=0
 
@@ -69,6 +80,9 @@ while [ $# -gt 0 ]; do
         --skip-tests) skip_tests=1; shift ;;
         --skip-install) skip_install=1; shift ;;
         --user-config) user_config=1; shift ;;
+        --session) session=1; shift ;;
+        --list-session-packages) list_session=1; shift ;;
+        --update) update=1; shift ;;
         --ly) ly=1; shift ;;
         --dry-run) dry=1; shift ;;
         --help) usage; exit 0 ;;
@@ -179,6 +193,75 @@ install_build_packages() {
     esac
 }
 
+# Programs a session uses, by the names each system packages them under.
+# Every name was checked against that system's package sources; CI checks
+# the Arch and FreeBSD lists against the live repositories.
+session_packages() {
+    case "$family" in
+        arch)
+            echo foot tmux wmenu mako waylock wbg grim slurp brightnessctl wireplumber \
+                ttf-jetbrains-mono-nerd ttf-dejavu neovim wl-clipboard libnotify firefox
+            ;;
+        debian)
+            # waylock, wbg, and stasis are not packaged; firefox-esr is
+            # Debian's, Ubuntu ships Firefox as a snap.
+            echo foot tmux wmenu mako-notifier grim slurp brightnessctl wireplumber \
+                fonts-jetbrains-mono fonts-dejavu-core neovim wl-clipboard libnotify-bin firefox-esr
+            ;;
+        void)
+            echo foot tmux wmenu mako waylock wbg grim slurp brightnessctl wireplumber \
+                dejavu-fonts-ttf neovim wl-clipboard libnotify firefox
+            ;;
+        freebsd)
+            # Brightness and volume are base backlight(8) and mixer(8).
+            echo foot tmux wmenu mako waylock grim slurp \
+                nerd-fonts-jetbrainsmono jetbrains-mono dejavu neovim wl-clipboard libnotify firefox
+            ;;
+        *)
+            die "no session package list for $family"
+            ;;
+    esac
+}
+
+package_available() {
+    case "$family" in
+        arch) pacman -Si "$1" >/dev/null 2>&1 ;;
+        debian) apt-cache show "$1" >/dev/null 2>&1 ;;
+        void) xbps-query -R "$1" >/dev/null 2>&1 ;;
+        freebsd) [ -n "$(pkg rquery %n "$1" 2>/dev/null)" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+install_session_packages() {
+    [ "$session" -eq 1 ] || return 0
+    wanted=$(session_packages)
+    if [ "$dry" -eq 1 ]; then
+        echo "install the ones your repositories have of: $wanted"
+        return 0
+    fi
+    available=
+    missing=
+    for name in $wanted; do
+        if package_available "$name"; then
+            available="$available $name"
+        else
+            missing="$missing $name"
+        fi
+    done
+    if [ -n "$available" ]; then
+        # shellcheck disable=SC2086
+        case "$family" in
+            arch) as_root pacman -S --needed --noconfirm $available ;;
+            debian) as_root apt-get install -y $available ;;
+            void) as_root xbps-install -y $available ;;
+            freebsd) as_root pkg install -y $available ;;
+        esac
+    fi
+    [ -z "$missing" ] || echo "Hikaru install: not in your repositories:$missing (docs/RUN/INSTALL.md lists alternatives)"
+    echo "Hikaru install: stasis (idle lock and sleep) is not in these lists; see docs/RUN/INSTALL.md"
+}
+
 require_toolchain() {
     if [ "$dry" -eq 1 ]; then
         echo "pkg-config --exists wlroots-0.20 >= 0.20.2, < 0.21, wayland-server >= 1.24, pixman-1, xkbcommon, wayland-protocols, libinput"
@@ -193,6 +276,18 @@ require_toolchain() {
     echo "Hikaru install: wlroots $(pkg-config --modversion wlroots-0.20)"
 }
 
+# Under sudo or doas, files in the home directory are written as that user,
+# not as root, so the user can edit them later.
+as_user() {
+    if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        sudo -u "$SUDO_USER" -H "$@"
+    elif [ "$(id -u)" -eq 0 ] && [ -n "${DOAS_USER:-}" ] && [ "$DOAS_USER" != root ]; then
+        doas -u "$DOAS_USER" "$@"
+    else
+        "$@"
+    fi
+}
+
 copy_if_absent() {
     src=$1
     dest=$2
@@ -204,17 +299,26 @@ copy_if_absent() {
         echo "install -m 0644 $src $dest"
         return 0
     fi
-    mkdir -p "$(dirname "$dest")"
-    install -m 0644 "$src" "$dest"
+    as_user mkdir -p "$(dirname "$dest")"
+    as_user cp "$src" "$dest"
+    as_user chmod 0644 "$dest"
     echo "Hikaru install: wrote $dest"
+}
+
+user_home() {
+    home=${HOME:-}
+    for user in "${SUDO_USER:-}" "${DOAS_USER:-}"; do
+        if [ "$(id -u)" -eq 0 ] && [ -n "$user" ] && [ "$user" != root ]; then
+            home=$(getent passwd "$user" 2>/dev/null | awk -F: 'NR==1 { print $6 }')
+            break
+        fi
+    done
+    printf '%s\n' "$home"
 }
 
 install_user_config() {
     [ "$user_config" -eq 1 ] || return 0
-    home=${HOME:-}
-    if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
-        home=$(getent passwd "$SUDO_USER" | awk -F: 'NR==1 { print $6 }')
-    fi
+    home=$(user_home)
     [ -n "$home" ] || die "--user-config needs a home directory"
     if [ "$family" = freebsd ]; then
         conf=$root/data/hikaru.freebsd.conf
@@ -225,6 +329,53 @@ install_user_config() {
     fi
     copy_if_absent "$conf" "$home/.config/hikaru/hikaru.conf"
     copy_if_absent "$idle" "$home/.config/hikaru/stasis.rune"
+    # foot, tmux, and GTK; hikaru-theme leaves any existing file alone.
+    if [ "$dry" -eq 1 ]; then
+        as_user env HOME="$home" sh "$root/data/scripts/hikaru-theme" --dry-run
+    else
+        as_user env HOME="$home" sh "$root/data/scripts/hikaru-theme" || \
+            echo "Hikaru install: the theme was not fully applied; run hikaru-theme again later"
+    fi
+}
+
+# After an install or update: does the user's file still pass this version?
+check_user_config() {
+    [ "$skip_install" -eq 0 ] || return 0
+    home=$(user_home)
+    conf=$home/.config/hikaru/hikaru.conf
+    [ -f "$conf" ] || return 0
+    if [ "$dry" -eq 1 ]; then
+        echo "$prefix/bin/hikaru --check $conf"
+        return 0
+    fi
+    if as_user "$prefix/bin/hikaru" --check "$conf"; then
+        echo "Hikaru install: $conf passes this version"
+    else
+        echo "Hikaru install: fix $conf before the next login (see the messages above)"
+    fi
+}
+
+update_checkout() {
+    [ "$update" -eq 1 ] || return 0
+    if [ "$dry" -eq 1 ]; then
+        echo "git -C $root pull --ff-only"
+        return 0
+    fi
+    [ "$(id -u)" -ne 0 ] || die "--update pulls as the owner of the checkout; run it without sudo (it asks for root itself)"
+    command -v git >/dev/null 2>&1 || die "--update needs git"
+    git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || die "--update needs a git checkout"
+    if ! git -C "$root" diff --quiet || ! git -C "$root" diff --cached --quiet; then
+        die "the checkout has local changes; commit or stash them, then run --update again"
+    fi
+    before=$(git -C "$root" rev-parse HEAD)
+    git -C "$root" pull --ff-only || die "git pull --ff-only failed; nothing was rebuilt"
+    after=$(git -C "$root" rev-parse HEAD)
+    if [ "$before" = "$after" ]; then
+        echo "Hikaru install: already up to date at $(git -C "$root" log -1 --format=%h)"
+    else
+        echo "Hikaru install: updated to $(git -C "$root" log -1 --format=%h); changes:"
+        git -C "$root" log --oneline "$before..$after" | head -n 30
+    fi
 }
 
 ly_session_step() {
@@ -245,10 +396,18 @@ ly_session_step() {
     echo "Hikaru install: Restart ly from another TTY, or reboot, before Hikaru appears. Ly is not started and its config is not rewritten."
 }
 
+if [ "$list_session" -eq 1 ]; then
+    session_packages
+    exit 0
+fi
+
 echo "Hikaru install: family=$family prefix=$prefix xwayland=$xwayland"
+
+update_checkout
 
 if [ "$skip_packages" -eq 0 ]; then
     install_build_packages
+    install_session_packages
 else
     echo "Hikaru install: skipping distribution packages"
 fi
@@ -260,8 +419,15 @@ case "$build_dir" in
     *) build_path=$root/$build_dir ;;
 esac
 
+# An existing build directory is reconfigured instead of refused, so an
+# update reuses it.
+reconfigure=
+if [ -f "$build_path/meson-private/coredata.dat" ]; then
+    reconfigure=--reconfigure
+fi
+
 if [ "$dry" -eq 1 ]; then
-    echo "meson setup $build_path $root --prefix $prefix --buildtype=debug -Dxwayland=$xwayland -Dwarning_level=3 -Dwerror=true"
+    echo "meson setup${reconfigure:+ $reconfigure} $build_path $root --prefix $prefix --buildtype=debug -Dxwayland=$xwayland -Dwarning_level=3 -Dwerror=true"
     echo "meson compile -C $build_path"
     if [ "$skip_tests" -eq 0 ]; then
         echo "meson test -C $build_path --print-errorlogs"
@@ -270,12 +436,14 @@ if [ "$dry" -eq 1 ]; then
         echo "meson install -C $build_path"
     fi
     install_user_config
+    check_user_config
     ly_session_step
     echo "Hikaru install: dry run only. No display manager, seatd, or sleep hook was enabled."
     exit 0
 fi
 
-meson setup "$build_path" "$root" \
+# shellcheck disable=SC2086
+meson setup $reconfigure "$build_path" "$root" \
     --prefix "$prefix" \
     --buildtype=debug \
     -Dxwayland="$xwayland" \
@@ -289,6 +457,10 @@ if [ "$skip_install" -eq 0 ]; then
     as_root meson install -C "$build_path"
 fi
 install_user_config
+check_user_config
 ly_session_step
+if [ "$update" -eq 1 ]; then
+    echo "Hikaru install: log out and back in to run the new compositor."
+fi
 echo "Hikaru install: finished. No display manager, seatd, or sleep hook was enabled."
 echo "Hikaru install: status remains NOT READY until a real seat is checked."

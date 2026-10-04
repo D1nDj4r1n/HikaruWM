@@ -15,6 +15,20 @@ sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
 for page in man1/hikaru.1 man1/hikaructl.1 man5/hikaru.conf.5; do
     test -f "$prefix/share/man/$page" || { echo "missing $prefix/share/man/$page"; exit 1; }
 done
+for helper in hikaru-menu hikaru-theme hikaru-lock; do
+    test -x "$prefix/bin/$helper" || { echo "missing $prefix/bin/$helper"; exit 1; }
+done
+for file in foot.ini tmux.conf gtk.ini mako.conf; do
+    test -f "$prefix/share/hikaru/themes/$file" || { echo "missing theme $file"; exit 1; }
+done
+# The installed helper finds the installed theme and writes nothing in a dry run.
+themehome=$(mktemp -d)
+env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-run foot tmux gtk mako \
+    > "$themehome.out"
+grep -q "would write $themehome/.config/mako/config" "$themehome.out"
+test ! -e "$themehome/.config"
+rm -rf "$themehome" "$themehome.out"
+
 conf=$prefix/etc/hikaru/hikaru.conf
 test -f "$conf"
 case $(uname -s) in

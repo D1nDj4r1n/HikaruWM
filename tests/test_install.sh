@@ -102,6 +102,41 @@ grep -q 'sysrc' "$plan" && exit 1
 grep -q 'service seatd' "$plan" && exit 1
 assert_ly_on
 
+# Session programs: one list per system, each a name that system packages.
+for id in arch debian void freebsd; do
+    HIKARU_INSTALL_ID=$id "$install" --list-session-packages > "$plan"
+    for name in foot tmux wmenu grim neovim; do
+        grep -qw "$name" "$plan" || { echo "$id session list lacks $name" >&2; exit 1; }
+    done
+done
+HIKARU_INSTALL_ID=debian "$install" --list-session-packages | grep -qw mako-notifier
+HIKARU_INSTALL_ID=debian "$install" --list-session-packages | grep -qw waylock && exit 1
+HIKARU_INSTALL_ID=arch "$install" --list-session-packages | grep -qw waylock
+run_id arch --session
+grep -q 'install the ones your repositories have of: foot tmux' "$plan"
+run_id arch
+grep -q 'install the ones your repositories have of' "$plan" && exit 1
+
+# Update: pull first, then the same build, install, and config check.
+HOME=$home HIKARU_INSTALL_ID=arch "$install" --dry-run --update > "$plan"
+grep -q "git -C $root pull --ff-only" "$plan"
+head -n 2 "$plan" | grep -q 'pull --ff-only'
+grep -q 'meson install' "$plan"
+
+# The theme is applied with the sample config, never over the user's files.
+mkdir -p "$home/.config/foot"
+echo '# mine' > "$home/.config/foot/foot.ini"
+HOME=$home HIKARU_INSTALL_ID=arch "$install" --dry-run --user-config > "$plan"
+grep -q "hikaru-theme: leaving your $home/.config/foot/foot.ini" "$plan"
+grep -q "hikaru-theme: would write $home/.config/tmux/tmux.conf" "$plan"
+grep -qx '# mine' "$home/.config/foot/foot.ini"
+test ! -e "$home/.config/tmux"
+mkdir -p "$home/.config/hikaru"
+cp "$root/data/hikaru.conf" "$home/.config/hikaru/hikaru.conf"
+HOME=$home HIKARU_INSTALL_ID=arch "$install" --dry-run > "$plan"
+grep -q "/usr/local/bin/hikaru --check $home/.config/hikaru/hikaru.conf" "$plan"
+
 HIKARU_INSTALL_ID=gentoo "$install" --dry-run && exit 1
 "$install" --help | grep -q -- '--ly'
+"$install" --help | grep -q -- '--update'
 echo OK
