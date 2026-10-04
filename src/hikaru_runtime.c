@@ -359,7 +359,7 @@ int main(int argc, char **argv) {
         puts("Usage: hikaru [--help | --version | --check [FILE]]\n"
              "Wayland compositor. Requires a private XDG_RUNTIME_DIR.\n"
              "--check validates the configuration file and exits.\n"
-             "Default terminal is ghostty. Control the session with hikaructl.\n"
+             "Default terminal is foot. Control the session with hikaructl.\n"
              "SIGINT/SIGTERM stop the session.");
         return EXIT_SUCCESS;
     }
