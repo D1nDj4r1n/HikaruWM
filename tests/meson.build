@@ -251,6 +251,12 @@ if hikaru_has_xwayland and xwayland.found() and xterm.found()
   test('xterm xwayland lifecycle', test_application,
     args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
 endif
+if hikaru_has_xwayland and xwayland.found()
+  test_x11_override_client = executable('test_x11_override_client', 'test_x11_override_client.c',
+    dependencies: xcb_dep, c_args: ['-UNDEBUG'])
+  test('override-redirect X11 window', test_application,
+    args: ['--x11', hikaru_runtime, '0', test_x11_override_client], timeout: 40, env: x11_env)
+endif
 xclip = find_program('xclip', required: false)
 if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
   test_x11_clipboard = executable('test_x11_clipboard', 'test_x11_clipboard.c',

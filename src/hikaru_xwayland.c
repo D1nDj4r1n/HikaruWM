@@ -30,6 +30,7 @@ struct hikaru_xwayland_window {
     struct wl_listener set_class;
     struct wl_listener set_parent;
     struct wl_listener set_override_redirect;
+    struct wl_listener set_geometry;
 };
 
 static void reset_listener(struct wl_listener *listener) {
@@ -148,6 +149,12 @@ static void handle_associate(struct wl_listener *listener, void *data) {
     hikaru_shell_reconcile(shell, &changes);
     if (already_mapped) {
         fprintf(stderr, "Hikaru: view %d mapped\n", view_id);
+    } else if (wlr_surface_has_buffer(window->xsurface->surface)) {
+        /* wlroots maps an X surface on a commit after association. Xwayland
+         * may commit its only buffer before the window manager reads the
+         * window's serial; an idle window would then never show. Map it as
+         * that commit would have. */
+        wlr_surface_map(window->xsurface->surface);
     }
     if (window->xsurface->override_redirect &&
         !wlr_xwayland_surface_override_redirect_wants_focus(window->xsurface) && previous_focus >= 0) {
@@ -305,6 +312,15 @@ static void handle_set_override_redirect(struct wl_listener *listener, void *dat
     }
 }
 
+/* An override-redirect window moves itself without a configure request. */
+static void handle_set_geometry(struct wl_listener *listener, void *data) {
+    struct hikaru_xwayland_window *window = wl_container_of(listener, window, set_geometry);
+    (void)data;
+    if (window->xsurface->override_redirect) {
+        float_override_redirect(window);
+    }
+}
+
 static void handle_window_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_xwayland_window *window = wl_container_of(listener, window, destroy);
     (void)data;
@@ -321,6 +337,7 @@ static void handle_window_destroy(struct wl_listener *listener, void *data) {
     reset_listener(&window->set_class);
     reset_listener(&window->set_parent);
     reset_listener(&window->set_override_redirect);
+    reset_listener(&window->set_geometry);
     free(window);
 }
 
@@ -348,6 +365,7 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     window->set_class.notify = handle_set_class;
     window->set_parent.notify = handle_set_parent;
     window->set_override_redirect.notify = handle_set_override_redirect;
+    window->set_geometry.notify = handle_set_geometry;
     wl_signal_add(&xsurface->events.associate, &window->associate);
     wl_signal_add(&xsurface->events.dissociate, &window->dissociate);
     wl_signal_add(&xsurface->events.destroy, &window->destroy);
@@ -361,6 +379,7 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     wl_signal_add(&xsurface->events.set_class, &window->set_class);
     wl_signal_add(&xsurface->events.set_parent, &window->set_parent);
     wl_signal_add(&xsurface->events.set_override_redirect, &window->set_override_redirect);
+    wl_signal_add(&xsurface->events.set_geometry, &window->set_geometry);
 }
 
 static void isolate_display(void) {

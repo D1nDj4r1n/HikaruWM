@@ -732,10 +732,19 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
 #ifdef HIKARU_HAS_XWAYLAND
         struct wlr_xwayland_surface *xsurface = binding->surface != NULL ?
             wlr_xwayland_surface_try_from_wlr_surface(binding->surface) : NULL;
-        if (xsurface != NULL && view != NULL) {
-            wlr_xwayland_surface_configure(xsurface,
-                (int16_t)(presentation.geometry.x + border), (int16_t)(presentation.geometry.y + border),
-                (uint16_t)content_width, (uint16_t)content_height);
+        /* An override-redirect window (a menu, a tooltip) places itself; the
+         * window manager must not configure or restack it. Configuring it to
+         * a hidden view's empty geometry kept it from ever showing, and
+         * wlroots asserts on restacking it. */
+        if (xsurface != NULL && view != NULL && xsurface->override_redirect) {
+            wlr_xwayland_surface_activate(xsurface, presentation.activated);
+        } else if (xsurface != NULL && view != NULL) {
+            /* X has no empty windows: an unmapped view keeps its own size. */
+            if (content_width > 0 && content_height > 0) {
+                wlr_xwayland_surface_configure(xsurface,
+                    (int16_t)(presentation.geometry.x + border), (int16_t)(presentation.geometry.y + border),
+                    (uint16_t)content_width, (uint16_t)content_height);
+            }
             wlr_xwayland_surface_activate(xsurface, presentation.activated);
             const bool maximized = view->arrangement == HIKARU_ARRANGE_MAXIMIZED;
             wlr_xwayland_surface_set_maximized(xsurface, maximized, maximized);
