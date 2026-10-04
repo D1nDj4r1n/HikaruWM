@@ -48,12 +48,16 @@ Switches take
 .BR on ", " off ", " true ", " false ", " yes " or " no .
 .SH PROGRAMS
 .TP
-.BI terminal " program"
+.BI terminal " program " \fR[\fIargument\fR ...]
 Started by the
 .B terminal
-action.
+action, with literal arguments as for
+.BR exec .
 Default
-.BR ghostty .
+.BR foot .
+The samples use
+.B "foot \-e tmux new\-session \-A \-s main"
+so every terminal window attaches to one tmux session.
 .TP
 .BI locker " program"
 Started by the
@@ -331,9 +335,19 @@ At least one of workspace, sheet, tiled or floating is required, and the
 workspace must be defined in the same file.
 .SH APPEARANCE
 .TP
-.BI border " px" "\fR, \fPfocus\-border " px
-Border width around windows (0 to 32, default 0) and the width used for the
-focused window when it is larger (default 1).
+.BI border " px"
+Border width around every window, 0 to 32, default 1.
+Focus, urgency and an active mode change only the border color, never its
+width.
+Hikaru draws no title bar: it asks every client for server-side decoration
+and reports every window as tiled on all edges, so toolkits that honour this
+draw square corners and no shadows.
+.TP
+.BI focus\-border " px"
+Obsolete.
+Accepted so that older files still load, without effect; the border is
+.B border
+on every window.
 .TP
 .BI gap\-inner " px" "\fR, \fPgap\-outer " px
 Space between tiled windows and at the output edges (0 to 256, default 0).
@@ -362,7 +376,7 @@ Default
 .BR off .
 .SH EXAMPLES
 .nf
-terminal ghostty
+terminal foot -e tmux new-session -A -s main
 exec launcher wmenu-run
 bind Super+Return terminal
 bind Super+d exec launcher

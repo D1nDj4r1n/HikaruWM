@@ -73,9 +73,10 @@ column. See [ADR 0008](../ADR/0008-GEOMETRY-GRID-AND-DECORATION.md) and
 
 Floating `width`/`height` are the outer box. Client commits record xdg window
 geometry and must not shrink an established outer box. The shell configures
-content as outer size minus twice the inset. Unfocused inset is `border`.
-The focused view uses `focus-border` when it is wider. Sample `border` is 0
-and `focus-border` is 1. RESIZE paints that focused border with the urgent color.
+content as outer size minus twice the inset. The inset is `border` on every
+view, focused or not, in every mode, so focus and mode changes never send a
+new size (ADR 0018). Compiled `border` is 1; `focus-border` is obsolete and
+ignored. A non-normal mode paints the focused border with the urgent color.
 
 `animation-ms` defaults to 0, so sheet and workspace switches do not start a
 timer. A positive value lerps position only, on a 16 ms timer that stops when

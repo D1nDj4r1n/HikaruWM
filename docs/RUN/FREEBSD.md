@@ -97,12 +97,12 @@ sample: that sample runs `brightnessctl` and `wpctl`.
 
 The FreeBSD file keeps the same bindings and the same daily appearance as the
 Linux sample: `border 2`, `gap-inner 8`, `gap-outer 4`, and
-`focus-follows-mouse off`. Compiled defaults stay at border 0, gaps 0, and
+`focus-follows-mouse off`. Compiled defaults stay at border 1, gaps 0, and
 `focus-follows-mouse on`. It changes the programs those bindings start:
 
 | Key | Command | Meaning |
 | --- | --- | --- |
-| terminal | `foot` | Wayland terminal. Needs a monospace font: `pkg install foot dejavu`. Replace with `ghostty` when that binary exists |
+| terminal | `foot -e tmux new-session -A -s main` | foot running tmux. `pkg install foot tmux dejavu` (foot needs a font). xterm is a commented alternative that needs XWayland |
 | brighter / dimmer | `backlight incr 5` / `backlight decr 5` | `backlight(8)` synopsis. `incr` raises, `decr` lowers |
 | louder / quieter | `mixer vol=+5%` / `mixer vol=-5%` | `mixer(8)` relative volume |
 | mute | `mixer vol.mute=toggle` | `mixer(8)` mute toggle |

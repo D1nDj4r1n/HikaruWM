@@ -22,6 +22,13 @@ and idle/power rows below once someone runs it on the laptop (E61). Launches
 from bindings carry activation tokens (E58). All of it is headless; the
 acceptance table below is still the gate. Status stays NOT READY.
 
+Update 2026-10-04: the daily terminal is foot running tmux, and windows are
+shown as in Hikari: no client title bar where the toolkit allows it, square
+corners, one border width whose color alone shows focus
+([ADR 0018](../ADR/0018-HIKARI-WINDOW-PRESENTATION.md)). xterm was not made
+the default because it would make the session depend on XWayland. Status
+stays NOT READY.
+
 This is the maintained product acceptance plan for the existing HikaruWM,
 not a new compositor specification. The review covers the current source
 modules, build/configuration, tests and seven documentation layers at main
@@ -32,7 +39,7 @@ headless CI at `0095a48d`, not an exhaustive security audit or hardware certific
 
 ## The owner's working session
 
-The target is a laptop running Ghostty, Neovim, Firefox, SSH and local Unix
+The target is a laptop running foot with tmux, Neovim, Firefox, SSH and local Unix
 tools, often with an external monitor and frequently on battery. The owner
 maintains the project alone. Local state, predictable keyboard actions, and
 recoverability take priority over desktop feature count.
@@ -67,7 +74,7 @@ establish daily reliability. The following source findings block promotion:
 | Priority | Finding and consequence | Canonical implementation/security record |
 | --- | --- | --- |
 | P1 | IPC replies are a 512 KiB buffer. Titles and app_ids are percent-encoded, and `hikaructl --redact` replaces them with `[redacted]`. A complete dump is not silently truncated. Daily diagnostic use is still unvalidated | [SEC: diagnostics](../SEC/CONTROLS.md#diagnostic-output-and-client-trust) |
-| P1 | No validated Ghostty/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
+| P1 | No validated foot/Firefox GPU session, real hotplug, suspend/resume, or laptop power baseline | [Gate ledger](../STATUS/GATES.md) |
 
 The 2026-09-15 finding that main inherited `DISPLAY` and reaped with
 `waitpid(-1)` is closed (E26): `src/hikaru_runtime.c` unsets `DISPLAY` at
@@ -116,7 +123,7 @@ of the chosen backend.
 
 Still open after ADR 0011. Headless Core and config tests do not certify a seat:
 
-- Ghostty and Firefox on a real seat, hotplug, lid close, suspend/resume,
+- foot and Firefox on a real seat, hotplug, lid close, suspend/resume,
   GPU presentation, and battery measurements. Lid close is already
   `HandleLidSwitch=suspend` in the example logind drop-in, and
   `PrepareForSleep` requests the lock. That path was not newly invented here
@@ -206,7 +213,7 @@ Implemented in this tree, and covered by the Clang debug suite recorded as E34:
   refused unless `hikaructl security` reports `lock=locked`. Stasis uses
   sequential idle steps and compositor `LockedHint` for lock-before-sleep.
 
-Still blocking primary use: Ghostty and Firefox on a real seat, nested use
+Still blocking primary use: foot and Firefox on a real seat, nested use
 inside the owner's Sway session, monitor hotplug, lid close, suspend/resume,
 GPU presentation, and battery measurements. Those items are not marked passed.
 Spawning waylock is still not a completed lock. Do not claim lower power
@@ -231,7 +238,7 @@ than Sway.
    test insertion conflicts, and run the resulting tree. Do not merge it only
    because its description reports many passing tests.
 5. **Real workstation compatibility:** current deployment OS/dependencies,
-   Ghostty/Neovim/Firefox, GTK/Qt dialogs, external screen, mixed scale, keyboard
+   foot/tmux/Neovim/Firefox, GTK/Qt dialogs, external screen, mixed scale, keyboard
    layouts, touchpad and X11 only if enabled. See the RUN procedure.
 6. **Laptop/session behavior:** output power, idle/lock-before-sleep, lid/docking,
    authenticated capture for screen sharing, volume/brightness via external tools,
@@ -256,7 +263,7 @@ claim that this test has happened or a universal reliability guarantee.
 | Workload | Observable pass condition |
 | --- | --- |
 | Startup/logout, 10 repetitions | Correct session/socket and children; no parent DISPLAY contamination or leftover processes |
-| Ghostty + Neovim + Firefox, two complete workdays | No compositor crash, stuck modifier, missing popup, unexpected focus theft, lost clipboard or required compositor restart |
+| foot + tmux + Neovim + Firefox, two complete workdays | No compositor crash, stuck modifier, missing popup, unexpected focus theft, lost clipboard or required compositor restart |
 | Toplevel/popup lifecycle, 100 automated cycles | No stale focus/mark/surface IDs, invalid Core state or sanitizer report |
 | External monitor, 20 disconnect/reconnect cycles | Every view reachable; deterministic reassignment; no overlapping packed outputs; scaling/input coordinates remain correct |
 | Lock and suspend/resume, 20 cycles | Protected-frame evidence before acknowledgement; no normal input/capture while locked; no unprotected content on resume |

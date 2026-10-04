@@ -23,7 +23,9 @@ xdg-desktop-portal and does not add a second capture path.
   A stashed view cannot take focus. Destroying the output that was showing a
   workspace stashes visible scratchpad members when no other enabled output
   still shows that workspace. Logical disable does not stash them.
-- `focus-border` defaults to 1 and is drawn inside the outer box of the
+- Superseded by [ADR 0018](0018-HIKARI-WINDOW-PRESENTATION.md) on
+  2026-10-04: one border width for every window, `focus-border` obsolete.
+  Original decision: `focus-border` defaults to 1 and is drawn inside the outer box of the
   focused view only. Compiled `border` stays 0. The daily sample sets
   `border 2`. Unfocused inset is still `border`. RESIZE mode paints the
   focused border with the urgent color and

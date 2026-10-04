@@ -1,6 +1,6 @@
 # Hikaru from zero
 
-Date: 2026-10-03
+Date: 2026-10-04
 
 This page explains what Hikaru is, how to start it, and how to use it every
 day. No previous knowledge is assumed. The configuration file has its own
@@ -21,7 +21,7 @@ small programs do those things, and Hikaru starts some of them for you:
 
 | You want | Program | Who starts it |
 | --- | --- | --- |
-| A terminal | `ghostty` on Linux, `foot` on FreeBSD (your choice) | you, with Super+Return |
+| A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
 | A program menu | `wmenu-run` | you, with Super+d |
 | A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
 | A wallpaper | `wbg` | `hikaru-autostart` when Hikaru starts |
@@ -76,9 +76,9 @@ Three more tools, for later:
 ### 3.1 Before the first start
 
 1. Install Hikaru: see the README section "Installation".
-2. Install a terminal. Hikaru starts `ghostty` by default (Linux sample) or
-   `foot` (FreeBSD sample). On FreeBSD foot also needs a font:
-   `pkg install foot dejavu`.
+2. Install the terminal: `foot` and `tmux`. The samples start foot with
+   tmux inside it (section 5.1). On FreeBSD foot also needs a font:
+   `pkg install foot tmux dejavu`. On Arch: `pacman -S foot tmux`.
 3. Copy the sample configuration (details in
    [CONFIGURATION.md](CONFIGURATION.md)):
 
@@ -248,6 +248,44 @@ floating. Super+s makes any window floating or tiled again.
 
 On a very wide monitor (wider than 16:9) a single window is not stretched:
 it is a 16:9 column in the middle. Fullscreen still uses the whole screen.
+
+### 5.1 How windows look
+
+Like in Hikari:
+
+- **No title bars.** Hikaru asks every program to leave out its title bar
+  and its own frame, and draws none itself. Most programs follow: Qt
+  programs, GTK3 programs, foot. Programs built with GTK4/libadwaita always
+  draw their own header bar, and Firefox draws its tab strip at the top;
+  Hikaru cannot remove those. Without a title bar there is no close button:
+  close windows with **Super+q**.
+- **Square corners, no shadows.** Hikaru tells every window it is "tiled" on
+  all four sides. Toolkits then draw square corners and no drop shadow.
+- **One border.** Every window has the same frame, `border` pixels wide
+  (2 in the samples, 1 without a file). Only its colour changes: blue-ish
+  for the window you type in, grey for the others, red for urgent windows
+  and while a mode waits for a key. Changing focus never resizes a window.
+
+### 5.2 The terminal: foot and tmux
+
+Super+Return opens **foot**, and foot starts **tmux** in the session called
+`main`. The first Super+Return creates that session; every further
+Super+Return opens another window *attached to the same session*. Your
+shells keep running when you close a terminal window, and come back with the
+next Super+Return.
+
+tmux basics (the prefix is **Ctrl+b**, press it, release, then the key):
+
+| Keys | What happens |
+| --- | --- |
+| Ctrl+b c | new tmux window (a new shell) |
+| Ctrl+b n / Ctrl+b p | next / previous tmux window |
+| Ctrl+b % / Ctrl+b " | split the tmux window left-right / top-bottom |
+| Ctrl+b arrow | move between those splits |
+| Ctrl+b d | detach: close the terminal, keep everything running |
+
+`man tmux` has the rest. To get a plain shell without tmux, change the
+`terminal` line (see [CONFIGURATION.md](CONFIGURATION.md) section 7.1).
 
 ## 6. Modes: keys that wait for one more key
 

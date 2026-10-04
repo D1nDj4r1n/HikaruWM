@@ -1,6 +1,6 @@
 # Configuring Hikaru, step by step
 
-Date: 2026-10-03
+Date: 2026-10-04
 
 This page shows how to make and change Hikaru's configuration file. Read
 [GUIDE.md](GUIDE.md) first if words like *workspace* or *sheet* are new.
@@ -175,14 +175,34 @@ Common messages:
 Each recipe is a few lines to add to or change in your file. Run
 `hikaru --check` and reload after each change.
 
-### 7.1 Use a different terminal
+### 7.1 The terminal
+
+The samples start foot with tmux inside it:
+
+```text
+terminal foot -e tmux new-session -A -s main
+```
+
+`terminal` takes a program and its arguments, like `exec`. `-e` tells foot
+which program to run; `new-session -A -s main` tells tmux to attach to the
+session `main`, or create it. Both foot and tmux must be installed;
+`hikaru --check` warns when either is missing.
+
+A plain shell without tmux:
 
 ```text
 terminal foot
 ```
 
-Super+Return now opens foot. Any terminal works: `ghostty`, `foot`,
-`alacritty`, `kitty`, `xterm` ... It must be installed.
+Any terminal works (`alacritty`, `kitty`, `ghostty` ...). xterm works only in
+a Hikaru built with XWayland, because xterm is an X11 program. It is not the
+default because X11 programs can read each other's keyboard input and an
+xterm opened by a key does not take the keyboard
+([ADR 0018](../ADR/0018-HIKARI-WINDOW-PRESENTATION.md)). If you still want it:
+
+```text
+terminal xterm -e tmux new-session -A -s main
+```
 
 ### 7.2 Add a key that starts a program
 
@@ -325,7 +345,9 @@ color-urgent #f38ba8
 blur dim
 ```
 
-- `border` is the frame around every window in pixels (0 = none).
+- `border` is the frame around every window in pixels (0 = none). It is the
+  same on every window; focus changes only its colour. `focus-border` from
+  older files is still accepted and does nothing; delete that line.
 - `gap-inner` is the space between windows, `gap-outer` the space at the
   screen edge.
 - Colours are `#rrggbb`. `color-focused` frames the window you type in,
@@ -333,7 +355,8 @@ blur dim
   active).
 - `blur dim` makes the other windows slightly transparent. It is not a real
   blur.
-- Hikaru has no font setting and no title bars. Fonts belong to your
+- Hikaru has no font setting and draws no title bars; it also asks programs
+  to leave out theirs, and to draw square corners. Fonts belong to your
   terminal, menu and notification programs.
 
 ### 7.9 Workspaces, sheets and the first layout
@@ -431,7 +454,7 @@ A working file you can type in five minutes. It has its own `bind` lines,
 so it lists every key it wants (section 7.3).
 
 ```text
-terminal foot
+terminal foot -e tmux new-session -A -s main
 xkb-layout us,pl
 xkb-options grp:alt_shift_toggle
 border 2

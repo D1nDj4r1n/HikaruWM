@@ -8,9 +8,12 @@ instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
 CI builds and tests it on FreeBSD 14.3 and 15.0 headless; no FreeBSD seat or GPU
 session is recorded.
 
-Ghostty is the intended terminal and the primary compatibility target. Hikaru
-does not ship a terminal, a launcher, or a desktop environment. Those programs
-stay outside the compositor.
+The terminal is foot running tmux (`terminal foot -e tmux new-session -A -s
+main` in the samples). Windows are shown the way Hikari shows them: square,
+without a title bar where the application allows it, with one plain border
+([ADR 0018](docs/ADR/0018-HIKARI-WINDOW-PRESENTATION.md)). Hikaru does not
+ship a terminal, a launcher, or a desktop environment. Those programs stay
+outside the compositor.
 
 First time here? [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) explains Hikaru from
 zero, and [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) walks through
@@ -25,7 +28,7 @@ repository is Hikaru's own implementation.
 
 Completion status lives in [docs/STATUS/GATES.md](docs/STATUS/GATES.md). No
 gate is `GATE PASSED`. Physical application and hardware acceptance is still
-required. Headless tests do not certify Ghostty, Firefox, a GPU, lock on a
+required. Headless tests do not certify foot, Firefox, a GPU, lock on a
 real locker, suspend/resume, or battery behavior.
 
 ## What a session includes
@@ -187,11 +190,12 @@ it yourself on a desktop. Hikaru does not switch idle files from chassis
 detection.
 
 Session programs are not part of `hikaru-install`. Install `wbg`, `waylock`,
-`stasis`, and `mako` yourself. The Linux sample terminal is `ghostty`,
-brightness is `brightnessctl`, and volume is `wpctl`. The FreeBSD sample
-terminal is `foot`, brightness is `backlight`, and volume is `mixer`. The
-FreeBSD `foot` package does not pull in a font and foot exits without one;
-`pkg install foot dejavu` is enough.
+`stasis`, `mako`, `foot`, and `tmux` yourself. Both samples run tmux in
+foot. On Linux brightness is `brightnessctl` and volume is `wpctl`; on
+FreeBSD they are `backlight` and `mixer`. The FreeBSD `foot` package does not
+pull in a font and foot exits without one; `pkg install foot tmux dejavu` is
+enough. xterm is X11 only: it is a commented alternative in the samples and
+needs a Hikaru built with XWayland.
 
 ### Arch
 
@@ -321,17 +325,18 @@ NUL-free, and at most 64 KiB. Details are in
 The sample [data/hikaru.conf](data/hikaru.conf) is the working daily file.
 Copy it to `~/.config/hikaru/hikaru.conf` before editing. It uses layout
 `grid`, border `2`, inner gap `8`, outer gap `4`, `focus-follows-mouse off`,
-and `xkb-layout eu`. One border width covers tiled and floating windows.
-There is no second border width and no titlebar color. If the `eu` layout is
+and `xkb-layout eu`. One border width covers every window; focus, urgency,
+and modes change only its color. There is no title bar. If the `eu` layout is
 not installed, keymap creation fails and Hikaru does not start; use `us`
 until it is available. Compiled defaults use the same bindings, layout
-`grid`, border `0`, gaps `0`, `focus-follows-mouse on`, and `xkb-layout us`.
-A font line is not a compositor key. Ghostty, wmenu, fuzzel, and mako own
+`grid`, border `1`, gaps `0`, `focus-follows-mouse on`, `xkb-layout us`, and
+terminal `foot`. `focus-border` is obsolete and has no effect.
+A font line is not a compositor key. foot, wmenu, fuzzel, and mako own
 their fonts. The shipped mako config already uses JetBrainsMono Nerd Font 10.
 
 | Keys | Action |
 | --- | --- |
-| Super+Return | terminal (`ghostty` in the sample) |
+| Super+Return | terminal (`foot` running tmux in the sample) |
 | Super+d | launcher (`wmenu-run`) |
 | Super+b | browser (`firefox`) |
 | Super+1..6 | switch sheet |
@@ -370,7 +375,7 @@ after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
 started by Super+Return or `exec`. Those launches also pass an
-`XDG_ACTIVATION_TOKEN`, so a single-instance program (Ghostty, Firefox) that
+`XDG_ACTIVATION_TOKEN`, so a single-instance program (Firefox) that
 opens the window from its running process gets the keyboard too. Other new
 windows are marked urgent.
 `window-rule` places by `app_id`, and may also filter on a title substring
@@ -419,10 +424,13 @@ tiled window leaves the grid and resizes as a floating window, which is the
 same size change a pointer drag already applies. Split `h`/`l` still changes
 column width. Split `j`/`k` does not change the column height.
 
-The compiled default border is 0. The daily sample sets border 2, one width
-for tiled and floating windows. A positive border draws a frame. Decoration
-requests are answered with server-side mode. Hikaru draws no titlebar.
-Application chrome, including GTK header bars, stays with the client.
+The compiled default border is 1. The daily sample sets border 2. Every
+window has the same width; focus, urgency, and modes change only the color,
+so a focus change never resizes a client. Decoration requests (xdg-decoration
+and the KDE protocol GTK3 uses) are answered with server-side mode, Hikaru
+draws no titlebar, and every window is configured tiled on all edges, so
+toolkits draw square corners and no shadows. Application chrome, including
+GTK4 header bars, stays with the client.
 
 A floating window's size is its outer box, including any border. Client
 content commits do not replace an established outer box.
