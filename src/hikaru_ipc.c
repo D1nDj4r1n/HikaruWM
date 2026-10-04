@@ -21,6 +21,10 @@ _Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPL
     "view snapshots must fit the IPC wire bound");
 _Static_assert(HIKARU_MAX_SURFACES * 128 < HIKARU_IPC_REPLY_CAPACITY,
     "surface snapshots must fit the IPC wire bound");
+_Static_assert(HIKARU_MAX_OUTPUTS * (HIKARU_OUTPUT_MAX_MODES * 96 + 256) < HIKARU_IPC_REPLY_CAPACITY,
+    "mode lists must fit the IPC wire bound");
+_Static_assert(3 * HIKARU_OUTPUT_HARDWARE_TEXT_LEN < 3 * HIKARU_TITLE_LEN,
+    "monitor make and model fit the token buffers");
 
 /* The kernel's view of who connected. Linux reports it through SO_PEERCRED;
  * FreeBSD and the other BSDs through getpeereid(). Neither trusts the peer. */
@@ -62,6 +66,43 @@ static const char *mode_name(enum hikaru_input_mode mode) {
     case HIKARU_MODE_OVERVIEW: return "overview";
     }
     return "unknown";
+}
+
+/* The words hikaru.conf's output transform takes. */
+static const char *transform_name(enum hikaru_output_transform transform) {
+    switch (transform) {
+    case HIKARU_TRANSFORM_NORMAL: return "normal";
+    case HIKARU_TRANSFORM_90: return "90";
+    case HIKARU_TRANSFORM_180: return "180";
+    case HIKARU_TRANSFORM_270: return "270";
+    case HIKARU_TRANSFORM_FLIPPED: return "flipped";
+    case HIKARU_TRANSFORM_FLIPPED_90: return "flipped-90";
+    case HIKARU_TRANSFORM_FLIPPED_180: return "flipped-180";
+    case HIKARU_TRANSFORM_FLIPPED_270: return "flipped-270";
+    }
+    return "unknown";
+}
+
+/* How the picture stands on the desk once rotated: wider than tall is
+ * landscape, taller than wide is portrait. Scale does not change it. */
+static const char *orientation_name(const struct hikaru_output *output) {
+    int width = output->width;
+    int height = output->height;
+    switch (output->transform) {
+    case HIKARU_TRANSFORM_90:
+    case HIKARU_TRANSFORM_270:
+    case HIKARU_TRANSFORM_FLIPPED_90:
+    case HIKARU_TRANSFORM_FLIPPED_270:
+        width = output->height;
+        height = output->width;
+        break;
+    default:
+        break;
+    }
+    if (width <= 0 || height <= 0) {
+        return "unknown";
+    }
+    return width > height ? "landscape" : width < height ? "portrait" : "square";
 }
 
 static const char *layout_name(enum hikaru_layout_mode layout) {
@@ -352,6 +393,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
     }
     char token[3 * HIKARU_TITLE_LEN + 1];
     char app[3 * HIKARU_TITLE_LEN + 1];
+    char extra[3 * HIKARU_TITLE_LEN + 1];
     size_t used = 0;
 #define APPEND(...) do { \
         int _n = snprintf(reply + used, reply_size - used, __VA_ARGS__); \
@@ -378,6 +420,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             struct hikaru_box geometry = {0};
             hikaru_state_output_geometry(core, output->id, &geometry);
             uint64_t submitted = 0, presented = 0, scanout = 0;
+            struct hikaru_output_hardware hardware = {0};
+            hikaru_output_hardware_info(outputs, output->id, &hardware);
             if (outputs != NULL) {
                 struct hikaru_output_binding *binding = hikaru_output_binding_from_id(outputs, output->id);
                 if (binding != NULL) {
@@ -387,12 +431,42 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                 }
             }
             APPEND("output id=%d name=%s state=%d enabled=%d powered=%d %dx%d scale=%.2f workspace=%d logical=%d,%d %dx%d "
-                "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu\n",
+                "layout=%d,%d explicit=%d submitted=%llu presented=%llu scanout=%llu",
                 output->id, ipc_token(token, output->name, sizeof(output->name), redact), output->state,
                 output->state == HIKARU_OUTPUT_ACTIVE, output->powered ? 1 : 0, output->width, output->height, (double)output->scale,
                 output->workspace_index, geometry.x, geometry.y, geometry.width, geometry.height,
                 output->layout_x, output->layout_y, output->layout_explicit,
                 (unsigned long long)submitted, (unsigned long long)presented, (unsigned long long)scanout);
+            /* Added at the end so readers of the fields above keep working. */
+            const int refresh = output->refresh_mhz > 0 ? output->refresh_mhz : 0;
+            APPEND(" refresh=%d.%03d transform=%s orientation=%s adaptive-sync=%d adaptive-sync-supported=%d "
+                "make=%s model=%s serial=%s physical=%dx%dmm\n",
+                refresh / 1000, refresh % 1000, transform_name(output->transform), orientation_name(output),
+                output->adaptive_sync ? 1 : 0, hardware.adaptive_sync_supported ? 1 : 0,
+                ipc_token(token, hardware.make, sizeof(hardware.make), redact),
+                ipc_token(app, hardware.model, sizeof(hardware.model), redact),
+                ipc_token(extra, output->serial, sizeof(output->serial), redact),
+                hardware.physical_width_mm, hardware.physical_height_mm);
+        }
+        APPEND("OK\n");
+    } else if (strcmp(command, "modes") == 0) {
+        struct hikaru_output_mode_info modes[HIKARU_OUTPUT_MAX_MODES];
+        for (int index = 0; index < core->output_count; ++index) {
+            const struct hikaru_output *output = &core->outputs[index];
+            int total = outputs != NULL ?
+                hikaru_output_mode_list(outputs, output->id, modes, HIKARU_OUTPUT_MAX_MODES) : 0;
+            if (total < 0) {
+                total = 0;
+            }
+            const int listed = total < HIKARU_OUTPUT_MAX_MODES ? total : HIKARU_OUTPUT_MAX_MODES;
+            APPEND("modes output=%d name=%s count=%d listed=%d\n", output->id,
+                ipc_token(token, output->name, sizeof(output->name), redact), total, listed);
+            for (int mode = 0; mode < listed; ++mode) {
+                const int refresh = modes[mode].refresh_mhz > 0 ? modes[mode].refresh_mhz : 0;
+                APPEND("mode output=%d %dx%d refresh=%d.%03d preferred=%d current=%d\n", output->id,
+                    modes[mode].width, modes[mode].height, refresh / 1000, refresh % 1000,
+                    modes[mode].preferred ? 1 : 0, modes[mode].current ? 1 : 0);
+            }
         }
         APPEND("OK\n");
     } else if (strcmp(command, "views") == 0) {

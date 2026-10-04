@@ -305,30 +305,53 @@ input "SynPS/2 Synaptics TouchPad" natural-scroll on tap on
 
 ### 7.7 Monitors
 
-Find the names first, inside Hikaru:
+The easy way is `hikaru-outputs`, in a terminal inside Hikaru:
 
 ```sh
-hikaructl outputs
+hikaru-outputs                 # every screen: size, refresh rate, rotation,
+                               # landscape or portrait, scale, position, model
+hikaru-outputs identify        # each screen shows its own name for 6 seconds
+hikaru-outputs modes DP-1      # the sizes and refresh rates DP-1 offers
+hikaru-outputs set DP-1 mode 2560x1440@143.912 left-of eDP-1
+hikaru-outputs set HDMI-A-1 portrait right-of eDP-1
+hikaru-outputs set eDP-1 scale 1.25
+hikaru-outputs set eDP-1 disable
+hikaru-outputs config          # the screens as they are now, as output lines
 ```
 
-Names look like `eDP-1` (laptop screen), `DP-1`, `HDMI-A-1`. Then:
+`set` writes the `output` line for you: it keeps what the line already said,
+checks the file with `hikaru --check`, keeps the old file as
+`hikaru.conf.hikaru-backup-TIME`, and applies it at once. Add `--dry-run` to
+see the line without writing. `left-of`, `right-of`, `above`, and `below`
+give both screens a fixed position. It does not turn off the last screen
+that is on.
+
+By hand: names look like `eDP-1` (laptop screen), `DP-1`, `HDMI-A-1`
+(`hikaru-outputs` or `hikaructl outputs` shows them). One line per monitor;
+a later line for the same name replaces the earlier one completely, so put
+everything for one monitor on one line:
 
 ```text
-# External monitor on the left, laptop to its right
-output DP-1 mode 2560x1440@144 position 0,0
+# External monitor on the left, laptop to its right, and the "research"
+# workspace on the external monitor when it connects
+output DP-1 mode 2560x1440@144 position 0,0 workspace research
 output eDP-1 position 2560,0 scale 1.25
 
 # Turn the laptop screen off while the external one is used
 # output eDP-1 disable
-
-# Show the "research" workspace on the external monitor when it connects
-output DP-1 workspace research
 ```
 
 - `position` is in logical pixels, after scaling. With `scale 2` a
   2560-pixel-wide monitor is 1280 logical pixels wide.
 - `scale` makes everything bigger (1.25, 1.5, 2 ...).
-- `transform 90` rotates a monitor standing on its side.
+- `transform 90` rotates a monitor standing on its side; if the picture is
+  then upside down, use `270`. `hikaru-outputs` then shows it as portrait.
+- A refresh rate must match one from `hikaru-outputs modes` (for example
+  `@59.951`, not `@60`), or the monitor is asked for a mode it may not
+  have.
+- Reload applies the words a line has. A word you delete (a `mode` or a
+  `position`) keeps its current value until Hikaru starts again or the
+  monitor is plugged in again.
 - `output * ...` applies to every monitor without its own line.
 - A monitor without any line uses its preferred mode and is placed
   automatically.
@@ -404,11 +427,19 @@ window-rule firefox title Picture-in-Picture floating
 autostart hikaru-autostart
 ```
 
-`hikaru-autostart` (part of Hikaru) starts the wallpaper (`wbg`), the idle
-timer (`stasis`) and notifications (`mako`) if they are installed. Leave this
-line as it is.
+`hikaru-autostart` (part of Hikaru) starts the wallpaper (through
+`hikaru-wallpaper`, which uses `wbg` or else `swaybg`), the idle timer
+(`stasis`) and notifications (`mako`) if they are installed. Leave this line
+as it is.
 
-- Your own wallpaper: save the picture as `~/.config/hikaru/wallpaper`.
+- Your own wallpaper: `hikaru-wallpaper ~/Pictures/beach.jpg` copies the
+  picture to `~/.config/hikaru/wallpaper` and shows it at once. Saving the
+  file there yourself works too; it shows from the next login, or after
+  `hikaru-wallpaper`.
+- No wallpaper, only the plain colour: run `hikaru-wallpaper` in a terminal.
+  It says what is missing (neither `wbg` nor `swaybg` installed, no picture)
+  or prints the program's own error. `hikaru-wallpaper --status` shows the
+  picture and program it would use.
 - Your own notification style: `~/.config/mako/config`.
 - Idle times (lock after N minutes, screen off, sleep):
   `~/.config/hikaru/stasis.rune` (copy `data/stasis.rune`, or
@@ -416,7 +447,7 @@ line as it is.
 
 To run your own list of programs instead, write a small script, put it on
 your `PATH`, and name it: `autostart my-autostart`. An absolute path is also
-accepted here.
+accepted here. Add `hikaru-wallpaper --if-none` to it to keep the wallpaper.
 
 ### 7.12 Lock screen program
 

@@ -1,0 +1,569 @@
+#!/bin/sh
+# Show the connected screens (size, refresh rate, rotation, landscape or
+# portrait, scale, position, make and model), show a name on each one, and
+# change them. Changes are written as "output" lines in your hikaru.conf,
+# checked with hikaru --check first, and applied with hikaructl reload.
+# Your previous file is kept as a backup. Nothing here needs root.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: hikaru-outputs [COMMAND]
+
+  list               the screens now (the default)
+  modes [NAME]       the sizes and refresh rates each screen offers
+  identify [SECONDS] show each screen's name and size on that screen (wmenu)
+  config             "output" lines that describe the screens as they are now
+  set NAME OPTION... change a screen, save it in hikaru.conf, and apply it
+
+OPTION for set (any number, in any order):
+
+  mode WxH[@HZ]       a size and refresh rate from "modes", e.g. 2560x1440@59.951
+  mode auto           the screen's preferred mode again
+  scale S             0.25 to 8, e.g. 1.5 makes everything 1.5 times larger
+  rotate R            normal, 90, 180, 270, flipped, flipped-90, flipped-180,
+                      flipped-270 (upside down after 90: use 270)
+  portrait            the same as rotate 90
+  landscape           the same as rotate normal
+  position X,Y        the screen's top-left corner in the layout
+  position auto       Hikaru places it after the others
+  left-of OTHER       place it beside OTHER; also right-of, above, below.
+                      Both screens get a fixed position.
+  enable | disable    turn the screen on or off (the last one stays on)
+  workspace NAME      the workspace this screen shows first
+  adaptive-sync on|off
+
+  --dry-run           show the new line, write nothing
+
+Examples:
+  hikaru-outputs set DP-1 mode 2560x1440@143.912 right-of eDP-1
+  hikaru-outputs set HDMI-A-1 portrait left-of eDP-1
+  hikaru-outputs set eDP-1 scale 1.25
+
+The file changed is $HIKARU_CONFIG, else ~/.config/hikaru/hikaru.conf. When
+you have no file yet, the one Hikaru reads now is copied there first.
+EOF
+}
+
+say() {
+    printf 'hikaru-outputs: %s\n' "$*" >&2
+}
+
+die() {
+    say "$*"
+    exit 1
+}
+
+need_session() {
+    command -v hikaructl >/dev/null 2>&1 || die "hikaructl is not installed"
+    if ! outputs_text=$(hikaructl outputs 2>&1); then
+        die "cannot ask Hikaru (run this inside a Hikaru session): $outputs_text"
+    fi
+}
+
+# One line per screen, fields separated by "|":
+# name id enabled powered mode refresh scale transform orientation x y
+# width height make model serial physical adaptive adaptive-supported
+parse_outputs() {
+    printf '%s\n' "$outputs_text" | awk '
+        function decode(text,    out, i, c, hex) {
+            out = ""
+            for (i = 1; i <= length(text); i++) {
+                c = substr(text, i, 1)
+                if (c == "%" && i + 2 <= length(text)) {
+                    hex = toupper(substr(text, i + 1, 2))
+                    c = sprintf("%c", index("0123456789ABCDEF", substr(hex, 1, 1)) * 16 - 16 + \
+                        index("0123456789ABCDEF", substr(hex, 2, 1)) - 1)
+                    if (c == "|" || c == "\t" || c < " ") c = " "
+                    i += 2
+                }
+                out = out c
+            }
+            return out
+        }
+        /^output id=/ {
+            split("", f)
+            mode = ""; size = ""; prev = ""
+            for (i = 2; i <= NF; i++) {
+                t = $i
+                if (t ~ /^[0-9]+x[0-9]+$/) {
+                    if (prev ~ /^powered=/) mode = t
+                    else if (prev ~ /^logical=/) size = t
+                } else if ((p = index(t, "=")) > 0) {
+                    f[substr(t, 1, p - 1)] = substr(t, p + 1)
+                }
+                prev = t
+            }
+            split(f["logical"], xy, ",")
+            split(size, wh, "x")
+            refresh = f["refresh"]; if (refresh == "") refresh = "0.000"
+            transform = f["transform"]; if (transform == "") transform = "normal"
+            orientation = f["orientation"]; if (orientation == "") orientation = "unknown"
+            printf "%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n",
+                decode(f["name"]), f["id"], f["enabled"], f["powered"], mode, refresh,
+                f["scale"], transform, orientation, xy[1] + 0, xy[2] + 0, wh[1] + 0, wh[2] + 0,
+                decode(f["make"]), decode(f["model"]), decode(f["serial"]), f["physical"],
+                f["adaptive-sync"], f["adaptive-sync-supported"]
+        }'
+}
+
+# The value of field number $2 for screen $1, or nothing.
+field() {
+    parse_outputs | awk -F'|' -v name="$1" -v n="$2" '$1 == name { print $n; exit }'
+}
+
+connected() {
+    parse_outputs | awk -F'|' -v name="$1" '$1 == name { found = 1 } END { exit !found }'
+}
+
+cmd_list() {
+    need_session
+    parse_outputs | awk -F'|' '
+        BEGIN { printf "%-10s %-4s %-11s %-11s %-6s %-9s %-11s %-10s %-11s %s\n",
+            "SCREEN", "ON", "MODE", "REFRESH", "SCALE", "ROTATION", "ORIENTATION", "POSITION", "LOGICAL", "MONITOR" }
+        {
+            on = $3 == "1" ? ($4 == "1" ? "yes" : "dark") : "no"
+            refresh = $6 + 0 > 0 ? sprintf("%.2f Hz", $6) : "-"
+            monitor = $14
+            if ($15 != "") monitor = monitor (monitor != "" ? " " : "") $15
+            if ($17 != "" && $17 != "0x0mm") {
+                split($17, mm, "x"); sub(/mm$/, "", mm[2])
+                inches = sqrt(mm[1] * mm[1] + mm[2] * mm[2]) / 25.4
+                monitor = monitor (monitor != "" ? ", " : "") sprintf("%sx%s mm, %.1f\"", mm[1], mm[2], inches)
+            }
+            if (monitor == "") monitor = "-"
+            position = $3 == "1" ? $10 "," $11 : "-"
+            logical = $3 == "1" ? $12 "x" $13 : "-"
+            printf "%-10s %-4s %-11s %-11s %-6s %-9s %-11s %-10s %-11s %s\n",
+                $1, on, $5, refresh, $7, $8, $9, position, logical, monitor
+            count++
+        }
+        END {
+            if (count == 0) print "(no screens)"
+            print ""
+            print "ORIENTATION is how the picture stands after ROTATION. LOGICAL is the"
+            print "size windows see: MODE turned by ROTATION and divided by SCALE."
+            print "hikaru-outputs modes lists other modes; hikaru-outputs --help shows how to change them."
+        }'
+}
+
+cmd_modes() {
+    need_session
+    wanted=${1:-}
+    if [ -n "$wanted" ] && ! connected "$wanted"; then
+        die "no screen called $wanted; hikaru-outputs list shows the names"
+    fi
+    if ! modes_text=$(hikaructl modes 2>&1); then
+        die "cannot ask Hikaru for modes: $modes_text"
+    fi
+    printf '%s\n' "$modes_text" | awk -v wanted="$wanted" '
+        /^modes output=/ {
+            name = ""; count = 0
+            for (i = 2; i <= NF; i++) {
+                if ($i ~ /^name=/) name = substr($i, 6)
+                if ($i ~ /^count=/) count = substr($i, 7) + 0
+                if ($i ~ /^output=/) id = substr($i, 8)
+            }
+            names[id] = name
+            show = wanted == "" || wanted == name
+            if (show) {
+                if (shown++) print ""
+                print name ":"
+                if (count == 0) print "  no list of modes (a virtual or nested screen); mode WxH sets any size"
+            }
+            next
+        }
+        /^mode output=/ && show {
+            size = $3; refresh = $4; sub(/^refresh=/, "", refresh)
+            notes = ""
+            if ($6 == "current=1") notes = "current"
+            if ($5 == "preferred=1") notes = notes (notes != "" ? ", " : "") "preferred"
+            printf "  %-11s %9s Hz   %-20s mode %s@%s\n", size, refresh, notes, size, refresh
+        }
+        END {
+            print ""
+            print "Use one with: hikaru-outputs set NAME mode WxH@HZ"
+        }'
+}
+
+menu_font() {
+    if command -v fc-list >/dev/null 2>&1; then
+        for family in "JetBrainsMono Nerd Font" "JetBrains Mono" "DejaVu Sans Mono"; do
+            if fc-list -q "$family"; then
+                printf '%s 16\n' "$family"
+                return
+            fi
+        done
+    fi
+    printf 'monospace 16\n'
+}
+
+cmd_identify() {
+    need_session
+    seconds=${1:-6}
+    case "$seconds" in
+        ''|*[!0-9]*) die "identify takes a number of seconds" ;;
+    esac
+    # Short enough for a portrait screen; the terminal gets the rest.
+    labels=$(parse_outputs | awk -F'|' '$3 == "1" {
+        refresh = $6 + 0 > 0 ? sprintf(" @ %.0f Hz", $6) : ""
+        printf "%s|%s  %s%s  %s\n", $1, $1, $5, refresh, $9 }')
+    [ -n "$labels" ] || die "no screen is on"
+    parse_outputs | awk -F'|' '$3 == "1" {
+        refresh = $6 + 0 > 0 ? sprintf(" @ %.2f Hz", $6) : ""
+        printf "%s: %s%s, %s, rotate %s, scale %s, at %s,%s\n", $1, $5, refresh, $9, $8, $7, $10, $11 }'
+    if ! command -v wmenu >/dev/null 2>&1; then
+        say "wmenu is not installed, so nothing is shown on the screens themselves"
+        return 0
+    fi
+    font=$(menu_font)
+    errors=$(mktemp "${TMPDIR:-/tmp}/hikaru-outputs.XXXXXX")
+    trap 'rm -f "$errors"' EXIT HUP INT TERM
+    pids=
+    newline='
+'
+    old_ifs=$IFS
+    IFS=$newline
+    for entry in $labels; do
+        IFS=$old_ifs
+        name=${entry%%|*}
+        text=${entry#*|}
+        : | wmenu -o "$name" -p "$text" -f "$font" \
+            -N 1e1e2e -n cdd6f4 -M 89b4fa -m 1e1e2e -S 313244 -s 89b4fa \
+            >/dev/null 2>>"$errors" &
+        pids="$pids $!"
+        IFS=$newline
+    done
+    IFS=$old_ifs
+    say "each screen shows its name at the top for $seconds seconds (Escape closes one)"
+    sleep "$seconds"
+    for pid in $pids; do
+        kill "$pid" 2>/dev/null || true
+    done
+    if [ -s "$errors" ]; then
+        say "wmenu reported:"
+        sed 's/^/  /' "$errors" >&2
+    fi
+}
+
+# One "output" line per screen, as the screens are now.
+cmd_config() {
+    need_session
+    echo "# The screens as they are now (hikaru-outputs config). Copy what you"
+    echo "# want into hikaru.conf; hikaru-outputs set does that for you."
+    parse_outputs | awk -F'|' '{
+        if ($3 != "1") { printf "output %s disable\n", $1; next }
+        line = "output " $1
+        if ($5 != "") {
+            line = line " mode " $5
+            if ($6 + 0 > 0) { r = $6; sub(/\.?0+$/, "", r); line = line "@" r }
+        }
+        line = line " position " $10 "," $11
+        s = $7; if (s ~ /\./) { sub(/0+$/, "", s); sub(/\.$/, "", s) }
+        line = line " scale " s
+        line = line " transform " $8
+        if ($18 == "1") line = line " adaptive-sync on"
+        print line
+    }'
+}
+
+# The configuration file this user edits, and the one Hikaru reads now.
+user_config() {
+    if [ -n "${HIKARU_CONFIG:-}" ]; then
+        printf '%s\n' "$HIKARU_CONFIG"
+    else
+        [ -n "${HOME:-}" ] || die "HOME is not set"
+        printf '%s/hikaru/hikaru.conf\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+    fi
+}
+
+# The words of the last uncommented "output NAME" line in FILE, after NAME.
+existing_options() {
+    [ -f "$1" ] || return 0
+    awk -v name="$2" '
+        { line = $0; sub(/^[ \t]+/, "", line) }
+        line ~ /^output[ \t]/ { n = split(line, w, /[ \t]+/); if (w[2] == name) { out = ""; for (i = 3; i <= n; i++) out = out (out != "" ? " " : "") w[i]; found = out } }
+        END { print found }' "$1"
+}
+
+# Write FILE with every "output NAME" line removed and LINE in place of the
+# last one (or at the end).
+rewrite_config() {
+    awk -v name="$2" -v newline="$3" '
+        { lines[NR] = $0; t = $0; sub(/^[ \t]+/, "", t)
+          if (t ~ /^output[ \t]/) { split(t, w, /[ \t]+/); if (w[2] == name) { drop[NR] = 1; last = NR } } }
+        END {
+            for (i = 1; i <= NR; i++) {
+                if (i == last) print newline
+                else if (!drop[i]) print lines[i]
+            }
+            if (last == 0) {
+                if (NR > 0 && lines[NR] != "") print ""
+                print "# Screen " name ", set with hikaru-outputs."
+                print newline
+            }
+        }' "$1"
+}
+
+# Logical size (width height) of a mode WxH under rotation and scale, as
+# Hikaru computes it: rotate, then divide by scale and drop the fraction.
+logical_size() {
+    awk -v mode="$1" -v transform="$2" -v scale="$3" 'BEGIN {
+        split(mode, wh, /[x@]/)
+        w = wh[1]; h = wh[2]
+        if (transform ~ /90|270/) { t = w; w = h; h = t }
+        printf "%d %d\n", int(w / scale), int(h / scale)
+    }'
+}
+
+valid_transform() {
+    case "$1" in
+        normal|0|90|180|270|flipped|flipped-90|flipped-180|flipped-270) return 0 ;;
+    esac
+    return 1
+}
+
+# Builds the line "output NAME ..." from the existing words and the changes.
+compose_line() {
+    line="output $1"
+    [ -n "$c_serial" ] && line="$line serial $c_serial"
+    [ -n "$c_mode" ] && line="$line mode $c_mode"
+    [ -n "$c_position" ] && line="$line position $c_position"
+    [ -n "$c_scale" ] && line="$line scale $c_scale"
+    [ -n "$c_transform" ] && line="$line transform $c_transform"
+    [ -n "$c_enabled" ] && line="$line $c_enabled"
+    [ -n "$c_workspace" ] && line="$line workspace $c_workspace"
+    [ -n "$c_adaptive" ] && line="$line adaptive-sync $c_adaptive"
+    printf '%s\n' "$line"
+}
+
+load_existing() {
+    c_serial='' c_mode='' c_position='' c_scale='' c_transform='' c_enabled='' c_workspace='' c_adaptive=''
+    # shellcheck disable=SC2046
+    set -- $(existing_options "$1" "$2")
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            serial) c_serial=${2:-}; shift ;;
+            mode) c_mode=${2:-}; shift ;;
+            position) c_position=${2:-}; shift ;;
+            scale) c_scale=${2:-}; shift ;;
+            transform) c_transform=${2:-}; shift ;;
+            enable|disable) c_enabled=$1 ;;
+            workspace) c_workspace=${2:-}; shift ;;
+            adaptive-sync) c_adaptive=${2:-}; shift ;;
+        esac
+        [ $# -gt 0 ] && shift
+    done
+}
+
+cmd_set() {
+    [ $# -ge 1 ] || die "set needs a screen name; hikaru-outputs list shows them"
+    name=$1
+    shift
+    case "$name" in
+        ''|-*|*[!A-Za-z0-9_.:-]*) die "not a screen name: $name" ;;
+    esac
+    dry=0
+    new_mode='' new_position='' new_scale='' new_transform='' new_enabled='' new_workspace='' new_adaptive=''
+    relation='' other=''
+    while [ $# -gt 0 ]; do
+        option=$1
+        shift
+        case "$option" in
+            --dry-run) dry=1; continue ;;
+            enable|disable) new_enabled=$option; continue ;;
+            portrait) new_transform=90; continue ;;
+            landscape) new_transform=normal; continue ;;
+        esac
+        [ $# -gt 0 ] || die "$option needs a value (see --help)"
+        value=$1
+        shift
+        case "$option" in
+            mode)
+                case "$value" in
+                    auto) new_mode=auto ;;
+                    *x*) printf '%s\n' "$value" | grep -Eq '^[0-9]+x[0-9]+(@[0-9]+(\.[0-9]+)?)?$' ||
+                            die "mode is WxH or WxH@HZ, e.g. 1920x1080@60: $value"
+                        new_mode=$value ;;
+                    *) die "mode is WxH or WxH@HZ, e.g. 1920x1080@60: $value" ;;
+                esac ;;
+            scale)
+                printf '%s\n' "$value" | grep -Eq '^[0-9]+(\.[0-9]+)?$' || die "scale is a number: $value"
+                awk -v s="$value" 'BEGIN { exit !(s >= 0.25 && s <= 8) }' || die "scale must be 0.25 to 8: $value"
+                new_scale=$value ;;
+            rotate|transform)
+                valid_transform "$value" || die "rotate is normal, 90, 180, 270, or flipped[-90|-180|-270]: $value"
+                new_transform=$value ;;
+            position)
+                case "$value" in
+                    auto) new_position=auto ;;
+                    *) printf '%s\n' "$value" | grep -Eq '^-?[0-9]+,-?[0-9]+$' || die "position is X,Y: $value"
+                        new_position=$value ;;
+                esac ;;
+            left-of|right-of|above|below)
+                relation=$option
+                other=$value ;;
+            workspace)
+                case "$value" in
+                    *[!A-Za-z0-9_.-]*) die "workspace names are letters, digits, _, ., and -: $value" ;;
+                esac
+                new_workspace=$value ;;
+            adaptive-sync)
+                case "$value" in
+                    on|off) new_adaptive=$value ;;
+                    *) die "adaptive-sync is on or off: $value" ;;
+                esac ;;
+            *) die "unknown option: $option (see --help)" ;;
+        esac
+    done
+    if [ -z "$new_mode$new_position$new_scale$new_transform$new_enabled$new_workspace$new_adaptive$relation" ]; then
+        die "nothing to change; see hikaru-outputs --help"
+    fi
+    [ -z "$relation" ] || [ -z "$new_position" ] || die "use either position or $relation, not both"
+
+    session=1
+    if command -v hikaructl >/dev/null 2>&1 && outputs_text=$(hikaructl outputs 2>/dev/null); then
+        :
+    else
+        session=0
+        outputs_text=
+    fi
+    if [ "$session" -eq 1 ] && ! connected "$name"; then
+        say "$name is not connected now; the line is saved for when it is"
+    fi
+    if [ "$new_enabled" = disable ] && [ "$session" -eq 1 ]; then
+        others_on=$(parse_outputs | awk -F'|' -v name="$name" '$1 != name && $3 == "1" { n++ } END { print n + 0 }')
+        [ "$others_on" -gt 0 ] || die "$name is the only screen that is on; Hikaru keeps it on"
+    fi
+
+    config=$(user_config)
+    command -v hikaru >/dev/null 2>&1 || die "hikaru is not on PATH; cannot check the file"
+    if [ ! -f "$config" ]; then
+        # Start from the file Hikaru reads now, so nothing else changes.
+        current=$(hikaru --check 2>/dev/null | sed -n 's/: OK$//p' | head -n 1)
+        if [ "$dry" -eq 0 ]; then
+            mkdir -p -- "$(dirname -- "$config")"
+            if [ -n "$current" ] && [ -f "$current" ]; then
+                cp -- "$current" "$config"
+                say "copied $current to $config"
+            else
+                : > "$config"
+                say "created $config"
+            fi
+        fi
+    fi
+
+    load_existing "$config" "$name"
+    # Reload applies the words a line has; a word taken away keeps its
+    # current value until Hikaru starts again or the screen is replugged.
+    later=
+    [ "$new_mode" != auto ] || [ -z "$c_mode" ] || later="$later mode"
+    [ "$new_position" != auto ] || [ -z "$c_position" ] || later="$later position"
+    [ -z "$new_mode" ] || c_mode=$new_mode
+    [ "$c_mode" != auto ] || c_mode=
+    [ -z "$new_scale" ] || c_scale=$new_scale
+    [ -z "$new_transform" ] || c_transform=$new_transform
+    [ -z "$new_enabled" ] || c_enabled=$new_enabled
+    [ -z "$new_workspace" ] || c_workspace=$new_workspace
+    [ -z "$new_adaptive" ] || c_adaptive=$new_adaptive
+    [ -z "$new_position" ] || c_position=$new_position
+    [ "$c_position" != auto ] || c_position=
+
+    other_line=
+    if [ -n "$relation" ]; then
+        [ "$session" -eq 1 ] || die "$relation needs a running Hikaru to know where $other is"
+        [ "$other" != "$name" ] || die "a screen cannot be placed beside itself"
+        connected "$other" || die "no screen called $other; hikaru-outputs list shows the names"
+        [ "$(field "$other" 3)" = 1 ] || die "$other is off"
+        connected "$name" || die "$name is not connected, so its size is not known"
+        mode=${c_mode:-$(field "$name" 5)}
+        transform=${c_transform:-$(field "$name" 8)}
+        scale=${c_scale:-$(field "$name" 7)}
+        # shellcheck disable=SC2046
+        set -- $(logical_size "$mode" "$transform" "$scale")
+        width=$1 height=$2
+        ox=$(field "$other" 10) oy=$(field "$other" 11) ow=$(field "$other" 12) oh=$(field "$other" 13)
+        case "$relation" in
+            right-of) x=$((ox + ow)) y=$oy ;;
+            below) x=$ox y=$((oy + oh)) ;;
+            left-of) x=$((ox - width)) y=$oy ;;
+            above) x=$ox y=$((oy - height)) ;;
+        esac
+        # Start the pair at 0,0: no negative position and no empty band.
+        min_x=$x min_y=$y
+        [ "$ox" -ge "$min_x" ] || min_x=$ox
+        [ "$oy" -ge "$min_y" ] || min_y=$oy
+        x=$((x - min_x)) ox=$((ox - min_x))
+        y=$((y - min_y)) oy=$((oy - min_y))
+        c_position="$x,$y"
+        name_saved=$name
+        saved_mode=$c_mode saved_scale=$c_scale saved_transform=$c_transform saved_enabled=$c_enabled
+        saved_workspace=$c_workspace saved_adaptive=$c_adaptive saved_serial=$c_serial
+        load_existing "$config" "$other"
+        c_position="$ox,$oy"
+        other_line=$(compose_line "$other")
+        c_mode=$saved_mode c_scale=$saved_scale c_transform=$saved_transform c_enabled=$saved_enabled
+        c_workspace=$saved_workspace c_adaptive=$saved_adaptive c_serial=$saved_serial
+        c_position="$x,$y"
+        name=$name_saved
+    fi
+    line=$(compose_line "$name")
+
+    if [ "$dry" -eq 1 ]; then
+        printf '%s\n' "$line"
+        [ -z "$other_line" ] || printf '%s\n' "$other_line"
+        say "dry run: $config was not changed"
+        return 0
+    fi
+
+    work=$(mktemp "${config}.hikaru-outputs.XXXXXX")
+    trap 'rm -f "$work" "$work.2"' EXIT HUP INT TERM
+    rewrite_config "$config" "$name" "$line" > "$work"
+    if [ -n "$other_line" ]; then
+        rewrite_config "$work" "$other" "$other_line" > "$work.2"
+        mv -- "$work.2" "$work"
+    fi
+    if ! check=$(hikaru --check "$work" 2>&1); then
+        printf '%s\n' "$check" | sed "s|$work|$config (changed)|" >&2
+        die "Hikaru rejects the change; $config was not changed"
+    fi
+    if cmp -s "$work" "$config"; then
+        say "$config already says this"
+    else
+        backup="$config.hikaru-backup-$(date +%Y%m%d-%H%M%S)"
+        suffix=1
+        while [ -e "$backup" ]; do
+            backup="$config.hikaru-backup-$(date +%Y%m%d-%H%M%S).$suffix"
+            suffix=$((suffix + 1))
+        done
+        cp -p -- "$config" "$backup"
+        # Write through the path, so a symlinked file stays a symlink.
+        cat "$work" > "$config"
+        say "saved in $config (the old file is $backup):"
+        printf '  %s\n' "$line" >&2
+        [ -z "$other_line" ] || printf '  %s\n' "$other_line" >&2
+    fi
+    if [ "$session" -eq 1 ]; then
+        if reply=$(hikaructl reload 2>&1); then
+            say "applied"
+            [ -z "$later" ] || say "automatic${later} takes effect when Hikaru starts again"
+        else
+            say "saved, but the reload failed: $reply"
+            exit 1
+        fi
+    else
+        say "Hikaru is not running here; it applies at the next start"
+    fi
+}
+
+command=${1:-list}
+[ $# -eq 0 ] || shift
+case "$command" in
+    list) cmd_list ;;
+    modes) cmd_modes "$@" ;;
+    identify) cmd_identify "$@" ;;
+    config) cmd_config ;;
+    set) cmd_set "$@" ;;
+    --help|-h|help) usage ;;
+    *) say "unknown command: $command"; usage >&2; exit 2 ;;
+esac

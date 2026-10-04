@@ -15,7 +15,7 @@ sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
 for page in man1/hikaru.1 man1/hikaructl.1 man5/hikaru.conf.5; do
     test -f "$prefix/share/man/$page" || { echo "missing $prefix/share/man/$page"; exit 1; }
 done
-for helper in hikaru-menu hikaru-theme hikaru-lock; do
+for helper in hikaru-menu hikaru-theme hikaru-wallpaper hikaru-outputs hikaru-lock; do
     test -x "$prefix/bin/$helper" || { echo "missing $prefix/bin/$helper"; exit 1; }
 done
 for file in foot.ini tmux.conf gtk.ini mako.conf; do
@@ -33,6 +33,17 @@ if ! env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-r
     exit 1
 fi
 rm -rf "$themehome" "$themehome.out"
+# The installed wallpaper helper finds the installed image beside hikaru.
+wallhome=$(mktemp -d)
+if ! env -u XDG_CONFIG_HOME -u HIKARU_WALLPAPER -u HIKARU_INSTALLED_WALLPAPER \
+        HOME="$wallhome" XDG_RUNTIME_DIR="$wallhome" PATH="$prefix/bin:$PATH" \
+        "$prefix/bin/hikaru-wallpaper" --status > "$wallhome.out" 2>&1 ||
+    ! grep -qx "image: $prefix/share/hikaru/wallpapers/hikaru-main.png" "$wallhome.out"; then
+    cat "$wallhome.out"
+    echo "installed hikaru-wallpaper did not find the installed wallpaper"
+    exit 1
+fi
+rm -rf "$wallhome" "$wallhome.out"
 
 conf=$prefix/etc/hikaru/hikaru.conf
 test -f "$conf"

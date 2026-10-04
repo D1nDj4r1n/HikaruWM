@@ -36,7 +36,7 @@ The terminal is the sample's foot running tmux.
 10. [ ] Workspace switch (`Super+Alt+1` / `Super+Alt+2` in the sample config) is immediate and does not slide the desktop
 11. [ ] Fullscreen a tiled window, then leave fullscreen: it returns to the grid, not to a stored fullscreen rectangle. Maximize and unmaximize do the same
 12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
-13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`) shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
+13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`), or `swaybg -m fill` where wbg is not installed, shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
 14. [ ] No client-drawn titlebar or window buttons on foot, a Qt application, and a GTK3 application (KDE server-decoration). A GTK4/libadwaita header bar and the Firefox tab strip may remain. Floating and tiled GTK3 and GTK4 windows have square corners and no drop shadow (ADR 0018)
 15. [ ] The sample `border 2` draws a frame and does not shrink the window on each commit. Set `border 0`, reload, and confirm the frame is gone, then restore `border 2`
 16. [ ] A stationary floating window does not change size across repeated identical client commits
@@ -46,6 +46,7 @@ The terminal is the sample's foot running tmux.
 20. [ ] Two monitors side by side: each shows its own workspace; `Super+Alt+` the other workspace focuses that monitor without blanking the first; the pointer and `Super+l` / `Super+h` move focus across; a monitor placed above the other is reached with `Super+k`
 21. [ ] Desktop monitor rotated on a stand: `output CONNECTOR transform 90` (name from `hikaructl outputs`) shows an upright picture. DRM panel orientation does not report that stand rotation
 22. [ ] Two desktop monitors with explicit `position` and `workspace` keep those assignments across reload; a shared workspace name shows its views on the focused output
+22a. [ ] `hikaru-outputs` lists every connected monitor with the refresh rate, make, model, and size the monitor reports, and `landscape` or `portrait` matching how it stands; `hikaru-outputs modes NAME` lists its modes with the current one marked; `hikaru-outputs identify` shows each name on the right monitor; `hikaru-outputs set NAME mode WxH@HZ` with a listed mode, then `portrait`, then `left-of OTHER`, each apply at once and survive a log-out
 23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
 24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
 25. [ ] Ultrawide (wider than 16:9): one tiled foot is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
@@ -143,8 +144,8 @@ only in a nested session that must not suspend the host.
 - [ ] TTY `dbus-run-session hikaru` still starts
 - [ ] Optional: greetd + tuigreet starts `uwsm start -- hikaru.desktop` after review
 - [ ] Optional: Ly lists Hikaru after `hikaru-ly-session` and a ly restart from another TTY
-- [ ] wbg shows the local wallpaper or the compositor background if missing
-- [ ] Clean logout tears down Stasis and wbg
+- [ ] wbg or swaybg shows the local wallpaper, or the compositor background if missing; `hikaru-wallpaper` then names the cause
+- [ ] Clean logout tears down Stasis and wbg or swaybg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path
 
 ## Session gaps

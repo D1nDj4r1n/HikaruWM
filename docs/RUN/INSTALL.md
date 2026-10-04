@@ -24,7 +24,7 @@ installs the programs below that your repositories have.
 | Lock screen (Super+Shift+m, idle) | `waylock` (run by `hikaru-lock`) | yes, for a secure lock | the session cannot be locked; see 2.2 |
 | Notifications | `mako` | recommended | notifications are not shown |
 | Idle: lock, screen off, sleep | `stasis` | recommended | no automatic lock; lock by hand |
-| Wallpaper | `wbg` | optional | the plain background colour |
+| Wallpaper | `swaybg` or `wbg` (run by `hikaru-wallpaper`) | recommended | the plain background colour |
 | Screenshot (Print) | `grim` (`slurp` to pick an area yourself) | optional | Print does nothing |
 | Brightness keys | `brightnessctl` (FreeBSD: base `backlight`) | laptops | the keys do nothing |
 | Volume keys | `wireplumber` for `wpctl` (FreeBSD: base `mixer`) | optional | the keys do nothing |
@@ -52,6 +52,7 @@ repositories. A `-` means the system does not package it.
 | wmenu | `wmenu` | `wmenu` | `wmenu` | `wmenu` |
 | mako | `mako` | `mako-notifier` | `mako` | `mako` |
 | waylock | `waylock` | - | `waylock` | `waylock` |
+| swaybg | `swaybg` | `swaybg` | `swaybg` (the list installs `wbg`) | `swaybg` |
 | wbg | - | - | `wbg` | - |
 | grim, slurp | `grim slurp` | `grim slurp` | `grim slurp` | `grim slurp` |
 | brightnessctl | `brightnessctl` | `brightnessctl` | `brightnessctl` | base system |
@@ -79,7 +80,8 @@ Not in the repositories checked here:
   then `chmod +x ~/.local/bin/my-lock` and `locker my-lock` in
   `hikaru.conf`.
 - **wbg** on Arch (not in the official repositories; look in the AUR),
-  Debian, Ubuntu, and FreeBSD. Without it the background colour is shown.
+  Debian, Ubuntu, and FreeBSD. `hikaru-wallpaper` uses swaybg there; wbg is
+  used first when both are installed.
 
 On Void without elogind, enable `seatd` and add yourself to the `_seatd`
 group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and
@@ -130,7 +132,7 @@ Installed files (prefix `/usr/local`):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | the compositor and its control client |
-| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
+| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
 | `etc/hikaru/hikaru.conf`, `stasis.rune`, `mako/config` | samples used when you have no file of your own |
 | `share/hikaru/themes/` | `foot.ini`, `tmux.conf`, `gtk.ini`, `mako.conf` |
 | `share/hikaru/wallpapers/hikaru-main.png` | the wallpaper |
@@ -212,7 +214,7 @@ What each program gets:
 | Lock screen | `hikaru-lock` passes the colours to waylock |
 | Notifications | the installed `etc/hikaru/mako/config`; `hikaru-theme mako` copies it to `~/.config/mako/config` for editing |
 | GTK programs and Firefox | `~/.config/gtk-3.0/settings.ini` and `gtk-4.0/settings.ini` (dark variant), and `color-scheme prefer-dark`, by `hikaru-theme` |
-| Wallpaper | `hikaru-main.png`, shown by wbg |
+| Wallpaper | `hikaru-main.png`, shown by wbg or swaybg (`hikaru-wallpaper`) |
 
 `hikaru-theme` (run by `--user-config`, and by you at any time):
 

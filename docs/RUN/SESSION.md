@@ -176,18 +176,20 @@ optional helpers in [data/scripts](../../data/scripts):
 - `hikaru-screenshot` runs `grim` and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
-- `hikaru-autostart` starts one `wbg` when a wallpaper file exists,
+- `hikaru-autostart` runs `hikaru-wallpaper --if-none`, which starts one
+  `wbg` (or, without wbg, `swaybg -m fill -i`) when a wallpaper file exists,
   then `stasis -c` with `$HIKARU_STASIS_CONF`, `~/.config/hikaru/stasis.rune`,
   or `/etc/hikaru/stasis.rune`. Wallpaper order is `HIKARU_WALLPAPER` if that
   path is a file, then `$XDG_CONFIG_HOME/hikaru/wallpaper` or
   `~/.config/hikaru/wallpaper`, then `HIKARU_INSTALLED_WALLPAPER` (the
   compositor sets this to the installed `hikaru-main.png` under the configured
-  datadir when the variable is unset). If that path is missing, autostart
+  datadir when the variable is unset). If that path is missing, the helper
   also looks for `../share/hikaru/wallpapers/hikaru-main.png` beside the
   `hikaru` executable. `wbg` keeps the image aspect ratio unless `-s` is
   passed; Hikaru does not pass `-s`. `wbg` does not accept `-m`. A missing
-  image or a missing `wbg` leaves the opaque compositor background. A second
-  `wbg` is not started. If systemd started Hikaru
+  image or a missing program leaves the opaque compositor background, and
+  `hikaru-wallpaper` run in a terminal says which. A second wbg or swaybg is
+  not started. If systemd started Hikaru
   (`INVOCATION_ID`), autostart runs `uwsm finalize` when uwsm is installed.
   Missing tools are logged. The sample configuration starts this once after
   `WAYLAND_DISPLAY` exists, and not again on reload.
@@ -325,8 +327,9 @@ Seat notes are in [FREEBSD.md](FREEBSD.md).
    monitor, set the connector name from `hikaructl outputs` on an `output`
    line.
 3. A normal install provides `hikaru-main.png`. `~/.config/hikaru/wallpaper`
-   or `HIKARU_WALLPAPER` replaces it. A missing `wbg` or image leaves the
-   compositor background.
+   or `HIKARU_WALLPAPER` replaces it (`hikaru-wallpaper FILE` sets it at
+   once). A missing wbg and swaybg, or a missing image, leaves the compositor
+   background.
 4. Open the terminal with Super+Return, the launcher with Super+d, and
    Firefox with Super+b. Sheets are Super+1..6. Workspaces are Super+Alt+1..6.
    Lock with Super+Shift+m. Reload with Super+Shift+c. An invalid file keeps

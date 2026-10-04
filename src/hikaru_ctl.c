@@ -73,7 +73,7 @@ static int reply_status(const char *reply, size_t size) {
 
 static int usage(void) {
     puts("Usage: hikaructl [--socket PATH] [--redact] COMMAND [ARG...]\n"
-         "Inspect:  state outputs views focus workspaces sheets groups marks\n"
+         "Inspect:  state outputs modes views focus workspaces sheets groups marks\n"
          "          clients surfaces input renderer damage security\n"
          "Control:  lock reload\n"
          "          output-disable ID output-enable ID\n"

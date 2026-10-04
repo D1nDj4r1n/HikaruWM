@@ -24,7 +24,7 @@ small programs do those things, and Hikaru starts some of them for you:
 | A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
 | A program menu | `wmenu`, through `hikaru-menu` | you, with Super+d |
 | A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
-| A wallpaper | `wbg` | `hikaru-autostart` when Hikaru starts |
+| A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
 | Lock and sleep when idle | `stasis` | `hikaru-autostart` |
 
@@ -133,7 +133,8 @@ A display manager such as Ly can start Hikaru too: the session is called
 
 ### 3.3 What you see
 
-A plain dark background (or the wallpaper, if `wbg` is installed). There is
+The wallpaper (or a plain dark background when neither `wbg` nor `swaybg` is
+installed: run `hikaru-wallpaper` in a terminal to see why). There is
 no bar and no menu. That is normal. Press **Super+Return**: a terminal
 opens. Press **Super+d**: the program menu appears at the top (if `wmenu` is
 installed). Type `firefox` and press Return.
@@ -213,6 +214,12 @@ those lines. `man hikaru` lists the defaults too.
 | --- | --- |
 | Super+] / Super+[ | send this window to the next / previous monitor |
 | Super+Ctrl+] / Super+Ctrl+[ | move the keyboard to the next / previous monitor |
+
+To see and change the monitors, run `hikaru-outputs` in a terminal: it lists
+each one with its size, refresh rate, rotation, and whether it stands
+landscape or portrait. `hikaru-outputs identify` shows each monitor's name
+on that monitor, and `hikaru-outputs set NAME ...` changes it (CONFIGURATION.md
+7.7).
 
 ### 4.5 Session
 
@@ -351,7 +358,8 @@ Run these in a terminal inside Hikaru.
 | --- | --- |
 | `hikaructl state` | short summary: lock state, mode, how many windows, workspaces ... |
 | `hikaructl views` | every window with its workspace, sheet and group |
-| `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size and scale |
+| `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size, refresh rate, rotation, orientation, scale, make and model (`hikaru-outputs` shows the same as a table) |
+| `hikaructl modes` | the sizes and refresh rates each monitor offers |
 | `hikaructl input` | keyboards, mice, touchpads and their names |
 | `hikaructl reload` | read the configuration file again |
 | `hikaructl lock` | lock the screen |
