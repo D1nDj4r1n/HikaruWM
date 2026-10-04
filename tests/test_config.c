@@ -172,6 +172,20 @@ static void test_defaults_and_parse(void) {
     assert(strcmp(config.error, "line 4: unknown configuration key") == 0);
     assert(!hikaru_config_parse(&config, "gap-inner 999"));
     assert(strcmp(config.error, "line 1: gap-inner out of range") == 0);
+    /* A line longer than the parser buffer is an error, never two settings. */
+    {
+        char text[1200];
+        memset(text, 'x', sizeof(text));
+        memcpy(text, "terminal foot\n# ", 16);
+        memcpy(text + 600, "\nbind Super+x stop\n", 19);
+        text[619] = '\0';
+        assert(!hikaru_config_parse(&config, text));
+        assert(strcmp(config.error, "line 2: line is too long") == 0);
+        memset(text, 'x', sizeof(text));
+        memcpy(text, "# ", 2);
+        text[511] = '\0';
+        assert(hikaru_config_parse(&config, text));
+    }
     /* A check after the last line has no single line to name. */
     assert(!hikaru_config_parse(&config, "workspace main\nwindow-rule firefox workspace web\n"));
     assert(strcmp(config.error, "window rule workspace is unknown") == 0);
@@ -813,6 +827,12 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
     assert(!hikaru_config_parse(&config, "night-light-from 25:00\n"));
+    /* Clock values are H:MM or HH:MM digits; no signs, blanks, or overflow. */
+    assert(hikaru_config_parse(&config, "night-light-from 7:30\n") && config.night_light_from == 7 * 60 + 30);
+    assert(!hikaru_config_parse(&config, "night-light-from 20:0\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from +20:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 99999999999:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 20:00x\n"));
     assert(!hikaru_config_parse(&config, "night-light-from 20:00\nnight-light-to 20:00\n"));
     assert(!hikaru_config_parse(&config, "night-light-temperature 500\n"));
     assert(!hikaru_config_parse(&config, "focus-follows-mouse maybe\n"));

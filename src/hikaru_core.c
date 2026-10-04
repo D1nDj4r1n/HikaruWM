@@ -146,7 +146,8 @@ int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group
 
 static int hikaru_unused_enabled_workspace(const struct hikaru_state *state, int skip_index) {
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
-        bool used = false;
+        /* A workspace without a sheet cannot be shown. */
+        bool used = hikaru_first_sheet(state, workspace) < 0;
         for (int index = 0; index < state->output_count; ++index) {
             if (index == skip_index || !hikaru_output_current_config(&state->outputs[index]).enabled) {
                 continue;
@@ -2838,7 +2839,7 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         const bool ok = group_id >= 0 &&
             hikaru_state_assign_group(state, state->views[state->focus.view_index].id, group_id);
         hikaru_state_set_mode(state, HIKARU_MODE_NORMAL, changes);
-        changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE;
+        changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE | HIKARU_CHANGE_FOCUS;
         return ok;
     }
     if (state->mode == HIKARU_MODE_SHEET) {
@@ -2917,6 +2918,17 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
     return false;
 }
 
+/* "1" to "maximum" as one digit. atoi() would accept "2x" and overflow on
+ * long numbers. */
+_Static_assert(HIKARU_MAX_WORKSPACES <= 9 && HIKARU_MAX_SHEETS_PER_WORKSPACE <= 9,
+    "action names number workspaces and sheets with one digit");
+static int hikaru_action_ordinal(const char *text, int maximum) {
+    if (text[0] < '1' || text[0] > '0' + maximum || text[1] != '\0') {
+        return -1;
+    }
+    return text[0] - '1';
+}
+
 bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
     if (name == NULL || action == NULL || name[0] == '\0') {
         return false;
@@ -2959,18 +2971,22 @@ bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
         action->target_id = HIKARU_MODE_WORKSPACE;
     } else if (strcmp(name, "workspace-back") == 0) {
         action->type = HIKARU_ACTION_WORKSPACE_BACK;
-    } else if (strncmp(name, "sheet-", 6) == 0) {
+    } else if (strncmp(name, "sheet-", 6) == 0 &&
+            hikaru_action_ordinal(name + 6, HIKARU_MAX_SHEETS_PER_WORKSPACE) >= 0) {
         action->type = HIKARU_ACTION_SHEET;
-        action->target_id = atoi(name + 6) - 1;
-    } else if (strncmp(name, "workspace-", 10) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 6, HIKARU_MAX_SHEETS_PER_WORKSPACE);
+    } else if (strncmp(name, "workspace-", 10) == 0 &&
+            hikaru_action_ordinal(name + 10, HIKARU_MAX_WORKSPACES) >= 0) {
         action->type = HIKARU_ACTION_WORKSPACE;
-        action->target_id = atoi(name + 10) - 1;
-    } else if (strncmp(name, "move-sheet-", 11) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 10, HIKARU_MAX_WORKSPACES);
+    } else if (strncmp(name, "move-sheet-", 11) == 0 &&
+            hikaru_action_ordinal(name + 11, HIKARU_MAX_SHEETS_PER_WORKSPACE) >= 0) {
         action->type = HIKARU_ACTION_MOVE_SHEET;
-        action->target_id = atoi(name + 11) - 1;
-    } else if (strncmp(name, "move-workspace-", 15) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 11, HIKARU_MAX_SHEETS_PER_WORKSPACE);
+    } else if (strncmp(name, "move-workspace-", 15) == 0 &&
+            hikaru_action_ordinal(name + 15, HIKARU_MAX_WORKSPACES) >= 0) {
         action->type = HIKARU_ACTION_MOVE_WORKSPACE;
-        action->target_id = atoi(name + 15) - 1;
+        action->target_id = hikaru_action_ordinal(name + 15, HIKARU_MAX_WORKSPACES);
     } else if (strcmp(name, "move-output-next") == 0) {
         action->type = HIKARU_ACTION_MOVE_OUTPUT;
         action->target_id = -1;
@@ -3299,11 +3315,16 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return hikaru_state_set_lock(state, HIKARU_LOCK_UNLOCKING, changes);
     }
     if (action->type == HIKARU_ACTION_POINTER_SURFACE) {
+        const int index = action->target_id != -1 ?
+            hikaru_state_surface_index_from_id(state, action->target_id) : -1;
+        /* Locked or not, the pointer may only name a surface Core knows. */
+        if (action->target_id != -1 && index < 0) {
+            return false;
+        }
         if (action->target_id != -1 && state->lock == HIKARU_LOCK_NORMAL) {
             struct hikaru_surface_tree tree;
             struct hikaru_view_presentation presentation;
-            const int index = hikaru_state_surface_index_from_id(state, action->target_id);
-            if (index < 0 || state->surfaces[index].phase != HIKARU_SURFACE_MAPPED ||
+            if (state->surfaces[index].phase != HIKARU_SURFACE_MAPPED ||
                 !hikaru_state_surface_tree(state, action->target_id, &tree) ||
                 !hikaru_state_view_presentation(state, tree.view_id, &presentation) || !presentation.visible) {
                 return false;
@@ -3499,6 +3520,10 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     }
     if (action->type == HIKARU_ACTION_SHEET_PREVIOUS) {
         return hikaru_cycle_sheet(state, -1, changes);
+    }
+    if ((action->type == HIKARU_ACTION_SHEET || action->type == HIKARU_ACTION_MOVE_SHEET) &&
+        (action->target_id < 0 || action->target_id >= HIKARU_MAX_SHEETS_PER_WORKSPACE)) {
+        return false;
     }
     if (action->type == HIKARU_ACTION_SHEET) {
         int sheet = hikaru_state_sheet_ordinal(state, state->focus.workspace_index, action->target_id);
@@ -4116,7 +4141,8 @@ bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
     output->id = state->next_output_id++;
     output->workspace_index = 0;
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
-        bool used = false;
+        /* A workspace without a sheet cannot be shown. */
+        bool used = hikaru_first_sheet(state, workspace) < 0;
         for (int existing = 0; existing < state->output_count; ++existing) {
             if (state->outputs[existing].workspace_index == workspace) {
                 used = true;
@@ -4709,6 +4735,10 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
         return false;
     }
     state->views[index].group_id = group_id;
+    /* Joining a hidden group hides the view; focus must not stay on it. */
+    if (index == state->focus.view_index && hikaru_view_is_hidden(state, &state->views[index])) {
+        hikaru_repair_view_focus(state);
+    }
     return true;
 }
 

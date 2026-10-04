@@ -2233,6 +2233,64 @@ static void test_session_ergonomics(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+/* Regressions found by the 2026-10-04 review (GATES E66). */
+static void test_review_regressions(void) {
+    struct hikaru_action action;
+    struct hikaru_change_set changes;
+    hikaru_state state;
+
+    /* Binding names take one digit in range: no "2x", no overflow. */
+    assert(hikaru_action_parse("sheet-2", &action) && action.type == HIKARU_ACTION_SHEET && action.target_id == 1);
+    assert(hikaru_action_parse("move-workspace-6", &action) && action.target_id == 5);
+    assert(!hikaru_action_parse("sheet-2x", &action));
+    assert(!hikaru_action_parse("sheet-7", &action));
+    assert(!hikaru_action_parse("sheet-0", &action));
+    assert(!hikaru_action_parse("workspace-", &action));
+    assert(!hikaru_action_parse("sheet-2147483648", &action));
+    assert(!hikaru_action_parse("move-sheet--2147483648", &action));
+    assert(hikaru_action_parse("sheet-next", &action) && action.type == HIKARU_ACTION_SHEET_NEXT);
+
+    /* Core refuses a sheet ordinal outside 0..5 instead of computing +1. */
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_SHEET, .target_id = 2147483647 };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    action.target_id = -5;
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(hikaru_state_is_valid(&state));
+
+    /* A new output never shows a workspace that has no sheet. */
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "empty"));
+    assert(hikaru_state_add_output(&state, "A", 800, 600));
+    assert(hikaru_state_add_output(&state, "B", 800, 600));
+    assert(state.outputs[1].workspace_index == 0);
+    assert(hikaru_state_is_valid(&state));
+
+    /* Joining a hidden group through mode-group moves focus off the view. */
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_view(&state, "editor", 0, 0));
+    assert(hikaru_state_add_view(&state, "notes", 0, 0));
+    const int group = hikaru_state_ensure_group(&state, "w");
+    assert(group >= 0 && hikaru_state_assign_group(&state, state.views[1].id, group));
+    state.groups[hikaru_state_group_index_from_id(&state, group)].hidden = true;
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_set_mode(&state, HIKARU_MODE_GROUP, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE_SYMBOL, .target_id = 'w' };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[0].group_id == group && state.focus.view_index != 0);
+    assert((changes.flags & HIKARU_CHANGE_FOCUS) != 0);
+    assert(hikaru_state_is_valid(&state));
+
+    /* While locked the pointer may still only name a surface Core knows. */
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_SURFACE, .target_id = 12345 };
+    assert(!hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.input.pointer_surface_id == -1);
+    assert(hikaru_state_is_valid(&state));
+}
+
 int main(void) {
     test_packed_output_coordinate_limit();
     test_packed_outputs_with_scaled_obstacles();
@@ -2263,6 +2321,7 @@ int main(void) {
     test_keyboard_navigation();
     test_pointer_drag_and_move_mode();
     test_session_ergonomics();
+    test_review_regressions();
     hikaru_state state;
 
     hikaru_state_init(&state);

@@ -272,12 +272,25 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
     return true;
 }
 
+/* H:MM or HH:MM, digits only. sscanf("%d") overflowed on long numbers and
+ * accepted signs and blanks. */
 static bool parse_clock(const char *text, int *minute) {
+    if (text == NULL) {
+        return false;
+    }
     int hour = 0;
-    int min = 0;
-    char extra = 0;
-    if (text == NULL || sscanf(text, "%d:%d%c", &hour, &min, &extra) != 2 ||
-        hour < 0 || hour > 23 || min < 0 || min > 59) {
+    size_t digits = 0;
+    while (digits < 2 && text[digits] >= '0' && text[digits] <= '9') {
+        hour = hour * 10 + (text[digits] - '0');
+        digits += 1;
+    }
+    const char *rest = text + digits;
+    if (digits == 0 || rest[0] != ':' || rest[1] < '0' || rest[1] > '9' ||
+        rest[2] < '0' || rest[2] > '9' || rest[3] != '\0') {
+        return false;
+    }
+    const int min = (rest[1] - '0') * 10 + (rest[2] - '0');
+    if (hour > 23 || min > 59) {
         return false;
     }
     *minute = hour * 60 + min;
@@ -1141,18 +1154,19 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
     }
     char line[512];
     const char *cursor = text;
-    bool line_start = true;
     while (*cursor != '\0') {
         size_t length = 0;
-        while (cursor[length] != '\0' && cursor[length] != '\n' && length + 1 < sizeof(line)) {
+        while (cursor[length] != '\0' && cursor[length] != '\n') {
             length += 1;
+        }
+        *line_number += 1;
+        /* Never split a line: its tail would be read as a setting of its own. */
+        if (length >= sizeof(line)) {
+            return fail_parse(config, "line is too long");
         }
         memcpy(line, cursor, length);
         line[length] = '\0';
         cursor += length;
-        /* An overlong line is read in pieces; they share one line number. */
-        *line_number += line_start ? 1 : 0;
-        line_start = *cursor == '\n';
         if (*cursor == '\n') {
             cursor += 1;
         }
