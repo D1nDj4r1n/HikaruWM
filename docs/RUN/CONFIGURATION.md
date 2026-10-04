@@ -259,7 +259,7 @@ Super+Shift+Escape.
 
 ### 7.4 Change what an existing key starts
 
-The built-in program names are `launcher` (wmenu-run), `browser` (firefox),
+The built-in program names are `launcher` (hikaru-menu), `browser` (firefox),
 `screenshot`, `brighter`, `dimmer`, `louder`, `quieter`, `mute` and
 `dismiss`. They exist even if your file never mentions them. Defining the
 same name again replaces it:
@@ -466,7 +466,7 @@ workspace main
 workspace web
 window-rule firefox workspace web
 
-exec launcher wmenu-run
+exec launcher hikaru-menu
 exec browser firefox
 
 bind Super+Return terminal

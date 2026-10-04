@@ -61,6 +61,7 @@ The terminal is the sample's foot running tmux.
 35. [ ] Entering move, mark, group, sheet, or workspace mode turns the focused window's border to the urgent color without resizing any window; Super+Tab between two windows does not make either one redraw at a new size
 36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
 37. [ ] With mako installed, `notify-send hikaru hello` appears on the focused output in the session colors. Super+Shift+n dismisses it. The same notification is not visible while the session is locked. A missing mako is one autostart log line and Hikaru still runs
+38. [ ] After `hikaru-theme`, foot, tmux, the Super+d menu (`hikaru-menu`), the lock screen, mako, and a GTK program (and Firefox) use the session colors; foot uses a monospace font; an idle tmux causes no frames (`submitted=` in `hikaructl renderer` does not grow). On wmenu without `wmenu-run`, Super+d still lists and starts programs. Unplugging a monitor with a bar (waybar) closes that bar; its tray menus open and stay on screen
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from

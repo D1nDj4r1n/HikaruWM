@@ -62,13 +62,22 @@ also need `xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and
 
 ## Installation
 
-From a checkout of this repository:
+The full checklist, with the package name of every session program on each
+system, is [docs/RUN/INSTALL.md](docs/RUN/INSTALL.md). From a checkout of this
+repository:
 
 ```bash
-sh scripts/hikaru-install --dry-run
-sh scripts/hikaru-install
-sh scripts/hikaru-install --user-config
+sh scripts/hikaru-install --dry-run --session --user-config
+sh scripts/hikaru-install --session --user-config
 ```
+
+`--session` also installs the session programs (foot, tmux, wmenu, mako,
+waylock, grim, fonts, ...) your repositories have. `--user-config` copies the
+sample configuration and the session theme where you have no files.
+
+Update later with `sh scripts/hikaru-install --update`: it pulls the
+checkout (`--ff-only`), rebuilds, tests, installs, and runs `hikaru --check`
+on your file. A rerun reuses and reconfigures the build directory.
 
 `--dry-run` prints the package command and the Meson commands. It does not
 install anything. The real run:
@@ -108,7 +117,8 @@ sh scripts/hikaru-install --help
 `--user-config` copies a sample only when `~/.config/hikaru/hikaru.conf` does
 not exist yet. Linux receives `data/hikaru.conf` and `data/stasis.rune`.
 FreeBSD receives `data/hikaru.freebsd.conf` and `data/stasis.freebsd.rune`.
-An existing file is left in place.
+It then runs `hikaru-theme` for foot, tmux, and GTK. An existing file is left
+in place. Under sudo or doas, these files are written as the invoking user.
 
 The same build by hand, after the packages are installed:
 
@@ -127,12 +137,13 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-menu`, `hikaru-theme`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
 | `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
 | `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
 | `etc/hikaru/mako/config` | mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
+| `share/hikaru/themes/` | foot, tmux, GTK, and mako theme read by `hikaru-theme` |
 | `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
 | `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
@@ -332,12 +343,14 @@ until it is available. Compiled defaults use the same bindings, layout
 `grid`, border `1`, gaps `0`, `focus-follows-mouse on`, `xkb-layout us`, and
 terminal `foot`. `focus-border` is obsolete and has no effect.
 A font line is not a compositor key. foot, wmenu, fuzzel, and mako own
-their fonts. The shipped mako config already uses JetBrainsMono Nerd Font 10.
+their fonts. `hikaru-theme` writes a foot, tmux, and GTK theme in the
+session colors; `hikaru-menu`, `hikaru-lock`, and the shipped mako config use
+the same palette ([INSTALL.md](docs/RUN/INSTALL.md), ADR 0019).
 
 | Keys | Action |
 | --- | --- |
 | Super+Return | terminal (`foot` running tmux in the sample) |
-| Super+d | launcher (`wmenu-run`) |
+| Super+d | launcher (`hikaru-menu`, wmenu in the session colors) |
 | Super+b | browser (`firefox`) |
 | Super+1..6 | switch sheet |
 | Super+Alt+1..6 | switch workspace. The sample defines four, including `research` |
@@ -455,6 +468,8 @@ installed wallpaper path.
 | Document | Subject |
 | --- | --- |
 | [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) | Start here: what Hikaru is, starting it, everyday keys |
+| [docs/RUN/INSTALL.md](docs/RUN/INSTALL.md) | What to install (package names per system), installing, updating, the session theme |
+| [docs/RUN/MODIFYING.md](docs/RUN/MODIFYING.md) | Configuring Hikaru and the programs around it; changing the source |
 | [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) | The configuration file step by step, recipes, error messages |
 | `man hikaru`, `man hikaructl`, `man 5 hikaru.conf` | Installed manual pages (`data/man/`) |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |

@@ -58,7 +58,7 @@ Default bindings:
 | Keys | Action |
 | --- | --- |
 | Super+Return | foot running tmux (`terminal`) |
-| Super+d | `wmenu-run` (`exec launcher`) |
+| Super+d | `hikaru-menu`, wmenu in the session colors (`exec launcher`) |
 | Super+b | Firefox (`exec browser`) |
 | Print | `hikaru-screenshot` |
 | XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
@@ -158,8 +158,8 @@ and no program-specific handling for them.
 
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
 `hikaru-lock`) and reply `locker-requested` unless Core lock is already not
-NORMAL. `hikaru-lock` execs waylock with init `0x000000`, input `0x202020`,
-and failure `0x8b0000`. A second wrapper exits if `pgrep -x waylock` matches.
+NORMAL. `hikaru-lock` execs waylock with init `0x1e1e2e`, input `0x313244`,
+and failure `0xf38ba8` (ADR 0019). A second wrapper exits if `pgrep -x waylock` matches.
 The compositor does not lock until an `ext-session-lock-v1` client connects
 and protected presentation is established. Core hides normal clients and
 withholds their input while locking or locked. See
@@ -258,8 +258,9 @@ waylock. `data/stasis.rune` still suspends after lock and remains the Linux
 autostart plan. Copy `data/stasis.desktop.rune` yourself when a desktop must
 not sleep. Hikaru does not pick an idle file from the chassis.
 
-Install `wbg`, `waylock`, `stasis`, and `mako` yourself. The installer does
-not pull them in.
+`sh scripts/hikaru-install --session` installs the session programs your
+repositories package ([INSTALL.md](INSTALL.md) lists them per system). Stasis
+is not among them, nor waylock and wbg where the system does not package them.
 
 ### Arch
 

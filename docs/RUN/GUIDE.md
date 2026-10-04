@@ -22,7 +22,7 @@ small programs do those things, and Hikaru starts some of them for you:
 | You want | Program | Who starts it |
 | --- | --- | --- |
 | A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
-| A program menu | `wmenu-run` | you, with Super+d |
+| A program menu | `wmenu`, through `hikaru-menu` | you, with Super+d |
 | A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
 | A wallpaper | `wbg` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
@@ -75,10 +75,13 @@ Three more tools, for later:
 
 ### 3.1 Before the first start
 
-1. Install Hikaru: see the README section "Installation".
-2. Install the terminal: `foot` and `tmux`. The samples start foot with
-   tmux inside it (section 5.1). On FreeBSD foot also needs a font:
-   `pkg install foot tmux dejavu`. On Arch: `pacman -S foot tmux`.
+1. Install Hikaru and the programs of the table above:
+   `sh scripts/hikaru-install --session --user-config` does both and applies
+   the session theme. [INSTALL.md](INSTALL.md) lists every program and its
+   package name, and how to update later.
+2. If you installed by hand: install the terminal, `foot` and `tmux`. The
+   samples start foot with tmux inside it (section 5.1). On FreeBSD foot also
+   needs a font: `pkg install foot tmux dejavu`. On Arch: `pacman -S foot tmux`.
 3. Copy the sample configuration (details in
    [CONFIGURATION.md](CONFIGURATION.md)):
 
@@ -170,7 +173,7 @@ those lines. `man hikaru` lists the defaults too.
 | Keys | What happens |
 | --- | --- |
 | Super+Return | open the terminal |
-| Super+d | program menu (`wmenu-run`) |
+| Super+d | program menu (`hikaru-menu`, which runs wmenu) |
 | Super+b | browser (`firefox`) |
 | Print | screenshot (`hikaru-screenshot`) |
 | brightness and volume keys | brighter, dimmer, louder, quieter, mute |

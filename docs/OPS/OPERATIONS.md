@@ -73,12 +73,14 @@ foot tmux firefox wmenu grim wbg waylock stasis mako wlopm tlp powertop brightne
 
 Hikaru asks clients for server-side decoration (xdg-decoration and the KDE
 protocol) and draws only a border, so foot, Qt, and GTK3 windows have no
-title bar. Hikaru does not write any client's configuration.
+title bar. The compositor does not write any client's configuration; the
+separate `hikaru-theme` helper copies a foot, tmux, and GTK theme into
+`~/.config` where the user has no file (ADR 0019).
 
-`fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
-Nerd Font are optional and are configured outside Hikaru's font parser: the
-cursor theme is `cursor-theme`, and the font is a comment for foot, wmenu,
-and fuzzel.
+`fuzzel` can replace `wmenu` (`exec launcher fuzzel`). The `catppuccin-mocha`
+cursor theme and JetBrainsMono Nerd Font are optional: the cursor theme is
+`cursor-theme`; `hikaru-theme` and `hikaru-menu` pick the first installed of
+JetBrainsMono Nerd Font, JetBrains Mono, and DejaVu Sans Mono.
 
 ## Session
 
