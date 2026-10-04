@@ -404,11 +404,19 @@ window-rule firefox title Picture-in-Picture floating
 autostart hikaru-autostart
 ```
 
-`hikaru-autostart` (part of Hikaru) starts the wallpaper (`wbg`), the idle
-timer (`stasis`) and notifications (`mako`) if they are installed. Leave this
-line as it is.
+`hikaru-autostart` (part of Hikaru) starts the wallpaper (through
+`hikaru-wallpaper`, which uses `wbg` or else `swaybg`), the idle timer
+(`stasis`) and notifications (`mako`) if they are installed. Leave this line
+as it is.
 
-- Your own wallpaper: save the picture as `~/.config/hikaru/wallpaper`.
+- Your own wallpaper: `hikaru-wallpaper ~/Pictures/beach.jpg` copies the
+  picture to `~/.config/hikaru/wallpaper` and shows it at once. Saving the
+  file there yourself works too; it shows from the next login, or after
+  `hikaru-wallpaper`.
+- No wallpaper, only the plain colour: run `hikaru-wallpaper` in a terminal.
+  It says what is missing (neither `wbg` nor `swaybg` installed, no picture)
+  or prints the program's own error. `hikaru-wallpaper --status` shows the
+  picture and program it would use.
 - Your own notification style: `~/.config/mako/config`.
 - Idle times (lock after N minutes, screen off, sleep):
   `~/.config/hikaru/stasis.rune` (copy `data/stasis.rune`, or
@@ -416,7 +424,7 @@ line as it is.
 
 To run your own list of programs instead, write a small script, put it on
 your `PATH`, and name it: `autostart my-autostart`. An absolute path is also
-accepted here.
+accepted here. Add `hikaru-wallpaper --if-none` to it to keep the wallpaper.
 
 ### 7.12 Lock screen program
 

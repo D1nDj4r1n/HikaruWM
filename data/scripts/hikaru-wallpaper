@@ -1,0 +1,177 @@
+#!/bin/sh
+# Show the wallpaper on every screen, or change it. hikaru-autostart runs
+# "hikaru-wallpaper --if-none" once per session; run it yourself in a
+# terminal to see why no wallpaper appears.
+#
+# The image is the first that exists of HIKARU_WALLPAPER,
+# ~/.config/hikaru/wallpaper, HIKARU_INSTALLED_WALLPAPER (set by Hikaru), and
+# share/hikaru/wallpapers/hikaru-main.png beside the hikaru on PATH.
+# The program is wbg, else swaybg (-m fill); both keep the image's aspect
+# ratio and fill the screen. Hikaru draws only its background colour itself.
+#
+# HIKARU_WALLPAPER_WAIT (seconds, default 1) is how long a started program
+# must stay up to count as working; tests set it to 0 to skip the wait.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: hikaru-wallpaper [FILE | --status | --stop | --if-none | --help]
+
+  (nothing)   start the wallpaper again on every screen
+  FILE        use FILE from now on: it is copied to ~/.config/hikaru/wallpaper
+              and shown at once
+  --status    say which image and program would be used, and whether one runs
+  --stop      stop the wallpaper started here (the background colour shows)
+  --if-none   start only when no wbg or swaybg is running (used by
+              hikaru-autostart)
+
+Needs wbg or swaybg; docs/RUN/INSTALL.md has the package names.
+EOF
+}
+
+say() {
+    printf 'hikaru-wallpaper: %s\n' "$*" >&2
+}
+
+config_home=${XDG_CONFIG_HOME:-${HOME:-}/.config}
+
+installed_beside_hikaru() {
+    hikaru_bin=$(command -v hikaru 2>/dev/null || true)
+    case "$hikaru_bin" in
+        */*) ;;
+        *) return 1 ;;
+    esac
+    share=$(CDPATH='' cd -- "${hikaru_bin%/*}/../share/hikaru/wallpapers" 2>/dev/null && pwd) || return 1
+    [ -f "$share/hikaru-main.png" ] || return 1
+    printf '%s\n' "$share/hikaru-main.png"
+}
+
+resolve_image() {
+    for candidate in "${HIKARU_WALLPAPER:-}" "$config_home/hikaru/wallpaper" \
+            "${HIKARU_INSTALLED_WALLPAPER:-}"; do
+        if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    installed_beside_hikaru
+}
+
+resolve_program() {
+    for program in wbg swaybg; do
+        if command -v "$program" >/dev/null 2>&1; then
+            printf '%s\n' "$program"
+            return 0
+        fi
+    done
+    return 1
+}
+
+state_dir() {
+    [ -n "${XDG_RUNTIME_DIR:-}" ] || { say "XDG_RUNTIME_DIR is not set; run this inside the Hikaru session"; exit 1; }
+    printf '%s\n' "$XDG_RUNTIME_DIR"
+}
+
+pid_file() {
+    display=${WAYLAND_DISPLAY:-none}
+    printf '%s/hikaru-wallpaper-%s.pid\n' "$(state_dir)" "${display##*/}"
+}
+
+# The pid in our file, when that process is still one of the two programs.
+running_pid() {
+    file=$(pid_file)
+    [ -f "$file" ] || return 1
+    read -r pid < "$file" || return 1
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    kill -0 "$pid" 2>/dev/null || return 1
+    case "$(ps -p "$pid" -o comm= 2>/dev/null)" in
+        *wbg*|*swaybg*) printf '%s\n' "$pid" ;;
+        *) return 1 ;;
+    esac
+}
+
+other_running() {
+    command -v pgrep >/dev/null 2>&1 || return 1
+    pgrep -x wbg >/dev/null 2>&1 || pgrep -x swaybg >/dev/null 2>&1
+}
+
+stop() {
+    if pid=$(running_pid); then
+        kill "$pid" 2>/dev/null || true
+        say "stopped the wallpaper (pid $pid)"
+    fi
+    rm -f "$(pid_file)"
+}
+
+start() {
+    [ -n "${WAYLAND_DISPLAY:-}" ] || { say "WAYLAND_DISPLAY is not set; run this inside the Hikaru session"; exit 1; }
+    if ! image=$(resolve_image); then
+        say "no image: save one as $config_home/hikaru/wallpaper, or reinstall Hikaru for hikaru-main.png"
+        exit 1
+    fi
+    if ! program=$(resolve_program); then
+        say "neither wbg nor swaybg is installed; install one of them (see docs/RUN/INSTALL.md)"
+        exit 1
+    fi
+    stop >/dev/null 2>&1
+    log=$(state_dir)/hikaru-wallpaper.log
+    # nohup keeps it alive when the terminal it was started from closes.
+    detach=
+    command -v nohup >/dev/null 2>&1 && detach='nohup'
+    case "$program" in
+        wbg) $detach wbg "$image" > "$log" 2>&1 < /dev/null & ;;
+        swaybg) $detach swaybg -m fill -i "$image" > "$log" 2>&1 < /dev/null & ;;
+    esac
+    pid=$!
+    printf '%s\n' "$pid" > "$(pid_file)"
+    wait_seconds=${HIKARU_WALLPAPER_WAIT:-1}
+    if [ "$wait_seconds" != 0 ]; then
+        sleep "$wait_seconds"
+        if ! kill -0 "$pid" 2>/dev/null; then
+            say "$program stopped at once; its messages:"
+            sed 's/^/  /' "$log" >&2
+            rm -f "$(pid_file)"
+            exit 1
+        fi
+    fi
+    say "$program shows $image"
+}
+
+case "${1:-}" in
+    --help|-h)
+        usage
+        ;;
+    --status)
+        if image=$(resolve_image); then echo "image: $image"; else echo "image: none found"; fi
+        if program=$(resolve_program); then echo "program: $program"; else echo "program: none (install wbg or swaybg)"; fi
+        if pid=$(running_pid); then echo "running: pid $pid"; else echo "running: no"; fi
+        ;;
+    --stop)
+        stop
+        ;;
+    --if-none)
+        if other_running; then
+            say "a wallpaper program is already running"
+        else
+            start
+        fi
+        ;;
+    -*)
+        say "unknown option: $1 (see --help)"
+        exit 2
+        ;;
+    '')
+        start
+        ;;
+    *)
+        [ -f "$1" ] && [ -r "$1" ] || { say "cannot read $1"; exit 1; }
+        mkdir -p -- "$config_home/hikaru"
+        if [ "$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")" != "$config_home/hikaru/wallpaper" ]; then
+            cp -- "$1" "$config_home/hikaru/wallpaper"
+        fi
+        say "saved as $config_home/hikaru/wallpaper"
+        start
+        ;;
+esac

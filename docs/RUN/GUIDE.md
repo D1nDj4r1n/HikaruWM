@@ -24,7 +24,7 @@ small programs do those things, and Hikaru starts some of them for you:
 | A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
 | A program menu | `wmenu`, through `hikaru-menu` | you, with Super+d |
 | A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
-| A wallpaper | `wbg` | `hikaru-autostart` when Hikaru starts |
+| A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
 | Lock and sleep when idle | `stasis` | `hikaru-autostart` |
 
@@ -133,7 +133,8 @@ A display manager such as Ly can start Hikaru too: the session is called
 
 ### 3.3 What you see
 
-A plain dark background (or the wallpaper, if `wbg` is installed). There is
+The wallpaper (or a plain dark background when neither `wbg` nor `swaybg` is
+installed: run `hikaru-wallpaper` in a terminal to see why). There is
 no bar and no menu. That is normal. Press **Super+Return**: a terminal
 opens. Press **Super+d**: the program menu appears at the top (if `wmenu` is
 installed). Type `firefox` and press Return.

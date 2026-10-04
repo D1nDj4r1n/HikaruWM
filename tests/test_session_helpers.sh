@@ -11,7 +11,7 @@ official_size=$(wc -c < "$official_wallpaper")
 test "$official_size" -gt 1000000
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-mkdir -p "$root/bin" "$root/config/hikaru"
+mkdir -p "$root/bin" "$root/bin-swaybg" "$root/config/hikaru" "$root/run"
 
 wait_for_file() {
     path=$1
@@ -61,11 +61,19 @@ cat > "$root/bin/mako" <<'EOF'
 printf '%s\n' "$*" > "$HIKARU_MAKO_OUT"
 exit 0
 EOF
-chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako"
+cat > "$root/bin-swaybg/swaybg" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" > "$HIKARU_SWAYBG_OUT"
+exit 0
+EOF
+chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako" "$root/bin-swaybg/swaybg"
 # The autostart helper finds the official wallpaper beside the hikaru on PATH.
 # This stub has no share/ beside it, so an installed Hikaru cannot leak in.
 printf '#!/bin/sh\nexit 0\n' > "$root/bin/hikaru"
 chmod 755 "$root/bin/hikaru"
+# Some cases run with only these directories on PATH; hikaru-wallpaper
+# removes its pid file with rm.
+ln -s "$(command -v rm)" "$root/bin/rm"
 
 # Isolate from host/CI environment (GitHub runners may export INVOCATION_ID).
 unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_MAKO_CONF HIKARU_PGREP_MATCH INVOCATION_ID
@@ -92,6 +100,9 @@ PATH="/nonexistent" "$lock_helper" && exit 1
 
 unset HIKARU_PGREP_MATCH
 export WAYLAND_DISPLAY=wayland-test
+export XDG_RUNTIME_DIR=$root/run
+export HIKARU_WALLPAPER_WAIT=0
+export HIKARU_SWAYBG_OUT=$root/swaybg-out
 export HIKARU_WBG_OUT=$root/wbg-out
 export HIKARU_STASIS_OUT=$root/stasis-out
 export HIKARU_UWSM_OUT=$root/uwsm-out
@@ -155,15 +166,25 @@ done
 printf 'image\n' > "$root/config/hikaru/wallpaper"
 rm -f "$root/wbg-out"
 PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/nowbg-err"
-grep -q 'wbg is unavailable' "$root/nowbg-err"
+grep -q 'neither wbg nor swaybg is installed' "$root/nowbg-err"
+grep -q 'Run hikaru-wallpaper to see why' "$root/nowbg-err"
 grep -q 'mako is unavailable' "$root/nowbg-err"
+test ! -e "$root/wbg-out"
+
+# Without wbg, swaybg shows the same image, filling the screen.
+ln -s "$root/bin-swaybg/swaybg" "$root/bin-nowbg/swaybg"
+ln -s "$root/bin/rm" "$root/bin-nowbg/rm"
+rm -f "$root/swaybg-out"
+PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/swaybg-err"
+wait_for_file "$root/swaybg-out"
+test "$(cat "$root/swaybg-out")" = "-m fill -i $root/config/hikaru/wallpaper"
 test ! -e "$root/wbg-out"
 
 export HIKARU_PGREP_MATCH="wbg stasis"
 rm -f "$root/wbg-out" "$root/stasis-out"
 printf 'image\n' > "$root/config/hikaru/wallpaper"
 "$autostart_helper" 2>"$root/skip-err"
-grep -q 'wbg is already running' "$root/skip-err"
+grep -q 'a wallpaper program is already running' "$root/skip-err"
 grep -q 'stasis is already running' "$root/skip-err"
 test ! -e "$root/wbg-out"
 test ! -e "$root/stasis-out"
@@ -213,3 +234,40 @@ rm -f "$root/mako-out"
 grep -q 'mako is already running' "$root/mako-skip"
 test ! -e "$root/mako-out"
 unset HIKARU_PGREP_MATCH
+
+# hikaru-wallpaper itself: status, a new image, and a program that dies.
+wallpaper_helper=${autostart_helper%/*}/hikaru-wallpaper
+printf 'image\n' > "$root/config/hikaru/wallpaper"
+"$wallpaper_helper" --stop 2>/dev/null
+test ! -e "$root/run/hikaru-wallpaper-wayland-test.pid"
+"$wallpaper_helper" --status > "$root/wp-status"
+grep -qx "image: $root/config/hikaru/wallpaper" "$root/wp-status"
+grep -qx 'program: wbg' "$root/wp-status"
+grep -qx 'running: no' "$root/wp-status"
+
+printf 'new\n' > "$root/new.png"
+rm -f "$root/wbg-out"
+"$wallpaper_helper" "$root/new.png" 2>"$root/wp-new"
+wait_for_file "$root/wbg-out"
+test "$(cat "$root/wbg-out")" = "$root/config/hikaru/wallpaper"
+test "$(cat "$root/config/hikaru/wallpaper")" = new
+grep -q 'wbg shows' "$root/wp-new"
+
+mkdir -p "$root/bin-dying"
+cat > "$root/bin-dying/wbg" <<'STUB'
+#!/bin/sh
+echo "cannot open the image" >&2
+exit 1
+STUB
+chmod 755 "$root/bin-dying/wbg"
+if PATH="$root/bin-dying:$PATH" HIKARU_WALLPAPER_WAIT=1 "$wallpaper_helper" 2>"$root/wp-dying"; then
+    echo "a wallpaper program that exits at once must be reported" >&2
+    exit 1
+fi
+grep -q 'wbg stopped at once' "$root/wp-dying"
+grep -q 'cannot open the image' "$root/wp-dying"
+test ! -e "$root/run/hikaru-wallpaper-wayland-test.pid"
+
+"$wallpaper_helper" --bogus 2>/dev/null && exit 1
+"$wallpaper_helper" "$root/missing.png" 2>/dev/null && exit 1
+"$wallpaper_helper" --help | grep -q 'Usage: hikaru-wallpaper'

@@ -56,7 +56,7 @@ Every setting, with recipes and error messages, is in
 | thicker borders, gaps, colours | `border 3`, `gap-inner 8`, `color-focused #a6e3a1` | 7.8 |
 | fewer sheets, another first layout | `sheets 4`, `layout split` | 7.9 |
 | a program always on one workspace | `window-rule firefox workspace web` | 7.10 |
-| my own wallpaper | save it as `~/.config/hikaru/wallpaper` | 7.11 |
+| my own wallpaper | nothing: run `hikaru-wallpaper ~/Pictures/beach.jpg` | 7.11 |
 | another lock screen | `locker NAME` (one program, no arguments) | 7.12 |
 | warmer colours at night | `night-light on` | 7.13 |
 
@@ -82,7 +82,7 @@ exec foot -e nvim "$HOME/notes.md"
 | tmux | `~/.config/tmux/tmux.conf` | `tmux source-file ~/.config/tmux/tmux.conf` |
 | Notifications | `~/.config/mako/config` (`hikaru-theme mako` copies Hikaru's) | `makoctl reload` |
 | Idle: lock, screen off, sleep | `~/.config/hikaru/stasis.rune` | log out and in |
-| Wallpaper | `~/.config/hikaru/wallpaper` | log out and in |
+| Wallpaper | `~/.config/hikaru/wallpaper` | `hikaru-wallpaper` |
 | Menu colours and font | a copy of `hikaru-menu` named in `exec launcher` | next Super+d |
 | Lock colours | a copy of `hikaru-lock` named in `locker` | next lock |
 | GTK and Firefox dark mode | `~/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | restart the program |

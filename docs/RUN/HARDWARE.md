@@ -36,7 +36,7 @@ The terminal is the sample's foot running tmux.
 10. [ ] Workspace switch (`Super+Alt+1` / `Super+Alt+2` in the sample config) is immediate and does not slide the desktop
 11. [ ] Fullscreen a tiled window, then leave fullscreen: it returns to the grid, not to a stored fullscreen rectangle. Maximize and unmaximize do the same
 12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
-13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`) shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
+13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`), or `swaybg -m fill` where wbg is not installed, shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
 14. [ ] No client-drawn titlebar or window buttons on foot, a Qt application, and a GTK3 application (KDE server-decoration). A GTK4/libadwaita header bar and the Firefox tab strip may remain. Floating and tiled GTK3 and GTK4 windows have square corners and no drop shadow (ADR 0018)
 15. [ ] The sample `border 2` draws a frame and does not shrink the window on each commit. Set `border 0`, reload, and confirm the frame is gone, then restore `border 2`
 16. [ ] A stationary floating window does not change size across repeated identical client commits
@@ -143,8 +143,8 @@ only in a nested session that must not suspend the host.
 - [ ] TTY `dbus-run-session hikaru` still starts
 - [ ] Optional: greetd + tuigreet starts `uwsm start -- hikaru.desktop` after review
 - [ ] Optional: Ly lists Hikaru after `hikaru-ly-session` and a ly restart from another TTY
-- [ ] wbg shows the local wallpaper or the compositor background if missing
-- [ ] Clean logout tears down Stasis and wbg
+- [ ] wbg or swaybg shows the local wallpaper, or the compositor background if missing; `hikaru-wallpaper` then names the cause
+- [ ] Clean logout tears down Stasis and wbg or swaybg
 - [ ] Failed compositor startup returns to TTY; greetd is not the only path
 
 ## Session gaps
