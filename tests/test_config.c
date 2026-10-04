@@ -67,7 +67,7 @@ static void test_defaults_and_parse(void) {
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
     assert(config.command_count == 9);
-    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(strcmp(config.commands[0].argv[0], "hikaru-menu") == 0);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
     assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
     assert(strcmp(config.commands[3].argv[0], "brightnessctl") == 0);
@@ -588,7 +588,7 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_TERMINAL);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
-    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(strcmp(config.commands[0].argv[0], "hikaru-menu") == 0);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_b, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 1);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);

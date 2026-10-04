@@ -168,6 +168,8 @@ test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('layer shell and controlled screencopy', test_desktop, args: [hikaru_runtime], timeout: 30)
 
+test('session theme helpers', find_program('sh'),
+  args: [files('test_themes.sh')])
 test('screenshot helper', find_program('sh'),
   args: [files('test_screenshot.sh'), meson.project_source_root() / 'data/scripts/hikaru-screenshot'])
 test('suspend refuses an unlocked session', find_program('sh'),

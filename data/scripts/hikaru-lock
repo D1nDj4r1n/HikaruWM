@@ -1,5 +1,7 @@
 #!/bin/sh
-# Launch waylock with Hikaru lock colors. One instance only.
+# Launch waylock with Hikaru lock colors (Catppuccin Mocha: base before
+# input, surface0 while typing, red after a wrong password; ADR 0019).
+# One instance only.
 # Do not use -fork-on-lock: Stasis 1.6 tracks a foreground locker, and Hikaru
 # reaps compositor-spawned locker PIDs. Process exit is not an unlock.
 # The compositor stays locked if waylock dies.
@@ -15,4 +17,4 @@ if command -v pgrep >/dev/null 2>&1 && pgrep -x waylock >/dev/null 2>&1; then
     exit 0
 fi
 
-exec waylock -init-color 0x000000 -input-color 0x202020 -fail-color 0x8b0000 "$@"
+exec waylock -init-color 0x1e1e2e -input-color 0x313244 -fail-color 0xf38ba8 "$@"

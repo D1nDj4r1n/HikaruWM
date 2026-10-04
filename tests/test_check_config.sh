@@ -28,7 +28,7 @@ grep -q 'no configuration file found' "$root/out"
 printf 'terminal sh\nlocker sh\n' > "$root/home/.config/hikaru/hikaru.conf"
 check
 grep -qx "$root/home/.config/hikaru/hikaru.conf: OK" "$root/out"
-# sh exists; the compiled exec defaults (wmenu-run, firefox, ...) may not.
+# sh exists; the compiled exec defaults (firefox, wpctl, ...) may not.
 # A bare "! cmd" never stops a set -e script; fail explicitly.
 if grep -q "terminal program\|locker program" "$root/err"; then
     echo "--check reported an existing terminal or locker as missing" >&2

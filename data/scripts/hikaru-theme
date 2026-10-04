@@ -1,0 +1,204 @@
+#!/bin/sh
+# Copy Hikaru's session theme (Catppuccin Mocha, the palette of Hikaru's own
+# colors) into the user's configuration. A file the user already has is left
+# alone unless --force is given, and then it is kept as a backup first.
+# Nothing here runs as root or touches files outside the user's config.
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: hikaru-theme [--dry-run] [--force] [APP...]
+
+Copy Hikaru's theme into your configuration. APP is one of:
+
+  foot   ~/.config/foot/foot.ini, checked with foot --check-config and
+         adapted to the installed foot version and fonts
+  tmux   ~/.config/tmux/tmux.conf (skipped while ~/.tmux.conf exists)
+  gtk    ~/.config/gtk-3.0/settings.ini and ~/.config/gtk-4.0/settings.ini,
+         and the color-scheme setting through gsettings when it is "default"
+  mako   ~/.config/mako/config (without it, hikaru-autostart already uses
+         Hikaru's installed copy; copy it only to edit it)
+
+Without APP: foot, tmux, and gtk.
+
+  --dry-run   say what would be written; write nothing
+  --force     replace an existing file; it is first renamed to
+              FILE.hikaru-backup-YYYYmmdd-HHMMSS
+  --help      show this text
+
+HIKARU_THEME_DIR overrides where the theme files are read from.
+EOF
+}
+
+say() {
+    printf 'hikaru-theme: %s\n' "$*"
+}
+
+dry=0
+force=0
+apps=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) dry=1 ;;
+        --force) force=1 ;;
+        --help|-h) usage; exit 0 ;;
+        foot|tmux|gtk|mako) apps="$apps $1" ;;
+        *) say "unknown argument: $1 (see --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+[ -n "$apps" ] || apps="foot tmux gtk"
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+theme_dir=
+for candidate in "${HIKARU_THEME_DIR:-}" "$script_dir/../share/hikaru/themes" "$script_dir/../themes"; do
+    if [ -n "$candidate" ] && [ -f "$candidate/foot.ini" ]; then
+        theme_dir=$(CDPATH= cd -- "$candidate" && pwd)
+        break
+    fi
+done
+if [ -z "$theme_dir" ]; then
+    say "theme files not found; set HIKARU_THEME_DIR to the themes directory" >&2
+    exit 1
+fi
+# The installed tree keeps mako's theme with the others; a checkout keeps it
+# in data/mako.
+mako_source=$theme_dir/mako.conf
+[ -f "$mako_source" ] || mako_source=$theme_dir/../mako/config
+
+[ -n "${HOME:-}" ] || { say "HOME is not set" >&2; exit 1; }
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+work=$(mktemp -d "${TMPDIR:-/tmp}/hikaru-theme.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+status=0
+
+# True, after saying so, when the user's file stays as it is.
+keep_existing() {
+    if { [ -e "$1" ] || [ -L "$1" ]; } && [ "$force" -eq 0 ]; then
+        say "leaving your $1 (use --force to replace it)"
+        return 0
+    fi
+    return 1
+}
+
+# Write $1 (a prepared file) to $2 unless $2 exists, or with --force after
+# keeping the old one.
+place() {
+    source=$1
+    dest=$2
+    keep_existing "$dest" && return 0
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+        backup="$dest.hikaru-backup-$(date +%Y%m%d-%H%M%S)"
+        if [ "$dry" -eq 1 ]; then
+            say "would keep $dest as $backup"
+        else
+            mv -- "$dest" "$backup"
+            say "kept your old file as $backup"
+        fi
+    fi
+    if [ "$dry" -eq 1 ]; then
+        say "would write $dest"
+        return 0
+    fi
+    mkdir -p -- "$(dirname -- "$dest")"
+    cp -- "$source" "$dest"
+    chmod 0644 "$dest"
+    say "wrote $dest"
+}
+
+# The first installed of the preferred families; foot needs a monospace face.
+foot_family() {
+    if command -v fc-list >/dev/null 2>&1; then
+        for family in "JetBrainsMono Nerd Font" "JetBrains Mono" "DejaVu Sans Mono"; do
+            if fc-list -q "$family"; then
+                printf '%s\n' "$family"
+                return
+            fi
+        done
+    fi
+    printf 'monospace\n'
+}
+
+foot_accepts() {
+    foot --check-config --config="$1" >"$work/foot-check" 2>&1
+}
+
+# Current foot (1.27) names the color section [colors-dark] and keeps the
+# cursor color in it. foot 1.25 calls the section [colors]; 1.21 and 1.16 also
+# want the cursor color as [cursor] color=. Each level is checked with the
+# installed foot, so the version numbers are not needed here.
+foot_variant() {
+    awk -v level="$1" '
+        level >= 1 && $0 == "[colors-dark]" { print "[colors]"; colors = 1; next }
+        /^\[/ { colors = ($0 == "[colors]" || $0 == "[colors-dark]") }
+        level >= 2 && colors && /^cursor=/ { next }
+        { print }
+        level >= 2 && $0 == "[cursor]" { print "color=" cursor }
+    ' cursor="$(sed -n 's/^cursor=//p' "$work/foot.ini")" "$work/foot.ini"
+}
+
+install_foot() {
+    keep_existing "$config_home/foot/foot.ini" && return 0
+    family=$(foot_family)
+    sed "s/^font=JetBrainsMono Nerd Font:/font=$family:/" "$theme_dir/foot.ini" > "$work/foot.ini"
+    [ "$family" = "JetBrainsMono Nerd Font" ] || say "foot font: $family (JetBrainsMono Nerd Font is not installed)"
+    if ! command -v foot >/dev/null 2>&1; then
+        say "foot is not installed; writing the theme for current foot. Check it later with foot --check-config"
+        place "$work/foot.ini" "$config_home/foot/foot.ini"
+        return 0
+    fi
+    for level in 0 1 2; do
+        foot_variant "$level" > "$work/foot-candidate.ini"
+        if foot_accepts "$work/foot-candidate.ini"; then
+            [ "$level" -eq 0 ] || say "foot theme adapted to this older foot (level $level)"
+            place "$work/foot-candidate.ini" "$config_home/foot/foot.ini"
+            return 0
+        fi
+    done
+    say "foot rejected the theme; nothing was written:" >&2
+    sed 's/^/  /' "$work/foot-check" >&2
+    status=1
+}
+
+install_tmux() {
+    if [ -e "$HOME/.tmux.conf" ]; then
+        say "leaving tmux alone: tmux reads your $HOME/.tmux.conf first"
+        return 0
+    fi
+    place "$theme_dir/tmux.conf" "$config_home/tmux/tmux.conf"
+}
+
+install_gtk() {
+    place "$theme_dir/gtk.ini" "$config_home/gtk-3.0/settings.ini"
+    place "$theme_dir/gtk.ini" "$config_home/gtk-4.0/settings.ini"
+    command -v gsettings >/dev/null 2>&1 || return 0
+    current=$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null) || return 0
+    if [ "$current" != "'default'" ]; then
+        say "leaving color-scheme $current"
+    elif [ "$dry" -eq 1 ]; then
+        say "would set color-scheme to prefer-dark"
+    elif gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null; then
+        say "set color-scheme to prefer-dark (was default)"
+    else
+        say "could not set color-scheme; run it inside the session: gsettings set org.gnome.desktop.interface color-scheme prefer-dark"
+    fi
+}
+
+install_mako() {
+    if [ ! -f "$mako_source" ]; then
+        say "mako theme not found next to $theme_dir" >&2
+        status=1
+        return 0
+    fi
+    place "$mako_source" "$config_home/mako/config"
+}
+
+for app in $apps; do
+    case "$app" in
+        foot) install_foot ;;
+        tmux) install_tmux ;;
+        gtk) install_gtk ;;
+        mako) install_mako ;;
+    esac
+done
+exit "$status"

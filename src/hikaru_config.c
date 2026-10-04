@@ -126,7 +126,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->night_light_from = 20 * 60;
     config->night_light_to = 6 * 60;
     config->night_light_temperature = 4000;
-    const char *launcher[] = {"wmenu-run"};
+    const char *launcher[] = {"hikaru-menu"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
     const char *brighter[] = {"brightnessctl", "set", "+5%"};

@@ -25,7 +25,9 @@ is launched, which is not lock confirmation.
   Emit `unlocked` only after returning to NORMAL. Hide the global from
   security-context clients. Do not advertise other Hyprland protocols.
 - Default locker is `hikaru-lock`, a wrapper that execs waylock with
-  init `0x000000`, input `0x202020`, failure `0x8b0000`. Do not pass
+  init `0x000000`, input `0x202020`, failure `0x8b0000` (colors superseded
+  by [ADR 0019](0019-SESSION-THEME.md): `0x1e1e2e`, `0x313244`,
+  `0xf38ba8`). Do not pass
   `-fork-on-lock`; Hikaru reaps the locker PID. Skip compositor locker spawn
   unless Core lock is NORMAL. `pgrep -x waylock` skips a second wrapper.
 - Primary startup is `autostart hikaru-autostart` after `WAYLAND_DISPLAY`.
