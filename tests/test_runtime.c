@@ -1668,6 +1668,10 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 400, .y = 0 });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.drag_entered && second.drag_offer != NULL);
+    /* data_enter answers with accept and set_actions. When the roundtrip's
+     * done came with the enter, those requests are still in the client's
+     * buffer; deliver them before the release, or wlroots cancels the drag. */
+    assert(wl_display_roundtrip(second_display) >= 0);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
