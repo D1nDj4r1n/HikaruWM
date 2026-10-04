@@ -215,6 +215,12 @@ those lines. `man hikaru` lists the defaults too.
 | Super+] / Super+[ | send this window to the next / previous monitor |
 | Super+Ctrl+] / Super+Ctrl+[ | move the keyboard to the next / previous monitor |
 
+To see and change the monitors, run `hikaru-outputs` in a terminal: it lists
+each one with its size, refresh rate, rotation, and whether it stands
+landscape or portrait. `hikaru-outputs identify` shows each monitor's name
+on that monitor, and `hikaru-outputs set NAME ...` changes it (CONFIGURATION.md
+7.7).
+
 ### 4.5 Session
 
 | Keys | What happens |
@@ -352,7 +358,8 @@ Run these in a terminal inside Hikaru.
 | --- | --- |
 | `hikaructl state` | short summary: lock state, mode, how many windows, workspaces ... |
 | `hikaructl views` | every window with its workspace, sheet and group |
-| `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size and scale |
+| `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size, refresh rate, rotation, orientation, scale, make and model (`hikaru-outputs` shows the same as a table) |
+| `hikaructl modes` | the sizes and refresh rates each monitor offers |
 | `hikaructl input` | keyboards, mice, touchpads and their names |
 | `hikaructl reload` | read the configuration file again |
 | `hikaructl lock` | lock the screen |

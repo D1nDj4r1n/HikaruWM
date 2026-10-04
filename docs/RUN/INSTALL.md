@@ -132,7 +132,7 @@ Installed files (prefix `/usr/local`):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | the compositor and its control client |
-| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
+| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
 | `etc/hikaru/hikaru.conf`, `stasis.rune`, `mako/config` | samples used when you have no file of your own |
 | `share/hikaru/themes/` | `foot.ini`, `tmux.conf`, `gtk.ini`, `mako.conf` |
 | `share/hikaru/wallpapers/hikaru-main.png` | the wallpaper |

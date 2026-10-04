@@ -124,6 +124,23 @@ static void test_ipc_commands(void) {
     assert(hikaru_state_add_output(&state, "HEADLESS-2", 1024, 768));
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "outputs", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "enabled=1") != NULL);
+    /* Refresh, rotation, and orientation come from Core; a rotated 1024x768
+     * panel stands as a portrait. Make and model need the output adapter. */
+    state.outputs[1].refresh_mhz = 59951;
+    state.outputs[1].transform = HIKARU_TRANSFORM_270;
+    snprintf(state.outputs[1].serial, sizeof(state.outputs[1].serial), "AB 12");
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "outputs", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, " refresh=59.951 transform=270 orientation=portrait ") != NULL);
+    assert(strstr(reply, " transform=normal orientation=landscape ") != NULL);
+    assert(strstr(reply, " make= model= serial=AB%2012 physical=0x0mm\n") != NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted outputs", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "serial=[redacted]") != NULL && strstr(reply, "AB%2012") == NULL);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "modes", reply, sizeof(reply));
+    assert(result > 0 && strstr(reply, "modes output=1 name=HEADLESS-2 count=0 listed=0\n") != NULL);
+    assert(strstr(reply, "\nOK\n") != NULL && strstr(reply, "mode output=") == NULL);
+    state.outputs[1].refresh_mhz = 0;
+    state.outputs[1].transform = HIKARU_TRANSFORM_NORMAL;
+    state.outputs[1].serial[0] = '\0';
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "output-disable 1", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "OK output-disable id=1") != NULL);
     assert(state.outputs[1].state == HIKARU_OUTPUT_DISABLED);

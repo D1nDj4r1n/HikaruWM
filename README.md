@@ -137,7 +137,7 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-menu`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-menu`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
 | `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
 | `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
 | `etc/hikaru/mako/config` | mako appearance |
@@ -382,7 +382,10 @@ output DP-1 transform 90 position 0,0 workspace development
 output HDMI-A-1 mode 2560x1440@144 position 1080,0 workspace default
 ```
 
-`DP-1` is the connector name from `hikaructl outputs`. A line for one name
+`DP-1` is the connector name from `hikaructl outputs` or `hikaru-outputs`,
+which also lists refresh rate, rotation, orientation, make and model, shows
+each name on its screen (`identify`), and writes checked `output` lines
+(`set`; ADR 0021). A line for one name
 replaces `output *` rather than merging fields. `serial` matches that panel
 after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard

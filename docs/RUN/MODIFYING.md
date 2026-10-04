@@ -52,7 +52,8 @@ Every setting, with recipes and error messages, is in
 | change what Super+d starts | `exec launcher fuzzel` | 7.4 |
 | my keyboard layout | `xkb-layout pl` | 7.5 |
 | touchpad behaviour | `tap-to-click off`, `natural-scroll off` | 7.6 |
-| a second monitor on the left | `output HDMI-A-1 position 0,0` and `output eDP-1 position 1920,0` (names: `hikaructl outputs`) | 7.7 |
+| a second monitor on the left | nothing: run `hikaru-outputs set HDMI-A-1 left-of eDP-1` | 7.7 |
+| a monitor turned on its side | nothing: run `hikaru-outputs set DP-1 portrait` | 7.7 |
 | thicker borders, gaps, colours | `border 3`, `gap-inner 8`, `color-focused #a6e3a1` | 7.8 |
 | fewer sheets, another first layout | `sheets 4`, `layout split` | 7.9 |
 | a program always on one workspace | `window-rule firefox workspace web` | 7.10 |

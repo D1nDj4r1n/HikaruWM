@@ -58,8 +58,29 @@ Lock phase, input mode, and the number of clients, views, outputs,
 workspaces, sheets, groups and marks.
 .TP
 .B outputs
-Each output: identifier, name, mode, scale, workspace, layout position and
-frame counters.
+Each output: identifier, name, mode, scale, workspace, layout position,
+frame counters, refresh rate in hertz
+.RI ( refresh= ),
+rotation
+.RI ( transform= ,
+the words of
+.BR hikaru.conf (5)),
+.I orientation=
+.RB ( landscape ", " portrait ", " square ;
+the mode after rotation), adaptive sync wanted and supported, and the
+monitor's make, model, serial number and physical size in millimetres as
+the monitor reports them (empty or 0 when it does not).
+.B \-\-redact
+hides the make, model and serial.
+.TP
+.B modes
+For each output a
+.I modes
+line with its name and the number of modes, then one
+.I mode
+line per mode: size, refresh rate, and whether it is the preferred and the
+current one.
+A virtual or nested output has none.
 .TP
 .BR views ", " focus
 Each window with its workspace, sheet, group, geometry and visibility;
@@ -186,4 +207,5 @@ hikaructl output\-power off
 .fi
 .SH SEE ALSO
 .BR hikaru (1),
+.BR hikaru\-outputs ,
 .BR hikaru.conf (5)

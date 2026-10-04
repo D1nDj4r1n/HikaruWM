@@ -15,7 +15,7 @@ sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
 for page in man1/hikaru.1 man1/hikaructl.1 man5/hikaru.conf.5; do
     test -f "$prefix/share/man/$page" || { echo "missing $prefix/share/man/$page"; exit 1; }
 done
-for helper in hikaru-menu hikaru-theme hikaru-wallpaper hikaru-lock; do
+for helper in hikaru-menu hikaru-theme hikaru-wallpaper hikaru-outputs hikaru-lock; do
     test -x "$prefix/bin/$helper" || { echo "missing $prefix/bin/$helper"; exit 1; }
 done
 for file in foot.ini tmux.conf gtk.ini mako.conf; do

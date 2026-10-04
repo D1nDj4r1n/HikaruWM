@@ -379,7 +379,8 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-ly-session',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-menu',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-theme',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-wallpaper'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-wallpaper',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-outputs'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'

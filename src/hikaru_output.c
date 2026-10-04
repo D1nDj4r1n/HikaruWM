@@ -5,6 +5,7 @@
 #include "hikaru_config.h"
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,59 @@ struct hikaru_output_binding *hikaru_output_binding_from_id(
         }
     }
     return NULL;
+}
+
+static void copy_hardware_text(char *destination, size_t size, const char *source) {
+    snprintf(destination, size, "%s", source != NULL ? source : "");
+}
+
+bool hikaru_output_hardware_info(struct hikaru_output_adapter *adapter, int output_id,
+        struct hikaru_output_hardware *info) {
+    if (adapter == NULL || info == NULL) {
+        return false;
+    }
+    const struct hikaru_output_binding *binding = hikaru_output_binding_from_id(adapter, output_id);
+    if (binding == NULL || binding->output == NULL) {
+        return false;
+    }
+    const struct wlr_output *output = binding->output;
+    *info = (struct hikaru_output_hardware){
+        .physical_width_mm = output->phys_width > 0 ? output->phys_width : 0,
+        .physical_height_mm = output->phys_height > 0 ? output->phys_height : 0,
+        .adaptive_sync_supported = output->adaptive_sync_supported
+    };
+    copy_hardware_text(info->make, sizeof(info->make), output->make);
+    copy_hardware_text(info->model, sizeof(info->model), output->model);
+    return true;
+}
+
+int hikaru_output_mode_list(struct hikaru_output_adapter *adapter, int output_id,
+        struct hikaru_output_mode_info *modes, int capacity) {
+    if (adapter == NULL || (modes == NULL && capacity > 0)) {
+        return -1;
+    }
+    const struct hikaru_output_binding *binding = hikaru_output_binding_from_id(adapter, output_id);
+    if (binding == NULL || binding->output == NULL) {
+        return -1;
+    }
+    int count = 0;
+    const struct wlr_output_mode *mode;
+    wl_list_for_each(mode, &binding->output->modes, link) {
+        if (count < capacity) {
+            modes[count] = (struct hikaru_output_mode_info){
+                .width = mode->width,
+                .height = mode->height,
+                .refresh_mhz = mode->refresh,
+                .preferred = mode->preferred,
+                .current = mode == binding->output->current_mode
+            };
+        }
+        if (count == INT_MAX) {
+            break;
+        }
+        count += 1;
+    }
+    return count;
 }
 
 struct hikaru_output_binding *hikaru_output_binding_from_wlr(

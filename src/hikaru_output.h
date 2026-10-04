@@ -85,6 +85,34 @@ struct hikaru_output_binding *hikaru_output_binding_from_id(
     struct hikaru_output_adapter *adapter, int output_id);
 struct hikaru_output_binding *hikaru_output_binding_from_wlr(
     struct hikaru_output_adapter *adapter, struct wlr_output *output);
+
+/* What a monitor says about itself (EDID), copied for read-only inspection.
+ * Empty strings and zero sizes mean the backend did not report them. */
+#define HIKARU_OUTPUT_HARDWARE_TEXT_LEN 64
+struct hikaru_output_hardware {
+    char make[HIKARU_OUTPUT_HARDWARE_TEXT_LEN];
+    char model[HIKARU_OUTPUT_HARDWARE_TEXT_LEN];
+    int physical_width_mm;
+    int physical_height_mm;
+    bool adaptive_sync_supported;
+};
+bool hikaru_output_hardware_info(struct hikaru_output_adapter *adapter, int output_id,
+    struct hikaru_output_hardware *info);
+
+/* The modes the monitor advertises, in the backend's order. A monitor (or a
+ * headless or nested output) without a mode list reports none. */
+#define HIKARU_OUTPUT_MAX_MODES 256
+struct hikaru_output_mode_info {
+    int width;
+    int height;
+    int refresh_mhz;
+    bool preferred;
+    bool current;
+};
+/* Fills up to capacity modes and returns how many the output has in total
+ * (which may exceed capacity), or -1 for an unknown output. */
+int hikaru_output_mode_list(struct hikaru_output_adapter *adapter, int output_id,
+    struct hikaru_output_mode_info *modes, int capacity);
 bool hikaru_output_reconcile(struct hikaru_output_adapter *adapter,
     const struct hikaru_change_set *changes);
 void hikaru_output_sync_lock(struct hikaru_output_adapter *adapter);
