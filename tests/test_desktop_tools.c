@@ -282,6 +282,21 @@ int main(int argc, char **argv) {
     dispatch_until(display, &client.copied);
     assert(!client.failed);
 
+    /* Nothing changed since the first capture. The compositor must still
+     * commit a frame for this one, or grim waits until the screen changes. */
+    client.buffer_info = false;
+    client.buffer_done = false;
+    client.copied = false;
+    client.failed = false;
+    struct zwlr_screencopy_frame_v1 *still =
+        zwlr_screencopy_manager_v1_capture_output(client.screencopy, 0, client.output);
+    assert(zwlr_screencopy_frame_v1_add_listener(still, &frame_listener, &client) == 0);
+    dispatch_until(display, &client.buffer_done);
+    zwlr_screencopy_frame_v1_copy(still, capture);
+    dispatch_until(display, &client.copied);
+    assert(!client.failed);
+    zwlr_screencopy_frame_v1_destroy(still);
+
     client.buffer_info = false;
     client.buffer_done = false;
     client.copied = false;
