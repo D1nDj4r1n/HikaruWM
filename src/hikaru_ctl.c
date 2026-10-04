@@ -155,12 +155,16 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (snprintf(generated, sizeof(generated), "%s/hikaru-%s.sock", runtime, display) >= (int)sizeof(generated)) {
+            fprintf(stderr, "hikaructl: control socket path is too long\n");
             return 1;
         }
         path = generated;
     }
     const int64_t started = now_ms();
-    if (started < 0) return 1;
+    if (started < 0) {
+        perror("hikaructl: clock");
+        return 1;
+    }
     const int64_t deadline = started + HIKARU_CTL_TIMEOUT_MS;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) {
@@ -169,6 +173,7 @@ int main(int argc, char **argv) {
     }
     struct sockaddr_un address = { .sun_family = AF_UNIX };
     if (strlen(path) >= sizeof(address.sun_path)) {
+        fprintf(stderr, "hikaructl: control socket path is too long: %s\n", path);
         close(fd);
         return 1;
     }

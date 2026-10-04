@@ -113,6 +113,17 @@ class ControlClientTests(unittest.TestCase):
         result = self.exchange([b"OK\n"], redact=True)
         self.assertEqual(result.returncode, 0)
 
+    def test_overlong_socket_path_is_reported(self):
+        long_path = "/tmp/" + "h" * 200 + "/control.sock"
+        result = subprocess.run([BINARY, "--socket", long_path, "state"],
+                                capture_output=True, timeout=5, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"control socket path is too long", result.stderr)
+        result = subprocess.run([BINARY, "state"], capture_output=True, timeout=5, check=False,
+                                env={"XDG_RUNTIME_DIR": "/tmp/" + "r" * 300, "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"control socket path is too long", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

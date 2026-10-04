@@ -227,6 +227,19 @@ int main(int argc, char **argv) {
         }
     }
     if (got < 0) {
+        /* Say whether the client died (a missing font, library, or display)
+         * or ran without the compositor mapping its window. */
+        int early_status = 0;
+        const pid_t early = waitpid(application, &early_status, WNOHANG);
+        if (early == application && WIFEXITED(early_status)) {
+            fprintf(stderr, "Hikaru application test: the application exited with status %d before mapping\n",
+                WEXITSTATUS(early_status));
+        } else if (early == application && WIFSIGNALED(early_status)) {
+            fprintf(stderr, "Hikaru application test: the application died by signal %d before mapping\n",
+                WTERMSIG(early_status));
+        } else {
+            fprintf(stderr, "Hikaru application test: the application is running but no view mapped\n");
+        }
         kill(application, SIGKILL);
         kill(server, SIGKILL);
         phase_failed("waiting for the application to map a view");
