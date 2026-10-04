@@ -66,6 +66,11 @@ struct hikaru_surface_binding {
     struct wlr_xdg_surface *xdg;
     struct wlr_scene_tree *tree;
     struct wlr_scene_tree *content;
+    /* The window's own surfaces, without its popups: what clip_content cuts. */
+    struct wlr_scene_tree *surface_tree;
+    bool clip_enabled;
+    int clip_width;
+    int clip_height;
     struct wlr_scene_rect *border;
     struct wl_resource *content_type_resource;
     int content_pending;
@@ -157,6 +162,7 @@ bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
     binding->view_id = view_id;
     binding->tree = tree;
     binding->content = content;
+    binding->surface_tree = content;
     hikaru_shell_publish_content_type(binding);
     if (wl_list_empty(&binding->tree_destroy.link)) {
         binding->tree_destroy.notify = handle_tree_destroy;
@@ -301,8 +307,21 @@ static void hikaru_shell_raise_view_family(struct hikaru_shell_adapter *adapter,
     }
 }
 
+/* Bottom to top: Core's band (tiled, floating, fullscreen), then focus
+ * recency inside the band. Without the band, a floating window that was
+ * focused before a tiled one opened stayed under it. */
+static int64_t stack_key(struct hikaru_shell_adapter *adapter, int view_id) {
+    struct hikaru_view_presentation presentation;
+    const int index = hikaru_state_view_index_from_id(adapter->core, view_id);
+    if (index < 0 || !hikaru_state_view_presentation(adapter->core, view_id, &presentation)) {
+        return 0;
+    }
+    return ((int64_t)presentation.stack_layer << 32) | (uint32_t)adapter->core->views[index].stack_rank;
+}
+
 static void hikaru_shell_raise_stack(struct hikaru_shell_adapter *adapter) {
     int roots[HIKARU_MAX_VIEWS];
+    int64_t keys[HIKARU_MAX_VIEWS];
     int root_count = 0;
     for (int index = 0; index < adapter->core->view_count; ++index) {
         const struct hikaru_view *view = &adapter->core->views[index];
@@ -314,23 +333,21 @@ static void hikaru_shell_raise_stack(struct hikaru_shell_adapter *adapter) {
             parent_visible = view_is_presented(adapter, view->parent_view_id);
         }
         if (!parent_visible && root_count < HIKARU_MAX_VIEWS) {
+            keys[root_count] = stack_key(adapter, view->id);
             roots[root_count++] = view->id;
         }
     }
     for (int i = 1; i < root_count; ++i) {
         const int current = roots[i];
-        const int current_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, current)].stack_rank;
+        const int64_t current_key = keys[i];
         int insert = i;
-        while (insert > 0) {
-            const int previous = roots[insert - 1];
-            const int previous_rank = adapter->core->views[hikaru_state_view_index_from_id(adapter->core, previous)].stack_rank;
-            if (previous_rank <= current_rank) {
-                break;
-            }
-            roots[insert] = previous;
+        while (insert > 0 && keys[insert - 1] > current_key) {
+            roots[insert] = roots[insert - 1];
+            keys[insert] = keys[insert - 1];
             insert -= 1;
         }
         roots[insert] = current;
+        keys[insert] = current_key;
     }
     for (int index = 0; index < root_count; ++index) {
         hikaru_shell_raise_view_family(adapter, roots[index]);
@@ -607,6 +624,25 @@ static void arm_animation(struct hikaru_shell_adapter *adapter) {
     wl_event_source_timer_update(adapter->animation_timer, 16);
 }
 
+/* Cuts the window's surfaces to the size the layout gave it. The clip is in
+ * the root surface's coordinates; an xdg window's visible part starts at its
+ * window geometry, so the clip does too. Popups are not cut. */
+static void apply_content_clip(struct hikaru_surface_binding *binding) {
+    if (binding->surface_tree == NULL) {
+        return;
+    }
+    if (!binding->clip_enabled || binding->clip_width <= 0 || binding->clip_height <= 0) {
+        wlr_scene_subsurface_tree_set_clip(&binding->surface_tree->node, NULL);
+        return;
+    }
+    struct wlr_box clip = { .width = binding->clip_width, .height = binding->clip_height };
+    if (binding->xdg != NULL && xdg_is_toplevel(binding->xdg)) {
+        clip.x = binding->xdg->geometry.x;
+        clip.y = binding->xdg->geometry.y;
+    }
+    wlr_scene_subsurface_tree_set_clip(&binding->surface_tree->node, &clip);
+}
+
 static void place_view_node(struct hikaru_shell_adapter *adapter, struct hikaru_surface_binding *binding,
         int x, int y) {
     const bool was_enabled = binding->tree->node.enabled;
@@ -700,6 +736,10 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             border_inset(adapter->core, &presentation.geometry) : 0;
         const int content_width = presentation.geometry.width - border * 2;
         const int content_height = presentation.geometry.height - border * 2;
+        binding->clip_enabled = presentation.clip_content;
+        binding->clip_width = content_width;
+        binding->clip_height = content_height;
+        apply_content_clip(binding);
         if (binding->content != NULL) {
             wlr_scene_node_set_position(&binding->content->node, border, border);
             if (view != NULL) {
@@ -803,6 +843,8 @@ static void handle_tree_destroy(struct wl_listener *listener, void *data) {
     remove_listener(&binding->tree_destroy);
     binding->tree = NULL;
     binding->content = NULL;
+    binding->surface_tree = NULL;
+    binding->clip_enabled = false;
 }
 
 static void release_role(struct hikaru_surface_binding *binding) {
@@ -1038,6 +1080,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
     }
     if (binding->view_id >= 0 && binding->surface->mapped && xdg_is_toplevel(binding->xdg)) {
         const struct wlr_box geometry = binding->xdg->geometry;
+        apply_content_clip(binding);
         struct hikaru_change_set changes;
         const struct wlr_xdg_toplevel_state *current = &binding->xdg->toplevel->current;
         if (geometry.width > 0 && geometry.height > 0 &&
@@ -1285,6 +1328,16 @@ static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg
         return;
     }
     if (role == HIKARU_SURFACE_TOPLEVEL) {
+        /* wlr_scene_xdg_surface_create (wlroots 0.20 types/scene/xdg_shell.c)
+         * makes the window's subsurface tree its first and, until a popup
+         * opens, only child; popups are added after it. Clipping that child
+         * cuts the window and leaves its menus whole. */
+        if (wl_list_length(&binding->content->children) == 1) {
+            struct wlr_scene_node *first = wl_container_of(binding->content->children.next, first, link);
+            if (first->type == WLR_SCENE_NODE_TREE) {
+                binding->surface_tree = wlr_scene_tree_from_node(first);
+            }
+        }
         struct hikaru_change_set changes;
         binding->view_id = hikaru_state_manage_view(adapter->core, binding->surface_id, &changes);
         if (binding->view_id < 0) {

@@ -287,12 +287,24 @@ struct hikaru_box {
     int height;
 };
 
+/* Stacking bands, bottom to top. Inside a band, the more recently focused
+ * window is higher (stack_rank). */
+enum hikaru_stack_layer {
+    HIKARU_STACK_TILED,
+    HIKARU_STACK_FLOATING,
+    HIKARU_STACK_FULLSCREEN
+};
+
 struct hikaru_view_presentation {
     struct hikaru_box geometry;
     int output_id;
     bool visible;
     bool activated;
     unsigned tiled_edges;
+    enum hikaru_stack_layer stack_layer;
+    /* The layout chose the size: what the client draws past geometry is cut
+     * off instead of covering a neighbor. */
+    bool clip_content;
 };
 
 enum hikaru_change_flag {

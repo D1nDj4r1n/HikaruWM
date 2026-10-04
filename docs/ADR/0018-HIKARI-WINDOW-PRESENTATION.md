@@ -52,7 +52,8 @@ Xwayland connection. The owner chose foot with tmux instead.
   honour the tiled states draw square corners and no shadows. They may also
   drop their own resize handles; resizing stays with Hikaru (`resize-edge`,
   Super+r, a drag). The surface is still not cropped to its box: a client that
-  ignores the states can still draw a shadow.
+  ignores the states can still draw a shadow. (ADR 0022 now cuts tiled,
+  maximized, and fullscreen windows to their box; floating ones are not cut.)
 - One border width, `border`, for every window. Focus, urgency, and an active
   mode change only the border color. A focus change or a mode never changes a
   client's size. The compiled default is `border 1`, so focus has a visible

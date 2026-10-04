@@ -378,13 +378,15 @@ Mako is not a compositor protocol. The dismiss command is an ordinary named
 Focus left/down/up/right chooses the visible view whose presentation center is
 in that direction. It is not focus-next or focus-previous. Tiled movement swaps
 `tile_order` with the spatial tiled neighbor. Floating movement shifts stored
-geometry by 24 logical pixels and clamps it to the usable area; a window already
-against an edge does not move further. Fullscreen and maximized movement
+geometry by 24 logical pixels. It may pass the usable edge until 64 pixels of
+it remain inside (ADR 0022); when its center reaches another output it joins
+that output's shown workspace and sheet. Fullscreen and maximized movement
 return false. Up or down on a full-height tiled column returns false.
 
 `Super+r` enters resize mode and stays there. Escape returns to normal mode.
 `h`/`l` change width by 10 logical pixels and `j`/`k` change height by 10.
-Floating windows modify geometry, with a 64-pixel minimum, then clamp.
+Floating windows modify geometry, with a 64-pixel minimum, then clamp inside
+the usable area.
 Tiled windows in split layout adjust `tile_span` against the horizontal
 neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false in split:
 that layout is columns. Adaptive grid exchanges 10 logical pixels with the

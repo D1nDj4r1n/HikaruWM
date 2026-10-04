@@ -1971,6 +1971,58 @@ static void test_keyboard_navigation(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+/* ADR 0022: floating windows above tiles, tiles cut to their box, and a
+ * floating window that is not held inside one output. */
+static void test_float_layers_and_outputs(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation presentation;
+    struct hikaru_action action;
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "second"));
+    assert(hikaru_state_add_sheet(&state, 1, "main"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 1024, 768));
+    assert(hikaru_state_reassign_output_workspace(&state, 1, 1));
+    assert(hikaru_state_add_view(&state, "tiled", 0, 0));
+    assert(hikaru_state_add_view(&state, "float", 0, 0));
+    assert(hikaru_state_view_float(&state, state.views[1].id, 700, 100, 200, 120, &changes));
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
+    assert(presentation.visible && presentation.stack_layer == HIKARU_STACK_TILED && presentation.clip_content);
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.visible && presentation.stack_layer == HIKARU_STACK_FLOATING &&
+        !presentation.clip_content);
+    /* 700 + 200 runs 100 px past the 800 px output: shown where it was put,
+     * not pushed back to 600. */
+    assert(presentation.geometry.x == 700 && presentation.geometry.width == 200);
+
+    /* A keyboard step that puts its center on DP-1 moves it to DP-1's
+     * workspace in the same place on the screen, and focus goes with it. */
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MOVE_DIR, .target_id = HIKARU_DIR_RIGHT };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[1].workspace_index == 1);
+    assert(state.views[1].floating_x == 724 - 800);
+    assert(state.focus.view_index == 1 && state.focus.output_id == state.outputs[1].id);
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.visible && presentation.output_id == state.outputs[1].id);
+    assert(presentation.geometry.x == 724 && presentation.geometry.y == 100);
+
+    /* Pushed far off the layout, 64 px stay on its output. */
+    state.views[1].floating_x = 5000;
+    state.views[1].floating_y = -5000;
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.geometry.x == 800 + 1024 - 64);
+    assert(presentation.geometry.y == -120 + 64);
+
+    assert(hikaru_state_view_arrangement(&state, state.views[1].id, HIKARU_ARRANGE_FULLSCREEN, &changes));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.stack_layer == HIKARU_STACK_FULLSCREEN && presentation.clip_content);
+    assert(hikaru_state_is_valid(&state));
+}
+
 static void test_pointer_drag_and_move_mode(void) {
     hikaru_state state;
     struct hikaru_change_set changes;
@@ -1998,9 +2050,11 @@ static void test_pointer_drag_and_move_mode(void) {
     action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.mode == HIKARU_MODE_NORMAL);
-    assert(state.views[0].floating_x == 600);
+    /* It may hang over the edge; HIKARU_FLOAT_GRIP (64) pixels stay on the
+     * output to grab it again (ADR 0022). */
+    assert(state.views[0].floating_x == 736);
     assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
-    assert(presentation.geometry.x == 600);
+    assert(presentation.geometry.x == 736);
 
     tiled_order = state.views[1].tile_order;
     assert(hikaru_state_set_focus(&state, 0, 0, 1));
@@ -2060,11 +2114,11 @@ static void test_pointer_drag_and_move_mode(void) {
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
     assert(state.mode == HIKARU_MODE_NORMAL);
     assert(state.input.grab_view_id == -1);
-    assert(state.views[0].floating_x == 600);
+    assert(state.views[0].floating_x == 736);
     assert(changes.flags & HIKARU_CHANGE_MODE);
     action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 790, .y = 80 };
     assert(hikaru_state_apply_action(&state, &action, &changes));
-    assert(state.views[0].floating_x == 600);
+    assert(state.views[0].floating_x == 736);
     assert(hikaru_state_is_valid(&state));
 }
 
@@ -2320,6 +2374,7 @@ int main(void) {
     test_session_gaps();
     test_keyboard_navigation();
     test_pointer_drag_and_move_mode();
+    test_float_layers_and_outputs();
     test_session_ergonomics();
     test_review_regressions();
     hikaru_state state;

@@ -168,6 +168,14 @@ test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('layer shell and controlled screencopy', test_desktop, args: [hikaru_runtime], timeout: 30)
 
+test_window_stacking = executable('test_window_stacking', 'test_window_stacking.c',
+  screencopy_client_header, screencopy_protocol_code,
+  xdg_client_header, xdg_protocol_code,
+  c_args: posix_args + ['-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test('floating above tiles and tiles cut to their box', test_window_stacking,
+  args: [hikaru_runtime, hikaructl], timeout: 30)
+
 test('screen helper against a headless session', find_program('sh'),
   args: [
     files('test_outputs_helper.sh'),

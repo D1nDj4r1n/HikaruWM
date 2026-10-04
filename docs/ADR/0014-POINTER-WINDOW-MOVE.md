@@ -24,7 +24,8 @@ static temperature or an external client.
 
 - While move mode is active, the grabbed view is presented at its stored
   floating box, including past the usable edge. Leaving move mode clamps that
-  view back onto the output. Resize mode is unchanged. A fullscreen view
+  view back onto the output. (Superseded by ADR 0022: it stays where it was
+  dropped, with 64 pixels kept on its output.) Resize mode is unchanged. A fullscreen view
   cannot enter move mode. Leaving NORMAL lock clamps a move grab and returns
   to normal mode; pointer motion does not keep moving that view.
 - Super+left drag focuses the view under the pointer and enters move mode

@@ -40,6 +40,41 @@ static bool hikaru_view_is_hidden(const struct hikaru_state *state, const struct
 
 static void hikaru_clamp_floating(struct hikaru_state *state, struct hikaru_view *view);
 
+/* How much of a floating window stays inside its output's usable area on
+ * each axis. The rest may hang over the edge, onto a neighboring output, so
+ * the output is not a frame the window is pressed into; this much stays to
+ * grab it again (ADR 0022). */
+#define HIKARU_FLOAT_GRIP 64
+
+/* Keeps a floating box (x, y relative to the output) reachable: no larger
+ * than the usable area, and at least HIKARU_FLOAT_GRIP pixels of it (or all
+ * of a smaller window) inside it on each axis. */
+static void hikaru_float_reachable(struct hikaru_box usable, struct hikaru_box output,
+        int *x, int *y, int *width, int *height) {
+    if (*width > usable.width) {
+        *width = usable.width;
+    }
+    if (*height > usable.height) {
+        *height = usable.height;
+    }
+    const int origin_x = usable.x - output.x;
+    const int origin_y = usable.y - output.y;
+    const int grip_x = *width < HIKARU_FLOAT_GRIP ? *width : HIKARU_FLOAT_GRIP;
+    const int grip_y = *height < HIKARU_FLOAT_GRIP ? *height : HIKARU_FLOAT_GRIP;
+    if (*x > origin_x + usable.width - grip_x) {
+        *x = origin_x + usable.width - grip_x;
+    }
+    if (*x < origin_x - *width + grip_x) {
+        *x = origin_x - *width + grip_x;
+    }
+    if (*y > origin_y + usable.height - grip_y) {
+        *y = origin_y + usable.height - grip_y;
+    }
+    if (*y < origin_y - *height + grip_y) {
+        *y = origin_y - *height + grip_y;
+    }
+}
+
 static bool hikaru_boxes_overlap(struct hikaru_box a, struct hikaru_box b) {
     return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
         (int64_t)a.x < (int64_t)b.x + b.width && (int64_t)b.x < (int64_t)a.x + a.width &&
@@ -1727,8 +1762,8 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
     }
     /* Recorded client min/max do not resize neighboring tiles. A client whose
      * minimum exceeds this rectangle stays on the sheet and stays focusable.
-     * The surface is not cropped. A client that ignores the configure may
-     * paint outside the rectangle; that is not an overlapping layout. */
+     * What it draws past the rectangle is cut off (clip_content), so it never
+     * covers a neighbor (ADR 0022). */
     (void)output_index;
     return true;
 }
@@ -1852,7 +1887,9 @@ static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         return false;
     }
     const struct hikaru_view *view = &state->views[index];
-    *presentation = (struct hikaru_view_presentation){ .output_id = -1 };
+    *presentation = (struct hikaru_view_presentation){
+        .output_id = -1, .stack_layer = HIKARU_STACK_TILED, .clip_content = true
+    };
     if (state->lock != HIKARU_LOCK_NORMAL) {
         return true;
     }
@@ -1892,6 +1929,7 @@ static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         if (index != fullscreen) {
             return true;
         }
+        presentation->stack_layer = HIKARU_STACK_FULLSCREEN;
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
@@ -1943,27 +1981,10 @@ static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         /* A move grab follows the pointer. Clamping here pins a large window
          * and makes the mouse drag look stuck. Drop clamps on the way out. */
         if (!tracking) {
-            if (width > usable.width) {
-                width = usable.width;
-            }
-            if (height > usable.height) {
-                height = usable.height;
-            }
-            const int origin_x = usable.x - output_geometry.x;
-            const int origin_y = usable.y - output_geometry.y;
-            if (x < origin_x) {
-                x = origin_x;
-            }
-            if (y < origin_y) {
-                y = origin_y;
-            }
-            if (x + width > origin_x + usable.width) {
-                x = origin_x + usable.width - width;
-            }
-            if (y + height > origin_y + usable.height) {
-                y = origin_y + usable.height - height;
-            }
+            hikaru_float_reachable(usable, output_geometry, &x, &y, &width, &height);
         }
+        presentation->stack_layer = HIKARU_STACK_FLOATING;
+        presentation->clip_content = false;
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = (struct hikaru_box){
@@ -2570,6 +2591,63 @@ static void hikaru_clamp_floating(struct hikaru_state *state, struct hikaru_view
     view->height = height;
 }
 
+/* Where a moved floating window rests: as presented (hikaru_float_reachable),
+ * so the stored box and the screen agree. */
+static void hikaru_settle_floating(struct hikaru_state *state, struct hikaru_view *view) {
+    const int output_index = hikaru_output_for_workspace(state, view->workspace_index, state->focus.output_id);
+    struct hikaru_box output;
+    if (output_index < 0 || !hikaru_state_output_geometry(state, state->outputs[output_index].id, &output)) {
+        return;
+    }
+    const struct hikaru_box usable = hikaru_usable_area(state, output, output_index);
+    int width = view->width > 0 ? view->width : 640;
+    int height = view->height > 0 ? view->height : 480;
+    hikaru_float_reachable(usable, output, &view->floating_x, &view->floating_y, &width, &height);
+    view->width = width;
+    view->height = height;
+}
+
+/* A floating window whose center a keyboard move put on another output
+ * joins that output's shown workspace and sheet, keeping its place on the
+ * screen. Returns true when it moved. */
+static bool hikaru_float_follow_center(struct hikaru_state *state, int view_index) {
+    struct hikaru_view *view = &state->views[view_index];
+    const int from = hikaru_output_for_workspace(state, view->workspace_index, state->focus.output_id);
+    struct hikaru_box output;
+    if (from < 0 || !hikaru_state_output_geometry(state, state->outputs[from].id, &output)) {
+        return false;
+    }
+    const int width = view->width > 0 ? view->width : 640;
+    const int height = view->height > 0 ? view->height : 480;
+    const int64_t center_x = (int64_t)output.x + view->floating_x + width / 2;
+    const int64_t center_y = (int64_t)output.y + view->floating_y + height / 2;
+    for (int index = 0; index < state->output_count; ++index) {
+        struct hikaru_box other;
+        if (index == from || !hikaru_state_output_geometry(state, state->outputs[index].id, &other) ||
+            center_x < other.x || center_y < other.y ||
+            center_x >= (int64_t)other.x + other.width || center_y >= (int64_t)other.y + other.height) {
+            continue;
+        }
+        const int workspace = state->outputs[index].workspace_index;
+        if (workspace < 0 || workspace >= state->workspace_count || workspace == view->workspace_index) {
+            return false;
+        }
+        const int sheet = hikaru_active_sheet_for_workspace(state, workspace);
+        if (sheet < 0) {
+            return false;
+        }
+        view->floating_x += output.x - other.x;
+        view->floating_y += output.y - other.y;
+        view->workspace_index = workspace;
+        view->sheet_index = sheet;
+        if (state->focus.view_index == view_index) {
+            hikaru_state_set_focus(state, workspace, sheet, view_index);
+        }
+        return true;
+    }
+    return false;
+}
+
 static bool hikaru_resize_split_width(struct hikaru_state *state, int view_index, bool grow) {
     struct hikaru_view *view = &state->views[view_index];
     if (view->arrangement != HIKARU_ARRANGE_TILED ||
@@ -2883,6 +2961,9 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         view->floating_x += dx;
         view->floating_y += dy;
         view->floating_valid = true;
+        if (hikaru_float_follow_center(state, state->focus.view_index)) {
+            changes->flags |= HIKARU_CHANGE_FOCUS;
+        }
         hikaru_begin_grab(state, view);
         changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE;
         return true;
@@ -3791,8 +3872,11 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
             else if (direction == HIKARU_DIR_RIGHT) view->floating_x += step;
             else if (direction == HIKARU_DIR_UP) view->floating_y -= step;
             else view->floating_y += step;
-            hikaru_clamp_floating(state, view);
             changes->flags = HIKARU_CHANGE_VIEWS;
+            if (hikaru_float_follow_center(state, state->focus.view_index)) {
+                changes->flags |= HIKARU_CHANGE_FOCUS;
+            }
+            hikaru_settle_floating(state, view);
             return true;
         }
         const int neighbor = hikaru_spatial_neighbor(state, state->focus.view_index, direction, true, true);
@@ -4782,7 +4866,7 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
                 const int grab = hikaru_state_view_index_from_id(state, state->input.grab_view_id);
                 if (grab >= 0 && (state->views[grab].arrangement == HIKARU_ARRANGE_FLOATING ||
                         state->views[grab].parent_view_id >= 0)) {
-                    hikaru_clamp_floating(state, &state->views[grab]);
+                    hikaru_settle_floating(state, &state->views[grab]);
                 }
             }
             state->input.grab_view_id = -1;
@@ -4849,7 +4933,7 @@ bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mo
             const int grab = hikaru_state_view_index_from_id(state, state->input.grab_view_id);
             if (grab >= 0 && (state->views[grab].arrangement == HIKARU_ARRANGE_FLOATING ||
                     state->views[grab].parent_view_id >= 0)) {
-                hikaru_clamp_floating(state, &state->views[grab]);
+                hikaru_settle_floating(state, &state->views[grab]);
             }
         }
         state->input.grab_view_id = -1;

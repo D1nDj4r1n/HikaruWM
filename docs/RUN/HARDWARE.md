@@ -169,7 +169,8 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] `blur dim` only changes unfocused window opacity
 - [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
 - [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
-- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; Escape drops it inside the output
+- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; past the screen edge it hangs over, its middle on the next monitor moves it there; Escape drops it where it is
+- [ ] A floating window opened before a tiled one stays above it after Super+s; Firefox or a GTK window in a narrow tile is cut at the tile edge and does not cover its neighbour; its menus are not cut (ADR 0022)
 - [ ] Set `focus-follows-mouse on` (the daily sample is `off`): moving the pointer onto a window focuses it, and a held button does not. Restore `off` afterward
 - [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 

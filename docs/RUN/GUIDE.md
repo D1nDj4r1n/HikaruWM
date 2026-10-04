@@ -253,8 +253,18 @@ grid (default)       split                stack / full         scroll
   others slide off the edges.
 
 A **floating** window ignores the layout: it keeps its own size and
-position and lies on top. Dialogs (save, open, settings) are usually
-floating. Super+s makes any window floating or tiled again.
+position and lies above every tiled window (a fullscreen window still covers
+it). Dialogs (save, open, settings) are usually floating. Super+s makes any
+window floating or tiled again. A floating window may hang over the edge of
+the screen, also onto the next monitor; a strip of it always stays on its own
+screen so you can grab it again. Moving it with the keys (Super+Shift+h/l, or
+Super+Shift+r then h/l) until its middle is on the other monitor moves it
+there.
+
+A tiled window always stays inside its tile. A program that cannot be made
+that small (a browser with a large minimum width) is cut at the tile edge
+instead of covering its neighbour; make the tile wider, or the window
+floating, to see the rest.
 
 On a very wide monitor (wider than 16:9) a single window is not stretched:
 it is a 16:9 column in the middle. Fullscreen still uses the whole screen.

@@ -75,7 +75,7 @@ Default bindings:
 | Super+Ctrl+1..6 | Move the focused view to that workspace |
 | Super+r | Resize mode |
 | Super+Shift+r | Move mode. `h`/`j`/`k`/`l` slide the focused view as floating and do not swap tiles |
-| Super+left drag | Drag the view under the pointer. Release drops it and clamps it onto the output |
+| Super+left drag | Drag the view under the pointer. Release drops it where it is; it may hang over the screen edge or onto the next monitor (64 px stay on its screen) |
 | Super+minus | Toggle the scratchpad |
 | Super+o | Workspace overview |
 | Super+u | Focus the next urgent view, including one on another workspace |
