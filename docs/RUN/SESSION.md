@@ -8,9 +8,11 @@ Hikaru is a compositor: seats, outputs, views, workspaces, sheets, groups,
 marks, lock, and a local control socket. Launchers, bars, notification
 daemons, and terminals are external programs.
 
-Ghostty is the intended daily terminal and the primary compatibility target.
-It is not a Hikaru dependency. If `ghostty` is absent, change the `terminal`
-key to another unqualified command name.
+The daily terminal is foot running tmux (`terminal foot -e tmux new-session
+-A -s main` in both samples). Neither is a Hikaru dependency; the compiled
+default is plain `foot`. `terminal` takes a program and literal arguments.
+xterm is a commented alternative that needs XWayland
+([ADR 0018](../ADR/0018-HIKARI-WINDOW-PRESENTATION.md)).
 
 ## Configuration
 
@@ -28,13 +30,14 @@ Useful keys: `terminal`, `locker`, `exec`, `autostart`, `xkb-layout`,
 `natural-scroll`, `disable-while-typing`, `middle-emulation`,
 `pointer-accel`, `pointer-accel-profile`, `click-method`, `drag-lock`,
 `scroll-factor`, `shortcuts-inhibit`, `window-rule`, `output` (including
-`serial` and `adaptive-sync`), `focus-border`, `resize-edge`, `animation-ms`,
+`serial` and `adaptive-sync`), `resize-edge`, `animation-ms`,
 `allow-tearing`, `blur`, `gamma-temperature`, `gesture`, and `input`.
 
 Commands are unqualified names plus literal arguments. A font line is not a
-configuration key. Ghostty, wmenu, fuzzel, and mako own their fonts. The
+configuration key. foot, wmenu, fuzzel, and mako own their fonts. The
 shipped mako config already uses JetBrainsMono Nerd Font 10. Hikaru does not
-write Ghostty's configuration. Keyboard layout, variant, and options reload
+write foot's or tmux's configuration. `focus-border` is obsolete: it still
+parses and has no effect. Keyboard layout, variant, and options reload
 when the keymap builds. A name that does not build is rejected and the
 running session stays unchanged.
 
@@ -54,8 +57,8 @@ Default bindings:
 
 | Keys | Action |
 | --- | --- |
-| Super+Return | Ghostty (`terminal`) |
-| Super+d | `wmenu-run` (`exec launcher`) |
+| Super+Return | foot running tmux (`terminal`) |
+| Super+d | `hikaru-menu`, wmenu in the session colors (`exec launcher`) |
 | Super+b | Firefox (`exec browser`) |
 | Print | `hikaru-screenshot` |
 | XF86MonBrightnessUp / Down | `brightnessctl set +5%` / `5%-` |
@@ -148,15 +151,15 @@ bind Super+d exec launcher
 A missing executable is logged and is not replaced with another program.
 Super+e is unbound. Add another `exec` name and `bind` in the configuration
 file when a further program should start from a key. Terminal programs,
-including Yazi, are started from Ghostty. Hikaru has no file-manager binding
+including Yazi, are started from the terminal. Hikaru has no file-manager binding
 and no program-specific handling for them.
 
 ## Locking
 
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
 `hikaru-lock`) and reply `locker-requested` unless Core lock is already not
-NORMAL. `hikaru-lock` execs waylock with init `0x000000`, input `0x202020`,
-and failure `0x8b0000`. A second wrapper exits if `pgrep -x waylock` matches.
+NORMAL. `hikaru-lock` execs waylock with init `0x1e1e2e`, input `0x313244`,
+and failure `0xf38ba8` (ADR 0019). A second wrapper exits if `pgrep -x waylock` matches.
 The compositor does not lock until an `ext-session-lock-v1` client connects
 and protected presentation is established. Core hides normal clients and
 withholds their input while locking or locked. See
@@ -199,10 +202,11 @@ optional helpers in [data/scripts](../../data/scripts):
   again. Mako is a layer-shell client, so a lock hides it with the other
   layers. Hikaru does not speak `org.freedesktop.Notifications` and does not
   draw a notification. A missing `mako` is a log line.
-- Ghostty may still draw its own frame. The optional user setting is
-  `window-decoration = none`. Hikaru does not edit Ghostty's configuration.
-  Server-side decoration negotiation does not remove a GTK header bar or
-  browser chrome.
+- Hikaru requests server-side decoration through xdg-decoration and the
+  KDE server-decoration protocol, and draws only the border, so Qt and GTK3
+  windows have no title bar. It does not remove a GTK4 header bar or browser
+  chrome. Every window is configured tiled on all edges, so toolkits draw
+  square corners and no shadows (ADR 0018).
 - `hikaru-suspend` runs `systemctl suspend` only when `hikaructl security`
   already contains `lock=locked`. It does not poll or request the locker.
 
@@ -254,8 +258,9 @@ waylock. `data/stasis.rune` still suspends after lock and remains the Linux
 autostart plan. Copy `data/stasis.desktop.rune` yourself when a desktop must
 not sleep. Hikaru does not pick an idle file from the chassis.
 
-Install `wbg`, `waylock`, `stasis`, and `mako` yourself. The installer does
-not pull them in.
+`sh scripts/hikaru-install --session` installs the session programs your
+repositories package ([INSTALL.md](INSTALL.md) lists them per system). Stasis
+is not among them, nor waylock and wbg where the system does not package them.
 
 ### Arch
 
@@ -265,7 +270,7 @@ sh scripts/hikaru-install --user-config --ly
 ```
 
 Build packages include `wlroots0.20` via `pacman -S --needed`. `--user-config`
-copies `data/hikaru.conf` (`xkb-layout eu`, terminal `ghostty`,
+copies `data/hikaru.conf` (`xkb-layout eu`, terminal foot with tmux,
 `brightnessctl`, `wpctl`) and `data/stasis.rune`. Restart ly from another TTY
 after `--ly`.
 
@@ -291,7 +296,7 @@ sh scripts/hikaru-install --user-config --ly
 ```
 
 The script requests `wlroots0.20-devel`. The config copy is the Linux sample.
-Install `wbg`, `waylock`, `stasis`, `mako`, and `ghostty` (or change
+Install `wbg`, `waylock`, `stasis`, `mako`, `foot`, and `tmux` (or change
 `terminal`) with the Void packages that provide those names. Restart ly
 yourself after `--ly`.
 
@@ -347,8 +352,8 @@ trying Hikaru.
 
 Headless tests cover configuration, directional layout, resize, layer shell,
 SHM screencopy, output-power IPC, helper arguments, logind adapter init, and
-the suspend helper's refusal while unlocked. They do not record Ghostty or
-Firefox interactive use, physical hotplug, lid close, suspend/resume, GPU
+the suspend helper's refusal while unlocked. They do not record foot, tmux,
+or Firefox interactive use, physical hotplug, lid close, suspend/resume, GPU
 scanout, or battery measurements. waylock, wbg, Stasis, and wlopm were not
 installed on the development host. Tiled vertical resize is not implemented.
 Do not treat this tree as a certified daily driver, and do not claim it uses
@@ -399,11 +404,11 @@ outer terminal, point only the test command at the printed display:
 ```sh
 HIKARU_TEST_DISPLAY=wayland-N
 WAYLAND_DISPLAY="$HIKARU_TEST_DISPLAY" ./build/src/hikaructl state
-env -u DISPLAY WAYLAND_DISPLAY="$HIKARU_TEST_DISPLAY" ghostty
+env -u DISPLAY WAYLAND_DISPLAY="$HIKARU_TEST_DISPLAY" foot
 ```
 
 Replace `wayland-N` with the observed value. `state` should report valid Core;
-Ghostty must appear in Hikaru. Launch Neovim there, open a second terminal, and
+foot must appear in Hikaru. Launch Neovim there, open a second terminal, and
 use a dedicated disposable Firefox profile so an existing parent Firefox process
 does not absorb the launch. Do not use a private working browser profile for
 crash tests. Never copy an untrusted title/content dump into a shell.

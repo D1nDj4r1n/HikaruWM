@@ -17,7 +17,7 @@ jobs:
             git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
             xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm \
-            foot weston ttf-dejavu mandoc
+            foot tmux weston ttf-dejavu mandoc
           pkg-config --modversion wlroots-0.20
           pkg-config --exists 'wlroots-0.20 >= 0.20.2'
           pkg-config --exists 'wlroots-0.20 < 0.21'
@@ -27,6 +27,10 @@ jobs:
           command -v xterm
           command -v xclip
       - uses: actions/checkout@v5
+      - name: Session package names exist in the Arch repositories
+        run: |
+          # docs/RUN/INSTALL.md and hikaru-install --session name these.
+          pacman -Si $(sh scripts/hikaru-install --list-session-packages) > /dev/null
       - name: Native Wayland build and tests
         run: |
           sh .github/ci/build-and-test.sh "Arch native" build/wlroots020 \

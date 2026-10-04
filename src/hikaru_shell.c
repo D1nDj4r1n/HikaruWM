@@ -38,6 +38,7 @@
 #include <wlr/util/box.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
@@ -447,11 +448,11 @@ static void content_manager_bind(struct wl_client *client, void *data, uint32_t 
     wl_resource_set_implementation(object, &content_manager_impl, adapter, NULL);
 }
 
-static int border_inset(const struct hikaru_state *state, bool focused, const struct hikaru_box *geometry) {
+static int border_inset(const struct hikaru_state *state, const struct hikaru_box *geometry) {
     if (geometry == NULL) {
         return 0;
     }
-    return hikaru_border_inset_for(state, focused, geometry->width, geometry->height);
+    return hikaru_border_inset(state, geometry->width, geometry->height);
 }
 
 static void color_components(struct hikaru_color color, float out[4]) {
@@ -696,7 +697,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         }
         place_view_node(adapter, binding, presentation.geometry.x, presentation.geometry.y);
         const int border = view != NULL && xdg_is_toplevel(binding->xdg) ?
-            border_inset(adapter->core, presentation.activated, &presentation.geometry) : 0;
+            border_inset(adapter->core, &presentation.geometry) : 0;
         const int content_width = presentation.geometry.width - border * 2;
         const int content_height = presentation.geometry.height - border * 2;
         if (binding->content != NULL) {
@@ -731,10 +732,19 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
 #ifdef HIKARU_HAS_XWAYLAND
         struct wlr_xwayland_surface *xsurface = binding->surface != NULL ?
             wlr_xwayland_surface_try_from_wlr_surface(binding->surface) : NULL;
-        if (xsurface != NULL && view != NULL) {
-            wlr_xwayland_surface_configure(xsurface,
-                (int16_t)(presentation.geometry.x + border), (int16_t)(presentation.geometry.y + border),
-                (uint16_t)content_width, (uint16_t)content_height);
+        /* An override-redirect window (a menu, a tooltip) places itself; the
+         * window manager must not configure or restack it. Configuring it to
+         * a hidden view's empty geometry kept it from ever showing, and
+         * wlroots asserts on restacking it. */
+        if (xsurface != NULL && view != NULL && xsurface->override_redirect) {
+            wlr_xwayland_surface_activate(xsurface, presentation.activated);
+        } else if (xsurface != NULL && view != NULL) {
+            /* X has no empty windows: an unmapped view keeps its own size. */
+            if (content_width > 0 && content_height > 0) {
+                wlr_xwayland_surface_configure(xsurface,
+                    (int16_t)(presentation.geometry.x + border), (int16_t)(presentation.geometry.y + border),
+                    (uint16_t)content_width, (uint16_t)content_height);
+            }
             wlr_xwayland_surface_activate(xsurface, presentation.activated);
             const bool maximized = view->arrangement == HIKARU_ARRANGE_MAXIMIZED;
             wlr_xwayland_surface_set_maximized(xsurface, maximized, maximized);
@@ -964,7 +974,7 @@ static void configure_popup(struct hikaru_surface_binding *binding) {
     }
     struct hikaru_box output;
     if (hikaru_state_output_geometry(binding->adapter->core, presentation.output_id, &output)) {
-        const int border = border_inset(binding->adapter->core, presentation.activated, &presentation.geometry);
+        const int border = border_inset(binding->adapter->core, &presentation.geometry);
         const struct wlr_box bounds = {
             .x = output.x - (presentation.geometry.x + border),
             .y = output.y - (presentation.geometry.y + border),
@@ -1017,7 +1027,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
                     WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
             }
             if (hikaru_state_view_presentation(binding->adapter->core, binding->view_id, &presentation)) {
-                const int border = border_inset(binding->adapter->core, presentation.activated, &presentation.geometry);
+                const int border = border_inset(binding->adapter->core, &presentation.geometry);
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
                     presentation.geometry.width - border * 2, presentation.geometry.height - border * 2);
             }
@@ -1223,6 +1233,16 @@ static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg
     if (xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
         role = HIKARU_SURFACE_TOPLEVEL;
     } else if (xdg->role == WLR_XDG_SURFACE_ROLE_POPUP) {
+        /* A layer-shell popup has no parent until zwlr_layer_surface_v1
+         * get_popup gives it one; wlroots rejects its commit before that.
+         * Destroying it here would leave that request a dead popup. */
+        if (xdg->popup->parent == NULL) {
+            return;
+        }
+        if (hikaru_shell_is_layer_surface(adapter, xdg->popup->parent)) {
+            hikaru_shell_layer_popup(adapter, xdg->popup);
+            return;
+        }
         struct hikaru_surface_binding *parent_binding = find_surface(adapter, xdg->popup->parent);
         if (parent_binding == NULL || parent_binding->content == NULL) {
             wlr_xdg_popup_destroy(xdg->popup);
@@ -1747,7 +1767,7 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
             if (binding->view_id >= 0 &&
                 hikaru_state_view_presentation(adapter->core, binding->view_id, &presentation) &&
                 presentation.visible) {
-                const int border = border_inset(adapter->core, presentation.activated, &presentation.geometry);
+                const int border = border_inset(adapter->core, &presentation.geometry);
                 origin_x += border;
                 origin_y += border;
             }
@@ -2061,6 +2081,14 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
         adapter, content_manager_bind);
     adapter->security_context = wlr_security_context_manager_v1_create(display);
     adapter->decorations = wlr_xdg_decoration_manager_v1_create(display);
+    /* Server-side decoration means no client title bar; Hikaru draws only the
+     * border. Qt reads xdg-decoration, GTK3 only this older KDE protocol, and
+     * GTK4 always draws its own. wlroots marks this one obsolete (ADR 0018). */
+    adapter->server_decorations = wlr_server_decoration_manager_create(display);
+    if (adapter->server_decorations != NULL) {
+        wlr_server_decoration_manager_set_default_mode(adapter->server_decorations,
+            WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+    }
     adapter->activation = wlr_xdg_activation_v1_create(display);
     adapter->constraints = wlr_pointer_constraints_v1_create(display);
     adapter->relative_pointer = wlr_relative_pointer_manager_v1_create(display);
@@ -2072,7 +2100,8 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->cursor_shape = wlr_cursor_shape_manager_v1_create(display, 1);
     adapter->input_method_manager = wlr_input_method_manager_v2_create(display);
     adapter->tablet_manager = wlr_tablet_v2_create(display);
-    if (adapter->decorations == NULL || adapter->activation == NULL || adapter->constraints == NULL ||
+    if (adapter->decorations == NULL || adapter->server_decorations == NULL ||
+        adapter->activation == NULL || adapter->constraints == NULL ||
         adapter->relative_pointer == NULL || adapter->shortcuts == NULL || adapter->idle == NULL ||
         adapter->idle_inhibit == NULL || adapter->gestures == NULL || adapter->text_input == NULL ||
         adapter->cursor_shape == NULL || adapter->input_method_manager == NULL ||

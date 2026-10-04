@@ -4,6 +4,9 @@ hikaru \- keyboard-first Wayland compositor
 .SH SYNOPSIS
 .B hikaru
 .RB [ \-\-help | \-\-version ]
+.br
+.B hikaru \-\-check
+.RI [ file ]
 .SH DESCRIPTION
 .B hikaru
 is a small Wayland compositor built on wlroots 0.20.
@@ -34,6 +37,20 @@ Print a short usage message and exit.
 .TP
 .B \-\-version
 Print the version and exit.
+.TP
+.BI \-\-check " \fR[\fPfile\fR]\fP"
+Validate the configuration file that a session would read, or
+.IR file ,
+and exit.
+The file is parsed as at startup and its keyboard layout is built; no
+display or device is opened.
+Errors name the file and line and exit with status 1.
+Programs named by the file that are not on
+.B PATH
+are reported as warnings.
+Without a file, the search described in
+.BR hikaru.conf (5)
+is used.
 .PP
 Any other argument is an error.
 .SH CONFIGURATION
@@ -53,7 +70,9 @@ These apply when the configuration file contains no
 line.
 .TP
 .B Super+Return
-Start the terminal.
+Start the terminal
+.RB ( foot ;
+the samples run tmux in it).
 .TP
 .BR Super+d ", " Super+b
 Start the launcher and the browser
@@ -226,7 +245,9 @@ and
 .B SIGTERM
 stop the session cleanly.
 .SH EXIT STATUS
-0 after a requested stop.
+0 after a requested stop, or when
+.B \-\-check
+finds no error.
 1 when startup fails, the configuration is invalid, or the backend or
 renderer is lost.
 .SH SEE ALSO

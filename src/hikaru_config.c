@@ -44,6 +44,44 @@ static void set_color(struct hikaru_color *color, uint8_t red, uint8_t green, ui
     color->b = blue;
 }
 
+static bool token_ok(const char *token);
+
+/* Splits a program and its literal arguments into command. Every word must
+ * pass token_ok: no path, no shell syntax. */
+static bool parse_command(char *cursor, struct hikaru_exec *command) {
+    command->argc = 0;
+    while (isspace((unsigned char)*cursor)) {
+        cursor += 1;
+    }
+    while (*cursor != '\0') {
+        if (command->argc >= HIKARU_MAX_ARGV) {
+            return false;
+        }
+        char *token = cursor;
+        while (*cursor != '\0' && !isspace((unsigned char)*cursor)) {
+            cursor += 1;
+        }
+        if (*cursor != '\0') {
+            *cursor++ = '\0';
+            while (isspace((unsigned char)*cursor)) {
+                cursor += 1;
+            }
+        }
+        if (!token_ok(token)) {
+            return false;
+        }
+        hikaru_copy(command->argv[command->argc], HIKARU_ARGV_LEN, token);
+        command->argc += 1;
+    }
+    return command->argc > 0;
+}
+
+static void set_terminal(struct hikaru_config *config, const struct hikaru_exec *command) {
+    config->terminal_command = *command;
+    hikaru_copy(config->terminal_command.name, sizeof(config->terminal_command.name), "terminal");
+    hikaru_copy(config->terminal, sizeof(config->terminal), command->argv[0]);
+}
+
 static bool add_exec(struct hikaru_config *config, const char *name, const char *const *argv, int argc) {
     if (config->command_count >= HIKARU_MAX_COMMANDS || argc < 1 || argc > HIKARU_MAX_ARGV) {
         return false;
@@ -60,7 +98,8 @@ static bool add_exec(struct hikaru_config *config, const char *name, const char 
 
 void hikaru_config_defaults(struct hikaru_config *config) {
     memset(config, 0, sizeof(*config));
-    hikaru_copy(config->terminal, sizeof(config->terminal), "ghostty");
+    const struct hikaru_exec terminal = { .argv = {"foot"}, .argc = 1 };
+    set_terminal(config, &terminal);
     hikaru_copy(config->locker, sizeof(config->locker), "hikaru-lock");
     hikaru_copy(config->xkb_layout, sizeof(config->xkb_layout), "us");
     config->cursor_size = 24;
@@ -72,14 +111,14 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->natural_scroll = true;
     config->disable_while_typing = true;
     config->middle_emulation = true;
-    /* Gaps and border stay 0 until a configuration file sets them. Colors are
-     * Catppuccin Mocha so a later border width has a defined palette. */
+    /* A one-pixel border on every window, gaps 0. Focus shows only as the
+     * border color (ADR 0018). Colors are Catppuccin Mocha. */
     set_color(&config->appearance.background, 0x1e, 0x1e, 0x2e);
     set_color(&config->appearance.focused, 0x89, 0xb4, 0xfa);
     set_color(&config->appearance.inactive, 0x58, 0x5b, 0x70);
     set_color(&config->appearance.unfocused, 0x31, 0x32, 0x44);
     set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
-    config->appearance.focus_border_px = 1;
+    config->appearance.border_px = 1;
     config->appearance.resize_edge_px = 4;
     config->appearance.animation_ms = 0;
     config->focus_follows_mouse = true;
@@ -87,7 +126,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->night_light_from = 20 * 60;
     config->night_light_to = 6 * 60;
     config->night_light_temperature = 4000;
-    const char *launcher[] = {"wmenu-run"};
+    const char *launcher[] = {"hikaru-menu"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
     const char *brighter[] = {"brightnessctl", "set", "+5%"};
@@ -233,12 +272,25 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
     return true;
 }
 
+/* H:MM or HH:MM, digits only. sscanf("%d") overflowed on long numbers and
+ * accepted signs and blanks. */
 static bool parse_clock(const char *text, int *minute) {
+    if (text == NULL) {
+        return false;
+    }
     int hour = 0;
-    int min = 0;
-    char extra = 0;
-    if (text == NULL || sscanf(text, "%d:%d%c", &hour, &min, &extra) != 2 ||
-        hour < 0 || hour > 23 || min < 0 || min > 59) {
+    size_t digits = 0;
+    while (digits < 2 && text[digits] >= '0' && text[digits] <= '9') {
+        hour = hour * 10 + (text[digits] - '0');
+        digits += 1;
+    }
+    const char *rest = text + digits;
+    if (digits == 0 || rest[0] != ':' || rest[1] < '0' || rest[1] > '9' ||
+        rest[2] < '0' || rest[2] > '9' || rest[3] != '\0') {
+        return false;
+    }
+    const int min = (rest[1] - '0') * 10 + (rest[2] - '0');
+    if (hour > 23 || min > 59) {
         return false;
     }
     *minute = hour * 60 + min;
@@ -1091,7 +1143,9 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
     return true;
 }
 
-bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
+/* *line_number is the file line being parsed, or 0 once the line loop ends,
+ * so the caller can tell a line error from a whole-file one. */
+static bool parse_text(struct hikaru_config *config, const char *text, int *line_number) {
     hikaru_config_defaults(config);
     config->binding_count = 0;
     config->workspace_count = 0;
@@ -1102,8 +1156,13 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
     const char *cursor = text;
     while (*cursor != '\0') {
         size_t length = 0;
-        while (cursor[length] != '\0' && cursor[length] != '\n' && length + 1 < sizeof(line)) {
+        while (cursor[length] != '\0' && cursor[length] != '\n') {
             length += 1;
+        }
+        *line_number += 1;
+        /* Never split a line: its tail would be read as a setting of its own. */
+        if (length >= sizeof(line)) {
+            return fail_parse(config, "line is too long");
         }
         memcpy(line, cursor, length);
         line[length] = '\0';
@@ -1132,15 +1191,17 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
         while (end > argument && isspace((unsigned char)end[-1])) {
             *--end = '\0';
         }
-        if (strcmp(start, "terminal") == 0 || strcmp(start, "locker") == 0) {
+        if (strcmp(start, "terminal") == 0) {
+            struct hikaru_exec command = {0};
+            if (!parse_command(argument, &command)) {
+                return fail_parse(config, "command must be an unqualified name");
+            }
+            set_terminal(config, &command);
+        } else if (strcmp(start, "locker") == 0) {
             if (!token_ok(argument)) {
                 return fail_parse(config, "command must be an unqualified name");
             }
-            if (strcmp(start, "terminal") == 0) {
-                hikaru_copy(config->terminal, sizeof(config->terminal), argument);
-            } else {
-                hikaru_copy(config->locker, sizeof(config->locker), argument);
-            }
+            hikaru_copy(config->locker, sizeof(config->locker), argument);
         } else if (strcmp(start, "exec") == 0) {
             char *cursor = argument;
             char *name = cursor;
@@ -1153,28 +1214,9 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                     cursor += 1;
                 }
             }
-            if (!command_name_ok(name) || cursor[0] == '\0') {
+            struct hikaru_exec command = {0};
+            if (!command_name_ok(name) || !parse_command(cursor, &command)) {
                 return fail_parse(config, "invalid exec command");
-            }
-            char *tokens[HIKARU_MAX_ARGV];
-            int argc = 0;
-            while (*cursor != '\0') {
-                if (argc >= HIKARU_MAX_ARGV) {
-                    return fail_parse(config, "invalid exec command");
-                }
-                tokens[argc++] = cursor;
-                while (*cursor != '\0' && !isspace((unsigned char)*cursor)) {
-                    cursor += 1;
-                }
-                if (*cursor != '\0') {
-                    *cursor++ = '\0';
-                    while (isspace((unsigned char)*cursor)) {
-                        cursor += 1;
-                    }
-                }
-                if (!token_ok(tokens[argc - 1])) {
-                    return fail_parse(config, "invalid exec command");
-                }
             }
             int index = command_index(config, name);
             if (index < 0) {
@@ -1182,13 +1224,9 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                     return fail_parse(config, "too many exec commands");
                 }
                 index = config->command_count++;
-                memset(&config->commands[index], 0, sizeof(config->commands[index]));
-                hikaru_copy(config->commands[index].name, sizeof(config->commands[index].name), name);
             }
-            config->commands[index].argc = argc;
-            for (int token = 0; token < argc; ++token) {
-                hikaru_copy(config->commands[index].argv[token], HIKARU_ARGV_LEN, tokens[token]);
-            }
+            hikaru_copy(command.name, sizeof(command.name), name);
+            config->commands[index] = command;
         } else if (strcmp(start, "autostart") == 0) {
             if (!autostart_ok(argument)) {
                 return fail_parse(config, "invalid autostart command");
@@ -1209,7 +1247,11 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
                 return fail_parse(config, "border out of range");
             }
         } else if (strcmp(start, "focus-border") == 0) {
-            if (!parse_number(argument, 0, 32, &config->appearance.focus_border_px)) {
+            /* Obsolete since ADR 0018: one border width for every window.
+             * Still parsed so an older file loads; it has no effect. */
+            int ignored = 0;
+            config->focus_border_obsolete = true;
+            if (!parse_number(argument, 0, 32, &ignored)) {
                 return fail_parse(config, "focus-border out of range");
             }
         } else if (strcmp(start, "resize-edge") == 0) {
@@ -1411,6 +1453,7 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
             return fail_parse(config, "unknown configuration key");
         }
     }
+    *line_number = 0;
     if (config->workspace_count == 0) {
         hikaru_copy(config->workspaces[0], HIKARU_NAME_LEN, "default");
         config->workspace_count = 1;
@@ -1437,13 +1480,28 @@ bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
         memcpy(config->bindings, defaults.bindings, sizeof(defaults.bindings[0]) * (size_t)defaults.binding_count);
         config->binding_count = defaults.binding_count;
     }
-    if (config->terminal[0] == '\0') {
-        hikaru_copy(config->terminal, sizeof(config->terminal), "ghostty");
+    if (config->terminal_command.argc < 1) {
+        const struct hikaru_exec terminal = { .argv = {"foot"}, .argc = 1 };
+        set_terminal(config, &terminal);
     }
     if (config->locker[0] == '\0') {
         hikaru_copy(config->locker, sizeof(config->locker), "hikaru-lock");
     }
     return true;
+}
+
+bool hikaru_config_parse(struct hikaru_config *config, const char *text) {
+    int line_number = 0;
+    if (parse_text(config, text, &line_number)) {
+        return true;
+    }
+    if (line_number > 0) {
+        char message[sizeof(config->error)];
+        if (snprintf(message, sizeof(message), "line %d: %s", line_number, config->error) > 0) {
+            hikaru_copy(config->error, sizeof(config->error), message);
+        }
+    }
+    return false;
 }
 
 bool hikaru_config_load_path(struct hikaru_config *config, const char *path) {
@@ -1479,38 +1537,50 @@ bool hikaru_config_load_path(struct hikaru_config *config, const char *path) {
     return ok;
 }
 
-bool hikaru_config_load(struct hikaru_config *config) {
+static bool readable_at(char *path, size_t size, const char *directory, const char *suffix) {
+    const int length = snprintf(path, size, "%s%s", directory, suffix);
+    return length > 0 && (size_t)length < size && access(path, R_OK) == 0;
+}
+
+bool hikaru_config_find(char *path, size_t size) {
+    if (path == NULL || size == 0) {
+        return false;
+    }
+    path[0] = '\0';
+    /* An explicit file is returned even when unreadable; loading reports why.
+     * One too long for path leaves it empty, which fails to open. */
     const char *explicit_path = getenv("HIKARU_CONFIG");
     if (explicit_path != NULL && explicit_path[0] != '\0') {
-        return hikaru_config_load_path(config, explicit_path);
+        if (strlen(explicit_path) < size) {
+            memcpy(path, explicit_path, strlen(explicit_path) + 1);
+        }
+        return true;
     }
-    char path[512];
     const char *config_home = getenv("XDG_CONFIG_HOME");
-    const char *home = getenv("HOME");
-    if (config_home != NULL && snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", config_home) > 0 &&
-        access(path, R_OK) == 0) {
-        return hikaru_config_load_path(config, path);
+    if (config_home != NULL && readable_at(path, size, config_home, "/hikaru/hikaru.conf")) {
+        return true;
     }
-    if (home != NULL && snprintf(path, sizeof(path), "%s/.config/hikaru/hikaru.conf", home) > 0 &&
-        access(path, R_OK) == 0) {
-        return hikaru_config_load_path(config, path);
+    const char *home = getenv("HOME");
+    if (home != NULL && readable_at(path, size, home, "/.config/hikaru/hikaru.conf")) {
+        return true;
     }
     /* HIKARU_SYSCONFDIR replaces both system locations when it is set. */
     const char *system_dir = getenv("HIKARU_SYSCONFDIR");
     if (system_dir != NULL && system_dir[0] != '\0') {
-        const int length = snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", system_dir);
-        if (length > 0 && (size_t)length < sizeof(path) && access(path, R_OK) == 0) {
-            return hikaru_config_load_path(config, path);
-        }
-    } else {
+        return readable_at(path, size, system_dir, "/hikaru/hikaru.conf");
+    }
 #ifdef HIKARU_SYSCONFDIR
-        if (access(HIKARU_SYSCONFDIR "/hikaru/hikaru.conf", R_OK) == 0) {
-            return hikaru_config_load_path(config, HIKARU_SYSCONFDIR "/hikaru/hikaru.conf");
-        }
+    if (readable_at(path, size, HIKARU_SYSCONFDIR, "/hikaru/hikaru.conf")) {
+        return true;
+    }
 #endif
-        if (access("/etc/hikaru/hikaru.conf", R_OK) == 0) {
-            return hikaru_config_load_path(config, "/etc/hikaru/hikaru.conf");
-        }
+    return readable_at(path, size, "/etc", "/hikaru/hikaru.conf");
+}
+
+bool hikaru_config_load(struct hikaru_config *config) {
+    char path[4096];
+    if (hikaru_config_find(path, sizeof(path))) {
+        return hikaru_config_load_path(config, path);
     }
     hikaru_config_defaults(config);
     config->error[0] = '\0';
@@ -1524,7 +1594,6 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
             config->sheets_per_workspace > HIKARU_MAX_SHEETS_PER_WORKSPACE ||
         config->layout < HIKARU_LAYOUT_SPLIT || config->layout > HIKARU_LAYOUT_SCROLL ||
         config->appearance.border_px < 0 || config->appearance.border_px > 32 ||
-        config->appearance.focus_border_px < 0 || config->appearance.focus_border_px > 32 ||
         config->appearance.resize_edge_px < 0 || config->appearance.resize_edge_px > 32 ||
         config->appearance.animation_ms < 0 || config->appearance.animation_ms > 1000 ||
         config->appearance.gap_inner < 0 || config->appearance.gap_inner > 256 ||

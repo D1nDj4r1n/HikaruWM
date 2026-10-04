@@ -4,6 +4,7 @@
 #include "hikaru_shell.h"
 
 #include <drm_fourcc.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -11,6 +12,8 @@
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/util/box.h>
+#include <wlr/util/transform.h>
 #include <wayland-server-protocol.h>
 #include "wlr-screencopy-unstable-v1-protocol.h"
 
@@ -199,6 +202,34 @@ static uint32_t shm_format_for_output(struct wlr_output *output) {
     return WL_SHM_FORMAT_XRGB8888;
 }
 
+/* capture_output_region names output logical coordinates (xdg_output's
+ * logical size); the copy reads buffer pixels. Undo the transform, scale, and
+ * clip to the buffer. */
+static bool region_to_buffer(struct wlr_output *output, const struct wlr_box *region, struct wlr_box *box) {
+    if (region->width <= 0 || region->height <= 0) {
+        return false;
+    }
+    int logical_width = 0, logical_height = 0;
+    wlr_output_effective_resolution(output, &logical_width, &logical_height);
+    const struct wlr_box logical = { .width = logical_width, .height = logical_height };
+    struct wlr_box clipped;
+    if (!wlr_box_intersection(&clipped, &logical, region)) {
+        return false;
+    }
+    struct wlr_box untransformed;
+    wlr_box_transform(&untransformed, &clipped, wlr_output_transform_invert(output->transform),
+        logical_width, logical_height);
+    const double scale = output->scale > 0.0f ? (double)output->scale : 1.0;
+    const double left = floor(untransformed.x * scale), top = floor(untransformed.y * scale);
+    const double right = ceil((untransformed.x + untransformed.width) * scale);
+    const double bottom = ceil((untransformed.y + untransformed.height) * scale);
+    const struct wlr_box scaled = {
+        .x = (int)left, .y = (int)top, .width = (int)(right - left), .height = (int)(bottom - top)
+    };
+    const struct wlr_box whole = { .width = output->width, .height = output->height };
+    return wlr_box_intersection(box, &whole, &scaled) && box->width > 0 && box->height > 0;
+}
+
 static void capture_output(struct wl_client *client, struct wl_resource *manager, uint32_t id,
         int32_t overlay_cursor, struct wl_resource *output_resource, const struct wlr_box *region) {
     struct hikaru_shell_adapter *adapter = wl_resource_get_user_data(manager);
@@ -230,12 +261,9 @@ static void capture_output(struct wl_client *client, struct wl_resource *manager
         return;
     }
     box = (struct wlr_box){ .width = output->width, .height = output->height };
-    if (region != NULL) {
-        const struct wlr_box whole = box;
-        if (!wlr_box_intersection(&box, &whole, region) || box.width <= 0 || box.height <= 0) {
-            capture_finish(frame, false, NULL);
-            return;
-        }
+    if (region != NULL && !region_to_buffer(output, region, &box)) {
+        capture_finish(frame, false, NULL);
+        return;
     }
     frame->box = box;
     stride = (uint32_t)box.width * 4;

@@ -8,9 +8,16 @@ instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
 CI builds and tests it on FreeBSD 14.3 and 15.0 headless; no FreeBSD seat or GPU
 session is recorded.
 
-Ghostty is the intended terminal and the primary compatibility target. Hikaru
-does not ship a terminal, a launcher, or a desktop environment. Those programs
-stay outside the compositor.
+The terminal is foot running tmux (`terminal foot -e tmux new-session -A -s
+main` in the samples). Windows are shown the way Hikari shows them: square,
+without a title bar where the application allows it, with one plain border
+([ADR 0018](docs/ADR/0018-HIKARI-WINDOW-PRESENTATION.md)). Hikaru does not
+ship a terminal, a launcher, or a desktop environment. Those programs stay
+outside the compositor.
+
+First time here? [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) explains Hikaru from
+zero, and [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) walks through
+the configuration file.
 
 ## Origin
 
@@ -21,7 +28,7 @@ repository is Hikaru's own implementation.
 
 Completion status lives in [docs/STATUS/GATES.md](docs/STATUS/GATES.md). No
 gate is `GATE PASSED`. Physical application and hardware acceptance is still
-required. Headless tests do not certify Ghostty, Firefox, a GPU, lock on a
+required. Headless tests do not certify foot, Firefox, a GPU, lock on a
 real locker, suspend/resume, or battery behavior.
 
 ## What a session includes
@@ -55,13 +62,22 @@ also need `xorg-xwayland`, `xorg-xeyes`, `xterm`, `xclip`, `libxcb`, and
 
 ## Installation
 
-From a checkout of this repository:
+The full checklist, with the package name of every session program on each
+system, is [docs/RUN/INSTALL.md](docs/RUN/INSTALL.md). From a checkout of this
+repository:
 
 ```bash
-sh scripts/hikaru-install --dry-run
-sh scripts/hikaru-install
-sh scripts/hikaru-install --user-config
+sh scripts/hikaru-install --dry-run --session --user-config
+sh scripts/hikaru-install --session --user-config
 ```
+
+`--session` also installs the session programs (foot, tmux, wmenu, mako,
+waylock, grim, fonts, ...) your repositories have. `--user-config` copies the
+sample configuration and the session theme where you have no files.
+
+Update later with `sh scripts/hikaru-install --update`: it pulls the
+checkout (`--ff-only`), rebuilds, tests, installs, and runs `hikaru --check`
+on your file. A rerun reuses and reconfigures the build directory.
 
 `--dry-run` prints the package command and the Meson commands. It does not
 install anything. The real run:
@@ -101,7 +117,8 @@ sh scripts/hikaru-install --help
 `--user-config` copies a sample only when `~/.config/hikaru/hikaru.conf` does
 not exist yet. Linux receives `data/hikaru.conf` and `data/stasis.rune`.
 FreeBSD receives `data/hikaru.freebsd.conf` and `data/stasis.freebsd.rune`.
-An existing file is left in place.
+It then runs `hikaru-theme` for foot, tmux, and GTK. An existing file is left
+in place. Under sudo or doas, these files are written as the invoking user.
 
 The same build by hand, after the packages are installed:
 
@@ -120,12 +137,13 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
-| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
+| `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-menu`, `hikaru-theme`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
 | `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
 | `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
 | `etc/hikaru/mako/config` | mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
+| `share/hikaru/themes/` | foot, tmux, GTK, and mako theme read by `hikaru-theme` |
 | `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
 | `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
@@ -183,11 +201,12 @@ it yourself on a desktop. Hikaru does not switch idle files from chassis
 detection.
 
 Session programs are not part of `hikaru-install`. Install `wbg`, `waylock`,
-`stasis`, and `mako` yourself. The Linux sample terminal is `ghostty`,
-brightness is `brightnessctl`, and volume is `wpctl`. The FreeBSD sample
-terminal is `foot`, brightness is `backlight`, and volume is `mixer`. The
-FreeBSD `foot` package does not pull in a font and foot exits without one;
-`pkg install foot dejavu` is enough.
+`stasis`, `mako`, `foot`, and `tmux` yourself. Both samples run tmux in
+foot. On Linux brightness is `brightnessctl` and volume is `wpctl`; on
+FreeBSD they are `backlight` and `mixer`. The FreeBSD `foot` package does not
+pull in a font and foot exits without one; `pkg install foot tmux dejavu` is
+enough. xterm is X11 only: it is a commented alternative in the samples and
+needs a Hikaru built with XWayland.
 
 ### Arch
 
@@ -284,8 +303,14 @@ A real seat is described in [the session runbook](docs/RUN/SESSION.md).
 
 ## Configuration
 
+New to Hikaru? Read [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) (how Hikaru works
+and how to use it) and [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md)
+(the configuration file, step by step, with recipes).
+
 Configuration is data. Commands are unqualified names plus literal arguments.
-Nothing in the file is passed through a shell.
+Nothing in the file is passed through a shell. `hikaru --check [FILE]`
+validates the file a session would read (or FILE) without starting one;
+errors name the line.
 
 Search order:
 
@@ -311,18 +336,21 @@ NUL-free, and at most 64 KiB. Details are in
 The sample [data/hikaru.conf](data/hikaru.conf) is the working daily file.
 Copy it to `~/.config/hikaru/hikaru.conf` before editing. It uses layout
 `grid`, border `2`, inner gap `8`, outer gap `4`, `focus-follows-mouse off`,
-and `xkb-layout eu`. One border width covers tiled and floating windows.
-There is no second border width and no titlebar color. If the `eu` layout is
+and `xkb-layout eu`. One border width covers every window; focus, urgency,
+and modes change only its color. There is no title bar. If the `eu` layout is
 not installed, keymap creation fails and Hikaru does not start; use `us`
 until it is available. Compiled defaults use the same bindings, layout
-`grid`, border `0`, gaps `0`, `focus-follows-mouse on`, and `xkb-layout us`.
-A font line is not a compositor key. Ghostty, wmenu, fuzzel, and mako own
-their fonts. The shipped mako config already uses JetBrainsMono Nerd Font 10.
+`grid`, border `1`, gaps `0`, `focus-follows-mouse on`, `xkb-layout us`, and
+terminal `foot`. `focus-border` is obsolete and has no effect.
+A font line is not a compositor key. foot, wmenu, fuzzel, and mako own
+their fonts. `hikaru-theme` writes a foot, tmux, and GTK theme in the
+session colors; `hikaru-menu`, `hikaru-lock`, and the shipped mako config use
+the same palette ([INSTALL.md](docs/RUN/INSTALL.md), ADR 0019).
 
 | Keys | Action |
 | --- | --- |
-| Super+Return | terminal (`ghostty` in the sample) |
-| Super+d | launcher (`wmenu-run`) |
+| Super+Return | terminal (`foot` running tmux in the sample) |
+| Super+d | launcher (`hikaru-menu`, wmenu in the session colors) |
 | Super+b | browser (`firefox`) |
 | Super+1..6 | switch sheet |
 | Super+Alt+1..6 | switch workspace. The sample defines four, including `research` |
@@ -360,7 +388,7 @@ after the connector name changes. Omitted fields keep the detected mode on
 connect and the current mode on reload. A new toplevel takes the keyboard
 when it is the first window, a dialog of the focused window, or the client
 started by Super+Return or `exec`. Those launches also pass an
-`XDG_ACTIVATION_TOKEN`, so a single-instance program (Ghostty, Firefox) that
+`XDG_ACTIVATION_TOKEN`, so a single-instance program (Firefox) that
 opens the window from its running process gets the keyboard too. Other new
 windows are marked urgent.
 `window-rule` places by `app_id`, and may also filter on a title substring
@@ -409,10 +437,13 @@ tiled window leaves the grid and resizes as a floating window, which is the
 same size change a pointer drag already applies. Split `h`/`l` still changes
 column width. Split `j`/`k` does not change the column height.
 
-The compiled default border is 0. The daily sample sets border 2, one width
-for tiled and floating windows. A positive border draws a frame. Decoration
-requests are answered with server-side mode. Hikaru draws no titlebar.
-Application chrome, including GTK header bars, stays with the client.
+The compiled default border is 1. The daily sample sets border 2. Every
+window has the same width; focus, urgency, and modes change only the color,
+so a focus change never resizes a client. Decoration requests (xdg-decoration
+and the KDE protocol GTK3 uses) are answered with server-side mode, Hikaru
+draws no titlebar, and every window is configured tiled on all edges, so
+toolkits draw square corners and no shadows. Application chrome, including
+GTK4 header bars, stays with the client.
 
 A floating window's size is its outer box, including any border. Client
 content commits do not replace an established outer box.
@@ -436,6 +467,10 @@ installed wallpaper path.
 
 | Document | Subject |
 | --- | --- |
+| [docs/RUN/GUIDE.md](docs/RUN/GUIDE.md) | Start here: what Hikaru is, starting it, everyday keys |
+| [docs/RUN/INSTALL.md](docs/RUN/INSTALL.md) | What to install (package names per system), installing, updating, the session theme |
+| [docs/RUN/MODIFYING.md](docs/RUN/MODIFYING.md) | Configuring Hikaru and the programs around it; changing the source |
+| [docs/RUN/CONFIGURATION.md](docs/RUN/CONFIGURATION.md) | The configuration file step by step, recipes, error messages |
 | `man hikaru`, `man hikaructl`, `man 5 hikaru.conf` | Installed manual pages (`data/man/`) |
 | [docs/STATUS/GATES.md](docs/STATUS/GATES.md) | Evidence ledger and gate status |
 | [docs/ARC/BASELINE.md](docs/ARC/BASELINE.md) | What the tree implements today |

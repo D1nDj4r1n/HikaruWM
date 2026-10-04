@@ -1151,11 +1151,13 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->layout = wlr_output_layout_create(display);
     if (adapter->scene == NULL || adapter->layout == NULL) {
         hikaru_output_adapter_finish(adapter);
+        hikaru_output_adapter_destroy_scene(adapter);
         return false;
     }
     adapter->content = wlr_scene_tree_create(&adapter->scene->tree);
     if (adapter->content == NULL) {
         hikaru_output_adapter_finish(adapter);
+        hikaru_output_adapter_destroy_scene(adapter);
         return false;
     }
     adapter->new_output.notify = handle_new_output;
@@ -1166,6 +1168,7 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->output_manager = wlr_output_manager_v1_create(display);
     if (adapter->output_manager == NULL) {
         hikaru_output_adapter_finish(adapter);
+        hikaru_output_adapter_destroy_scene(adapter);
         return false;
     }
     adapter->output_apply.notify = handle_output_apply;
@@ -1177,6 +1180,7 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     adapter->power_manager = wlr_output_power_manager_v1_create(display);
     if (adapter->power_manager == NULL) {
         hikaru_output_adapter_finish(adapter);
+        hikaru_output_adapter_destroy_scene(adapter);
         return false;
     }
     adapter->power_set_mode.notify = handle_power_set_mode;
@@ -1219,6 +1223,9 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
         wlr_output_layout_destroy(adapter->layout);
         adapter->layout = NULL;
     }
+}
+
+void hikaru_output_adapter_destroy_scene(struct hikaru_output_adapter *adapter) {
     if (adapter->scene != NULL) {
         wlr_scene_node_destroy(&adapter->scene->tree.node);
         adapter->scene = NULL;

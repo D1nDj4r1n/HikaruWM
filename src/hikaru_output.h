@@ -77,6 +77,10 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     hikaru_state *core, struct wl_display *display, struct wlr_backend *backend,
     struct wlr_allocator *allocator, struct wlr_renderer *renderer);
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter);
+/* Call after wl_display_destroy. Globals such as color-management keep a
+ * destroy listener in the scene until the display destroys them, and wlroots
+ * 0.20.2 does not unlink that listener when the scene goes first. */
+void hikaru_output_adapter_destroy_scene(struct hikaru_output_adapter *adapter);
 struct hikaru_output_binding *hikaru_output_binding_from_id(
     struct hikaru_output_adapter *adapter, int output_id);
 struct hikaru_output_binding *hikaru_output_binding_from_wlr(

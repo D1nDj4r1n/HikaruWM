@@ -72,6 +72,8 @@ struct hikaru_input_adapter {
 struct xkb_keymap *hikaru_input_build_keymap(const struct hikaru_config *config);
 /* Consumes `keymap` on success and on failure. Failure leaves the previous map. */
 bool hikaru_input_install_keymap(struct hikaru_input_adapter *adapter, struct xkb_keymap *keymap);
+/* Starts the configured terminal command with a launch token. */
+void hikaru_input_launch_terminal(struct hikaru_input_adapter *adapter);
 
 bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     struct hikaru_shell_adapter *shell, struct wlr_backend *backend,

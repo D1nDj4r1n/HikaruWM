@@ -68,22 +68,26 @@ This tree did not install those packages on the development host.
 Arch Linux session packages, documented here and not installed by the build:
 
 ```text
-ghostty firefox wmenu grim wbg waylock stasis mako wlopm tlp powertop brightnessctl
+foot tmux firefox wmenu grim wbg waylock stasis mako wlopm tlp powertop brightnessctl
 ```
 
-Ghostty window frames are application configuration. `window-decoration = none`
-in the user's Ghostty config is optional. Hikaru does not write that file.
+Hikaru asks clients for server-side decoration (xdg-decoration and the KDE
+protocol) and draws only a border, so foot, Qt, and GTK3 windows have no
+title bar. The compositor does not write any client's configuration; the
+separate `hikaru-theme` helper copies a foot, tmux, and GTK theme into
+`~/.config` where the user has no file (ADR 0019).
 
-`fuzzel` can replace `wmenu`. `catppuccin-mocha` cursor theme and JetBrainsMono
-Nerd Font are optional and are configured outside Hikaru's font parser: the
-cursor theme is `cursor-theme`, and the font is a comment for Ghostty, wmenu,
-and fuzzel.
+`fuzzel` can replace `wmenu` (`exec launcher fuzzel`). The `catppuccin-mocha`
+cursor theme and JetBrainsMono Nerd Font are optional: the cursor theme is
+`cursor-theme`; `hikaru-theme` and `hikaru-menu` pick the first installed of
+JetBrainsMono Nerd Font, JetBrains Mono, and DejaVu Sans Mono.
 
 ## Session
 
 A display manager or `exec hikaru` from a tty can start the compositor. The
 process prints `WAYLAND_DISPLAY=...` when ready. Default terminal launch
-(`Super+Return`) looks up `ghostty` on PATH as configuration data.
+(`Super+Return`) runs the `terminal` command, by default `foot`; the samples
+run `foot -e tmux new-session -A -s main`.
 
 Headless check:
 

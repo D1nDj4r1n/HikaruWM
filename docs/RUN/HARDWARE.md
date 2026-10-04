@@ -22,14 +22,13 @@ PHYSICAL VALIDATION REQUIRED. Headless Core tests are not this checklist.
 The daily sample uses `layout grid`, `border 2`, gaps 8/4, and
 `focus-follows-mouse off`. Steps that name `border 0` or
 `focus-follows-mouse on` set that key for the check, then restore the sample.
-Do not edit Ghostty's config unless step 14 says to try
-`window-decoration = none`.
+The terminal is the sample's foot running tmux.
 
-1. [ ] Ghostty tiled: one window fills the usable area inside the sample 2 px border, stable size after a few seconds
-2. [ ] Ghostty floating: Super+Shift+space (or the configured float binding) keeps a useful size and position; toggling back to tiled and to floating again restores that floating box; it does not jump to 640×480 or shrink on each commit
+1. [ ] foot tiled: one window fills the usable area inside the sample 2 px border, stable size after a few seconds
+2. [ ] foot floating: Super+Shift+space (or the configured float binding) keeps a useful size and position; toggling back to tiled and to floating again restores that floating box; it does not jump to 640×480 or shrink on each commit
 3. [ ] Firefox tiled: ordinary window, not forced fullscreen
-4. [ ] Firefox floating: same size rules as Ghostty floating
-5. [ ] Six Ghostty windows on one sheet: adaptive grid, no overlap, gaps match `gap_inner` / `gap_outer`
+4. [ ] Firefox floating: same size rules as foot floating
+5. [ ] Six foot windows on one sheet: adaptive grid, no overlap, gaps match `gap_inner` / `gap_outer`
 6. [ ] More tiled windows than the page holds: no overlap, no automatic move to another sheet, none minimized or floated by the compositor
 7. [ ] Super+Tab / Super+Shift+Tab (focus-next / focus-previous) reaches every tiled window, including ones that were off the first page; the focused tile is visible
 8. [ ] A floating window stays above the grid and is not resized by the grid
@@ -38,7 +37,7 @@ Do not edit Ghostty's config unless step 14 says to try
 11. [ ] Fullscreen a tiled window, then leave fullscreen: it returns to the grid, not to a stored fullscreen rectangle. Maximize and unmaximize do the same
 12. [ ] External monitor: grid uses that output's logical usable area; unplug returns windows to the internal panel without overlap
 13. [ ] Screenshot the background after a normal install, with no `HIKARU_WALLPAPER` and no `~/.config/hikaru/wallpaper`. `wbg` (no `-s`, no `-m`) shows the installed `hikaru-main.png` at its original aspect ratio. Do not stretch it and do not substitute another image. A single tiled window covers the usable area; the image is the background behind windows and in the outer gap
-14. [ ] Where the client honors xdg-decoration, there is no client-drawn titlebar or window buttons. A GTK header bar or Firefox toolbar may remain. Optional Ghostty check: `window-decoration = none`
+14. [ ] No client-drawn titlebar or window buttons on foot, a Qt application, and a GTK3 application (KDE server-decoration). A GTK4/libadwaita header bar and the Firefox tab strip may remain. Floating and tiled GTK3 and GTK4 windows have square corners and no drop shadow (ADR 0018)
 15. [ ] The sample `border 2` draws a frame and does not shrink the window on each commit. Set `border 0`, reload, and confirm the frame is gone, then restore `border 2`
 16. [ ] A stationary floating window does not change size across repeated identical client commits
 17. [ ] No horizontal transition while switching sheets or workspaces (same observation as 9 and 10, judged on the pixels)
@@ -49,9 +48,9 @@ Do not edit Ghostty's config unless step 14 says to try
 22. [ ] Two desktop monitors with explicit `position` and `workspace` keep those assignments across reload; a shared workspace name shows its views on the focused output
 23. [ ] Volume keys change the default sink through `wpctl` when PipeWire is running; a missing `wpctl` is a log line, not a compositor failure
 24. [ ] With `stasis.desktop.rune` selected, idle locks and blanks and does not suspend. The laptop `stasis.rune` still suspends
-25. [ ] Ultrawide (wider than 16:9): one tiled Ghostty is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
-26. [ ] A background window mapping while Ghostty is focused does not take the keyboard; the urgent color is available when `border` is greater than 0. A dialog of the focused window does take the keyboard. Super+Return still focuses the new terminal
-27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off Ghostty unless Firefox was the launched client
+25. [ ] Ultrawide (wider than 16:9): one tiled foot is a centered 16:9 column, not a full-width strip. Super+f covers the panel. Two tiled windows sit side by side. Five tiled windows use more than one row. Idle `hikaructl renderer` does not show a continuous submit stream
+26. [ ] A background window mapping while foot is focused does not take the keyboard; the urgent color is available when `border` is greater than 0. A dialog of the focused window does take the keyboard. Super+Return still focuses the new terminal
+27. [ ] `window-rule` for Firefox's `app_id` places that window on the named workspace without pulling the keyboard off foot unless Firefox was the launched client
 28. [ ] `output CONNECTOR serial SERIAL` still applies after the cable moves to another connector. A different panel on the old connector does not inherit that mode
 29. [ ] `pointer-accel` and `pointer-accel-profile flat` change a mouse and a touchpad. `shortcuts-inhibit fullscreen` lets a fullscreen client take Super and leaves Super to Hikaru otherwise
 30. [ ] `output DP-1 adaptive-sync on` enables variable refresh on a monitor that supports it. A panel that does not support it keeps the previous mode and logs the rejection
@@ -59,9 +58,10 @@ Do not edit Ghostty's config unless step 14 says to try
 32. [ ] `window-rule firefox title Picture-in-Picture floating` floats that window and does not move an ordinary Firefox window that already matched a weaker rule
 33. [ ] Changing `xkb-layout` to an installed layout and reloading updates the keymap without restarting the session. A layout name that does not exist is rejected and the previous keymap remains
 34. [ ] Super+Ctrl+n wraps sheets. Super+Ctrl+g walks groups. Super+Ctrl+Shift+g hides the other groups. Super+Ctrl+Shift+v joins the focused window to the previous window's group and does not invent one
-35. [ ] Entering move, mark, group, sheet, or workspace mode with `border 0` draws a one-pixel urgent frame on the focused window and none on the others
+35. [ ] Entering move, mark, group, sheet, or workspace mode turns the focused window's border to the urgent color without resizing any window; Super+Tab between two windows does not make either one redraw at a new size
 36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
 37. [ ] With mako installed, `notify-send hikaru hello` appears on the focused output in the session colors. Super+Shift+n dismisses it. The same notification is not visible while the session is locked. A missing mako is one autostart log line and Hikaru still runs
+38. [ ] After `hikaru-theme`, foot, tmux, the Super+d menu (`hikaru-menu`), the lock screen, mako, and a GTK program (and Firefox) use the session colors; foot uses a monospace font; an idle tmux causes no frames (`submitted=` in `hikaructl renderer` does not grow). On wmenu without `wmenu-run`, Super+d still lists and starts programs. Unplugging a monitor with a bar (waybar) closes that bar; its tray menus open and stay on screen
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from
@@ -79,7 +79,7 @@ current logind seat:
 
 - [ ] `hikaru` starts and prints `WAYLAND_DISPLAY`
 - [ ] Seat and DRM open the internal panel without a second login manager
-- [ ] Ghostty, Neovim, and Firefox map, take keyboard focus, and survive workspace and sheet changes
+- [ ] foot with tmux, Neovim, and Firefox map, take keyboard focus, and survive workspace and sheet changes
 - [ ] Touchpad motion, click, and scroll reach the focused client
 - [ ] The internal panel mode, scale, and an external monitor hotplug/unplug keep workspaces
 - [ ] `wlopm` powers a panel off and on without disabling it logically
@@ -157,8 +157,8 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Super+Ctrl+] and Super+Ctrl+[ focus the other output without moving the focused view
 - [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
 - [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
-- [ ] `focus-border 1` with `border 0` draws only on the focused view
-- [ ] Super+r paints that border with the urgent color and Escape clears it
+- [ ] Every window has the same border width; only the focused one has the focused color
+- [ ] Super+r paints the focused border with the urgent color and Escape clears it
 - [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
 - [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view
 - [ ] wlsunset changes the panel through gamma control, and a security-context client cannot bind that global
@@ -174,15 +174,15 @@ These follow ADR 0011. None of them has a physical run.
 
 ## Launch focus
 
-- [ ] With Ghostty already running, Super+Return opens a new Ghostty window and that window takes the keyboard (single-instance launch through `XDG_ACTIVATION_TOKEN`)
+- [ ] With foot already open, Super+Return opens a second foot window attached to the same tmux session `main` (the same shells), and that window takes the keyboard
 - [ ] With Firefox already running, Super+b opens a new Firefox window that takes the keyboard
 - [ ] A program started from a terminal, not from a Hikaru binding, opens urgent and does not take the keyboard
 - [ ] An X11 program started by a binding opens urgent unless it is the first window; this is the documented limit
 
 ## Long session
 
-Run a normal working day, or at least four hours, in one session: Ghostty
-with Neovim and SSH, Firefox with several tabs, workspace and sheet changes,
+Run a normal working day, or at least four hours, in one session: foot and
+tmux with Neovim and SSH, Firefox with several tabs, workspace and sheet changes,
 lock and unlock, and an external monitor if one is used. Sample the
 compositor from a terminal inside the session:
 
@@ -210,8 +210,8 @@ with `hikaru-soak --interval 30`, which records the discharge rate in
 `battery_mw` where the system reports it (Linux `power_now`, or
 `current_now` and `voltage_now`; FreeBSD `acpiconf -i 0`).
 
-- [ ] Idle desktop, one Ghostty, nothing changing
-- [ ] Neovim editing in Ghostty
+- [ ] Idle desktop, one foot with tmux, nothing changing
+- [ ] Neovim editing in foot and tmux
 - [ ] Firefox reading a static page
 - [ ] Firefox fullscreen 1080p video
 - [ ] Locked with panels powered off

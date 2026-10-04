@@ -22,7 +22,20 @@ struct hikaru_layer_surface {
     struct wl_listener unmap;
     struct wl_listener destroy;
     struct wl_listener new_popup;
+    struct wl_listener output_destroy;
     bool mapped;
+};
+
+/* A popup of a layer surface, or of such a popup. Drawn in the tree of its
+ * parent, so it shows and hides with the layer surface. */
+struct hikaru_layer_popup {
+    struct hikaru_shell_adapter *adapter;
+    struct wlr_xdg_popup *popup;
+    struct wlr_scene_tree *tree;
+    struct wl_list link;
+    struct wl_listener commit;
+    struct wl_listener reposition;
+    struct wl_listener destroy;
 };
 
 static void remove_listener(struct wl_listener *listener) {
@@ -114,6 +127,19 @@ static bool assign_output(struct hikaru_shell_adapter *adapter, struct wlr_layer
     return true;
 }
 
+static void set_output_layers_enabled(struct hikaru_shell_adapter *adapter, int output_id, bool enabled) {
+    struct hikaru_output_binding *output = hikaru_output_binding_from_id(adapter->outputs, output_id);
+    struct hikaru_layer_surface *surface;
+    if (output == NULL) {
+        return;
+    }
+    wl_list_for_each(surface, &adapter->layers, link) {
+        if (surface->layer->output == output->output && surface->scene != NULL) {
+            wlr_scene_node_set_enabled(&surface->scene->tree->node, enabled);
+        }
+    }
+}
+
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
     bool insets_changed = false;
     if (adapter == NULL || adapter->arranging_layers || adapter->outputs == NULL) {
@@ -125,6 +151,10 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         struct hikaru_change_set changes;
         const int output_id = adapter->core->outputs[index].id;
         if (!hikaru_state_output_geometry(adapter->core, output_id, &geometry)) {
+            /* A disabled output keeps its layer surfaces but shows none of
+             * them, or they would stay at the old layout position, over
+             * whichever output takes that place. */
+            set_output_layers_enabled(adapter, output_id, false);
             if (hikaru_state_set_output_insets(adapter->core, output_id, 0, 0, 0, 0, &changes) &&
                 changes.flags != 0) {
                 insets_changed = true;
@@ -143,20 +173,27 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         for (int layer_index = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
                 layer_index <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; ++layer_index) {
             wl_list_for_each(surface, &adapter->layers, link) {
-                int which;
-                if (surface->layer->output != output->output || surface->scene == NULL) {
+                /* wlroots asserts that a configured surface is initialized. A
+                 * client may hold back its first commit, and an unmap resets
+                 * the surface; such a surface is arranged on its next initial
+                 * commit. */
+                if (surface->layer->output != output->output || surface->scene == NULL ||
+                    !surface->layer->initialized) {
                     continue;
                 }
-                which = surface->layer->initialized ? (int)surface->layer->current.layer :
-                    (int)surface->layer->pending.layer;
+                const int which = (int)surface->layer->current.layer;
                 if (which != layer_index || adapter->layer_trees[layer_index] == NULL) {
                     continue;
                 }
                 if (surface->scene->tree->node.parent != adapter->layer_trees[layer_index]) {
                     wlr_scene_node_reparent(&surface->scene->tree->node, adapter->layer_trees[layer_index]);
                 }
+                /* Configure does not enable the node; unlock and a returning
+                 * output have to. Unmapped content stays hidden by its own
+                 * surface tree. */
+                wlr_scene_node_set_enabled(&surface->scene->tree->node,
+                    adapter->core->lock == HIKARU_LOCK_NORMAL);
                 if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
-                    wlr_scene_node_set_enabled(&surface->scene->tree->node, false);
                     continue;
                 }
                 wlr_scene_layer_surface_v1_configure(surface->scene, &full, &usable);
@@ -233,24 +270,132 @@ static void handle_layer_destroy(struct wl_listener *listener, void *data) {
     remove_listener(&layer->unmap);
     remove_listener(&layer->destroy);
     remove_listener(&layer->new_popup);
+    remove_listener(&layer->output_destroy);
     wl_list_remove(&layer->link);
     free(layer);
 }
 
+/* wlroots leaves a layer surface's output to the compositor. A surface
+ * cannot outlive its output: close it, as the protocol says, and the client
+ * may make a new one on another output. */
+static void handle_layer_output_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_layer_surface *layer = wl_container_of(listener, layer, output_destroy);
+    (void)data;
+    remove_listener(&layer->output_destroy);
+    layer->layer->output = NULL;
+    wlr_layer_surface_v1_destroy(layer->layer);
+}
+
+static struct hikaru_layer_surface *find_layer(struct hikaru_shell_adapter *adapter,
+        const struct wlr_layer_surface_v1 *layer_surface) {
+    struct hikaru_layer_surface *layer;
+    wl_list_for_each(layer, &adapter->layers, link) {
+        if (layer->layer == layer_surface) {
+            return layer;
+        }
+    }
+    return NULL;
+}
+
+/* The output, in the root layer surface's coordinates, bounds the popup.
+ * Without one the popup is configured as the client placed it. */
+static void place_layer_popup(struct hikaru_layer_popup *tracked) {
+    struct wlr_xdg_popup *popup = tracked->popup;
+    struct wlr_surface *root = layer_root(popup->parent);
+    struct wlr_layer_surface_v1 *layer_surface = root != NULL ? wlr_layer_surface_v1_try_from_wlr_surface(root) : NULL;
+    struct hikaru_layer_surface *layer = layer_surface != NULL ? find_layer(tracked->adapter, layer_surface) : NULL;
+    struct hikaru_output_binding *output = layer != NULL && layer->layer->output != NULL ?
+        hikaru_output_binding_from_wlr(tracked->adapter->outputs, layer->layer->output) : NULL;
+    struct hikaru_box geometry;
+    int x = 0;
+    int y = 0;
+    if (!popup->base->initialized) {
+        return;
+    }
+    if (output == NULL || layer->scene == NULL ||
+        !hikaru_state_output_geometry(tracked->adapter->core, output->output_id, &geometry) ||
+        !wlr_scene_node_coords(&layer->scene->tree->node, &x, &y)) {
+        wlr_xdg_surface_schedule_configure(popup->base);
+        return;
+    }
+    const struct wlr_box bounds = {
+        .x = geometry.x - x, .y = geometry.y - y, .width = geometry.width, .height = geometry.height
+    };
+    wlr_xdg_popup_unconstrain_from_box(popup, &bounds);
+}
+
+static void handle_layer_popup_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_layer_popup *tracked = wl_container_of(listener, tracked, commit);
+    (void)data;
+    if (tracked->popup->base->initial_commit) {
+        place_layer_popup(tracked);
+    }
+}
+
+static void handle_layer_popup_reposition(struct wl_listener *listener, void *data) {
+    struct hikaru_layer_popup *tracked = wl_container_of(listener, tracked, reposition);
+    (void)data;
+    place_layer_popup(tracked);
+}
+
+static void release_layer_popup(struct hikaru_layer_popup *tracked) {
+    remove_listener(&tracked->commit);
+    remove_listener(&tracked->reposition);
+    remove_listener(&tracked->destroy);
+    wl_list_remove(&tracked->link);
+    free(tracked);
+}
+
+static void handle_layer_popup_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_layer_popup *tracked = wl_container_of(listener, tracked, destroy);
+    (void)data;
+    release_layer_popup(tracked);
+}
+
+void hikaru_shell_layer_popup(struct hikaru_shell_adapter *adapter, struct wlr_xdg_popup *popup) {
+    struct wlr_scene_tree *parent = NULL;
+    struct wlr_layer_surface_v1 *layer_surface;
+    if (adapter == NULL || popup == NULL || popup->parent == NULL) {
+        return;
+    }
+    layer_surface = wlr_layer_surface_v1_try_from_wlr_surface(popup->parent);
+    if (layer_surface != NULL) {
+        struct hikaru_layer_surface *layer = find_layer(adapter, layer_surface);
+        parent = layer != NULL && layer->scene != NULL ? layer->scene->tree : NULL;
+    } else {
+        struct hikaru_layer_popup *tracked;
+        wl_list_for_each(tracked, &adapter->layer_popups, link) {
+            if (tracked->popup->base->surface == popup->parent) {
+                parent = tracked->tree;
+                break;
+            }
+        }
+    }
+    struct hikaru_layer_popup *tracked = parent != NULL ? calloc(1, sizeof(*tracked)) : NULL;
+    if (tracked == NULL) {
+        wlr_xdg_popup_destroy(popup);
+        return;
+    }
+    tracked->tree = wlr_scene_xdg_surface_create(parent, popup->base);
+    if (tracked->tree == NULL) {
+        free(tracked);
+        wlr_xdg_popup_destroy(popup);
+        return;
+    }
+    tracked->adapter = adapter;
+    tracked->popup = popup;
+    tracked->commit.notify = handle_layer_popup_commit;
+    tracked->reposition.notify = handle_layer_popup_reposition;
+    tracked->destroy.notify = handle_layer_popup_destroy;
+    wl_signal_add(&popup->base->surface->events.commit, &tracked->commit);
+    wl_signal_add(&popup->events.reposition, &tracked->reposition);
+    wl_signal_add(&popup->events.destroy, &tracked->destroy);
+    wl_list_insert(&adapter->layer_popups, &tracked->link);
+}
+
 static void handle_layer_popup(struct wl_listener *listener, void *data) {
     struct hikaru_layer_surface *layer = wl_container_of(listener, layer, new_popup);
-    struct wlr_xdg_popup *popup = data;
-    struct hikaru_output_binding *output;
-    struct wlr_box box;
-    if (popup == NULL || layer->layer->output == NULL) {
-        return;
-    }
-    output = hikaru_output_binding_from_wlr(layer->adapter->outputs, layer->layer->output);
-    if (output == NULL) {
-        return;
-    }
-    box = (struct wlr_box){ .width = output->output->width, .height = output->output->height };
-    wlr_xdg_popup_unconstrain_from_box(popup, &box);
+    hikaru_shell_layer_popup(layer->adapter, data);
 }
 
 static void handle_new_layer(struct wl_listener *listener, void *data) {
@@ -287,11 +432,13 @@ static void handle_new_layer(struct wl_listener *listener, void *data) {
     layer->unmap.notify = handle_layer_unmap;
     layer->destroy.notify = handle_layer_destroy;
     layer->new_popup.notify = handle_layer_popup;
+    layer->output_destroy.notify = handle_layer_output_destroy;
     wl_signal_add(&surface->surface->events.commit, &layer->commit);
     wl_signal_add(&surface->surface->events.map, &layer->map);
     wl_signal_add(&surface->surface->events.unmap, &layer->unmap);
     wl_signal_add(&surface->events.destroy, &layer->destroy);
     wl_signal_add(&surface->events.new_popup, &layer->new_popup);
+    wl_signal_add(&surface->output->events.destroy, &layer->output_destroy);
     wl_list_insert(&adapter->layers, &layer->link);
 }
 
@@ -306,6 +453,7 @@ bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter) {
         return false;
     }
     wl_list_init(&adapter->layers);
+    wl_list_init(&adapter->layer_popups);
     wl_list_init(&adapter->new_layer.link);
     for (size_t index = 0; index < sizeof(order) / sizeof(order[0]); ++index) {
         adapter->layer_trees[order[index]] = wlr_scene_tree_create(adapter->outputs->content);
@@ -329,6 +477,13 @@ void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter) {
         return;
     }
     remove_listener(&adapter->new_layer);
+    if (adapter->layer_popups.next != NULL) {
+        struct hikaru_layer_popup *popup;
+        struct hikaru_layer_popup *popup_temporary;
+        wl_list_for_each_safe(popup, popup_temporary, &adapter->layer_popups, link) {
+            release_layer_popup(popup);
+        }
+    }
     if (adapter->layers.next != NULL) {
         wl_list_for_each_safe(layer, temporary, &adapter->layers, link) {
             handle_layer_destroy(&layer->destroy, NULL);

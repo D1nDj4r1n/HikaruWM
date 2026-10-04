@@ -25,13 +25,23 @@ env ASSUME_ALWAYS_YES=yes pkg update -f || exit 10
 # foot loads no primary font without one installed; dejavu is its monospace.
 packages="meson ninja pkgconf python3 wayland wayland-protocols pixman \
     libxkbcommon libinput wlroots020 evdev-proto libxcb xcb-util-wm \
-    xwayland xeyes xterm xclip foot dejavu"
+    xwayland xeyes xterm xclip foot tmux dejavu"
 step "pkg install $packages"
 # shellcheck disable=SC2086
 if ! env ASSUME_ALWAYS_YES=yes pkg install -y $packages; then
     step "pkg search wlroots"
     pkg search -q wlroots || true
     exit 11
+fi
+
+step "session package names"
+missing=
+for name in $(sh scripts/hikaru-install --list-session-packages); do
+    [ "$(pkg rquery %n "$name" 2>/dev/null)" = "$name" ] || missing="$missing $name"
+done
+if [ -n "$missing" ]; then
+    echo "not in the FreeBSD repository:$missing"
+    exit 17
 fi
 
 step "versions"

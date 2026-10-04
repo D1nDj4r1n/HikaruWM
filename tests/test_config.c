@@ -11,12 +11,13 @@
 static void test_defaults_and_parse(void) {
     struct hikaru_config config;
     hikaru_config_defaults(&config);
-    assert(strcmp(config.terminal, "ghostty") == 0);
+    assert(strcmp(config.terminal, "foot") == 0);
+    assert(config.terminal_command.argc == 1 && strcmp(config.terminal_command.argv[0], "foot") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.workspace_count == 4);
     assert(config.sheets_per_workspace == 6);
     assert(config.layout == HIKARU_LAYOUT_GRID);
-    assert(config.appearance.border_px == 0);
+    assert(config.appearance.border_px == 1);
     assert(config.binding_count > 0);
 
     struct hikaru_action action = {0};
@@ -48,7 +49,7 @@ static void test_defaults_and_parse(void) {
     assert(action.type == HIKARU_ACTION_FOCUS_OUTPUT && action.target_id == -1);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_bracketleft, &action));
     assert(action.type == HIKARU_ACTION_FOCUS_OUTPUT && action.target_id == -2);
-    assert(config.appearance.focus_border_px == 1);
+    assert(!config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing);
     assert(config.blur == HIKARU_BLUR_OFF);
@@ -66,7 +67,7 @@ static void test_defaults_and_parse(void) {
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
     assert(config.command_count == 9);
-    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(strcmp(config.commands[0].argv[0], "hikaru-menu") == 0);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
     assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0);
     assert(strcmp(config.commands[3].argv[0], "brightnessctl") == 0);
@@ -152,11 +153,42 @@ static void test_defaults_and_parse(void) {
 
     assert(!hikaru_config_parse(&config, "terminal /bin/sh\n"));
     assert(strstr(config.error, "unqualified") != NULL);
+    /* terminal takes literal arguments like exec: foot running tmux. */
+    assert(hikaru_config_parse(&config, "terminal foot -e tmux new-session -A -s main\n"));
+    assert(strcmp(config.terminal, "foot") == 0 && config.terminal_command.argc == 7);
+    assert(strcmp(config.terminal_command.argv[2], "tmux") == 0);
+    assert(strcmp(config.terminal_command.argv[6], "main") == 0);
+    assert(!hikaru_config_parse(&config, "terminal foot -e $(tmux)\n"));
+    assert(!hikaru_config_parse(&config, "terminal foot -e /usr/bin/tmux\n"));
+    assert(!hikaru_config_parse(&config, "terminal a b c d e f g h i\n"));
+    assert(!hikaru_config_parse(&config, "terminal\n"));
     assert(!hikaru_config_parse(&config, "exec launcher wmenu-run;id\n"));
     assert(!hikaru_config_parse(&config, "exec launcher $(wmenu-run)\n"));
     assert(!hikaru_config_parse(&config, "exec launcher /usr/bin/wmenu-run\n"));
     assert(!hikaru_config_parse(&config, "bind Super+a close\nbind Super+a close\n"));
     assert(strstr(config.error, "duplicate") != NULL);
+    /* Errors name the file line; comments and blank lines count. */
+    assert(!hikaru_config_parse(&config, "terminal foot\n\n# note\nbnd Super+x close\n"));
+    assert(strcmp(config.error, "line 4: unknown configuration key") == 0);
+    assert(!hikaru_config_parse(&config, "gap-inner 999"));
+    assert(strcmp(config.error, "line 1: gap-inner out of range") == 0);
+    /* A line longer than the parser buffer is an error, never two settings. */
+    {
+        char text[1200];
+        memset(text, 'x', sizeof(text));
+        memcpy(text, "terminal foot\n# ", 16);
+        memcpy(text + 600, "\nbind Super+x stop\n", 19);
+        text[619] = '\0';
+        assert(!hikaru_config_parse(&config, text));
+        assert(strcmp(config.error, "line 2: line is too long") == 0);
+        memset(text, 'x', sizeof(text));
+        memcpy(text, "# ", 2);
+        text[511] = '\0';
+        assert(hikaru_config_parse(&config, text));
+    }
+    /* A check after the last line has no single line to name. */
+    assert(!hikaru_config_parse(&config, "workspace main\nwindow-rule firefox workspace web\n"));
+    assert(strcmp(config.error, "window rule workspace is unknown") == 0);
     assert(hikaru_config_parse(&config,
         "exec notes ghostty -e nvim\n"
         "bind Super+e exec notes\n"));
@@ -490,7 +522,7 @@ static void test_load_search_order(void) {
     struct hikaru_config config;
 
     /* Nothing anywhere: compiled defaults, four workspaces. */
-    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 0);
+    assert(hikaru_config_load(&config) && config.workspace_count == 4 && config.appearance.border_px == 1);
 
     /* An installed system sample is found. */
     char system_file[512];
@@ -556,7 +588,7 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_TERMINAL);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_d, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 0);
-    assert(strcmp(config.commands[0].argv[0], "wmenu-run") == 0);
+    assert(strcmp(config.commands[0].argv[0], "hikaru-menu") == 0);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_b, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 1);
     assert(strcmp(config.commands[1].argv[0], "firefox") == 0);
@@ -592,7 +624,7 @@ static void test_sample_configuration(const char *path) {
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 8);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_n, &action));
     assert(action.type == HIKARU_ACTION_MINIMIZE);
-    assert(config.appearance.focus_border_px == 1);
+    assert(!config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 0);
     assert(!config.allow_tearing && config.blur == HIKARU_BLUR_OFF && config.gamma_temperature == 0);
     assert(!config.focus_follows_mouse && config.night_light);
@@ -750,7 +782,8 @@ static void test_session_gaps(void) {
         "tap-to-click on\n"
         "input * tap off accel -0.2\n"
         "input \"Logitech MX Master\" left-handed on accel 0.1 accel-profile flat\n"));
-    assert(config.appearance.focus_border_px == 3);
+    /* Obsolete: still parsed so older files load, recorded, and without effect. */
+    assert(config.focus_border_obsolete);
     assert(config.appearance.animation_ms == 120);
     assert(config.allow_tearing);
     assert(config.blur == HIKARU_BLUR_DIM);
@@ -782,7 +815,7 @@ static void test_session_gaps(void) {
         "gamma-temperature 0\n"
         "layout scroll\n"));
     assert(hikaru_config_apply_state(&config, &state));
-    assert(state.appearance.focus_border_px == 4);
+    assert(config.focus_border_obsolete);
     assert(state.appearance.animation_ms == 0);
     assert(!state.allow_tearing);
     assert(state.blur == HIKARU_BLUR_OFF);
@@ -794,6 +827,12 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
     assert(!hikaru_config_parse(&config, "night-light-from 25:00\n"));
+    /* Clock values are H:MM or HH:MM digits; no signs, blanks, or overflow. */
+    assert(hikaru_config_parse(&config, "night-light-from 7:30\n") && config.night_light_from == 7 * 60 + 30);
+    assert(!hikaru_config_parse(&config, "night-light-from 20:0\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from +20:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 99999999999:00\n"));
+    assert(!hikaru_config_parse(&config, "night-light-from 20:00x\n"));
     assert(!hikaru_config_parse(&config, "night-light-from 20:00\nnight-light-to 20:00\n"));
     assert(!hikaru_config_parse(&config, "night-light-temperature 500\n"));
     assert(!hikaru_config_parse(&config, "focus-follows-mouse maybe\n"));

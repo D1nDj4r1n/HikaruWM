@@ -402,6 +402,7 @@ int main(int argc, char **argv) {
     wlr_allocator_destroy(allocator);
     wlr_renderer_destroy(renderer);
     wl_display_destroy(runtime.display);
+    hikaru_output_adapter_destroy_scene(&runtime.outputs);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     alarm(0);

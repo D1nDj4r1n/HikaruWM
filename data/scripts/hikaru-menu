@@ -1,0 +1,64 @@
+#!/bin/sh
+# Program launcher: wmenu-run in the session colors (Catppuccin Mocha, as
+# Hikaru's borders, foot, tmux, and mako). Bound to Super+d through
+# "exec launcher hikaru-menu". Extra arguments go to wmenu after these, so
+# they win: "hikaru-menu -b" puts the menu at the bottom.
+#
+# HIKARU_MENU_FONT replaces the font (a Pango description such as
+# "JetBrains Mono 11"). Without it, the first installed of JetBrainsMono
+# Nerd Font, JetBrains Mono, and DejaVu Sans Mono is used, else monospace.
+#
+# wmenu before 0.1.9 has no wmenu-run. Then this script lists the programs
+# on PATH itself and starts the chosen one without a shell: the words typed
+# are the program and its arguments, nothing is expanded.
+set -eu
+
+pick_font() {
+    if [ -n "${HIKARU_MENU_FONT:-}" ]; then
+        printf '%s\n' "$HIKARU_MENU_FONT"
+        return
+    fi
+    if command -v fc-list >/dev/null 2>&1; then
+        for family in "JetBrainsMono Nerd Font" "JetBrains Mono" "DejaVu Sans Mono"; do
+            if fc-list -q "$family"; then
+                printf '%s 10\n' "$family"
+                return
+            fi
+        done
+    fi
+    printf 'monospace 10\n'
+}
+
+list_programs() {
+    (
+        IFS=:
+        for directory in $PATH; do
+            [ -d "$directory" ] || continue
+            for path in "$directory"/*; do
+                [ -f "$path" ] && [ -x "$path" ] && printf '%s\n' "${path##*/}"
+            done
+        done
+    ) | sort -u
+}
+
+font=$(pick_font)
+# -N/-n normal, -M/-m prompt, -S/-s selection: background, then foreground.
+set -- -i -f "$font" \
+    -N 1e1e2e -n cdd6f4 \
+    -M 89b4fa -m 1e1e2e \
+    -S 313244 -s 89b4fa \
+    "$@"
+
+if command -v wmenu-run >/dev/null 2>&1; then
+    exec wmenu-run "$@"
+fi
+if ! command -v wmenu >/dev/null 2>&1; then
+    echo "Hikaru: wmenu is unavailable; install wmenu" >&2
+    exit 1
+fi
+choice=$(list_programs | wmenu "$@") || exit 0
+[ -n "$choice" ] || exit 0
+set -f
+# shellcheck disable=SC2086
+set -- $choice
+exec "$@"

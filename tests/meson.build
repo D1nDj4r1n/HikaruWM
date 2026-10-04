@@ -66,6 +66,8 @@ test('headless runtime lifecycle', test_runtime,
   args: [hikaru_runtime], timeout: 30)
 test('runtime version', hikaru_runtime, args: ['--version'])
 test('runtime help', hikaru_runtime, args: ['--help'])
+test('configuration check', find_program('sh'),
+  args: [files('test_check_config.sh'), hikaru_runtime, meson.project_source_root()])
 test('hikaructl version', hikaructl, args: ['--version'])
 test('hikaructl help', hikaructl, args: ['--help'])
 
@@ -124,6 +126,14 @@ test_lock_presentation = executable('test_lock_presentation', 'test_lock_present
   dependencies: hikaru_shell_dep, c_args: posix_args + ['-UNDEBUG'])
 test('protected lock presentation', test_lock_presentation, args: [test_lock], timeout: 15)
 
+test_layer_client = executable('test_layer_client', 'test_layer_client.c',
+  layer_shell_client_header, layer_shell_protocol_code, xdg_client_header, xdg_protocol_code,
+  c_args: posix_args + ['-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test_layer_lifecycle = executable('test_layer_lifecycle', 'test_layer_lifecycle.c',
+  dependencies: hikaru_shell_dep, c_args: posix_args + ['-UNDEBUG'])
+test('layer surfaces follow lock and outputs', test_layer_lifecycle, args: [test_layer_client], timeout: 20)
+
 test_session = executable('test_session', 'test_session.c',
   xdg_client_header, xdg_protocol_code,
   content_type_client_header, content_type_client_code,
@@ -158,6 +168,8 @@ test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('layer shell and controlled screencopy', test_desktop, args: [hikaru_runtime], timeout: 30)
 
+test('session theme helpers', find_program('sh'),
+  args: [files('test_themes.sh')])
 test('screenshot helper', find_program('sh'),
   args: [files('test_screenshot.sh'), meson.project_source_root() / 'data/scripts/hikaru-screenshot'])
 test('suspend refuses an unlocked session', find_program('sh'),
@@ -240,6 +252,12 @@ xterm = find_program('xterm', required: false)
 if hikaru_has_xwayland and xwayland.found() and xterm.found()
   test('xterm xwayland lifecycle', test_application,
     args: ['--x11', hikaru_runtime, '0', xterm.full_path(), '-e', 'sleep', '30'], timeout: 40, env: x11_env)
+endif
+if hikaru_has_xwayland and xwayland.found()
+  test_x11_override_client = executable('test_x11_override_client', 'test_x11_override_client.c',
+    dependencies: xcb_dep, c_args: ['-UNDEBUG'])
+  test('override-redirect X11 window', test_application,
+    args: ['--x11', hikaru_runtime, '0', test_x11_override_client], timeout: 40, env: x11_env)
 endif
 xclip = find_program('xclip', required: false)
 if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()

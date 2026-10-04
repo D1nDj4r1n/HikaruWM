@@ -146,7 +146,8 @@ int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group
 
 static int hikaru_unused_enabled_workspace(const struct hikaru_state *state, int skip_index) {
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
-        bool used = false;
+        /* A workspace without a sheet cannot be shown. */
+        bool used = hikaru_first_sheet(state, workspace) < 0;
         for (int index = 0; index < state->output_count; ++index) {
             if (index == skip_index || !hikaru_output_current_config(&state->outputs[index]).enabled) {
                 continue;
@@ -249,7 +250,6 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->night_light_from = 20 * 60;
     state->night_light_to = 6 * 60;
     state->night_light_temperature = 4000;
-    state->appearance.focus_border_px = 1;
     state->appearance.resize_edge_px = 4;
     state->workspace_count = 1;
     state->sheet_count = 1;
@@ -304,8 +304,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->lock < HIKARU_LOCK_NORMAL || state->lock > HIKARU_LOCK_UNLOCKING) {
         return false;
     }
-    if (state->appearance.focus_border_px < 0 || state->appearance.focus_border_px > 32 ||
-        state->appearance.resize_edge_px < 0 || state->appearance.resize_edge_px > 32 ||
+    if (state->appearance.resize_edge_px < 0 || state->appearance.resize_edge_px > 32 ||
         state->appearance.animation_ms < 0 || state->appearance.animation_ms > 1000 ||
         state->blur < HIKARU_BLUR_OFF || state->blur > HIKARU_BLUR_DIM ||
         (state->gamma_temperature != 0 &&
@@ -900,20 +899,14 @@ bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int paren
     return true;
 }
 
-int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
-        int outer_width, int outer_height) {
+/* One width for every window. Focus and modes change only the color, so a
+ * focus change never resizes a client (ADR 0018). */
+int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height) {
     if (state == NULL || outer_width <= 0 || outer_height <= 0) {
         return 0;
     }
-    int border = state->appearance.border_px;
-    if (focused && state->appearance.focus_border_px > border) {
-        border = state->appearance.focus_border_px;
-    }
-    if (focused && state->mode != HIKARU_MODE_NORMAL && border < 1) {
-        border = 1;
-    }
-    if (border <= 0 || border > 32 || border > (INT_MAX / 2) ||
-        border * 2 >= outer_width || border * 2 >= outer_height) {
+    const int border = state->appearance.border_px;
+    if (border <= 0 || border > 32 || border * 2 >= outer_width || border * 2 >= outer_height) {
         return 0;
     }
     return border;
@@ -958,9 +951,6 @@ enum hikaru_gesture_direction hikaru_gesture_direction(double dx, double dy) {
     return dy < 0.0 ? HIKARU_GESTURE_UP : HIKARU_GESTURE_DOWN;
 }
 
-int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height) {
-    return hikaru_border_inset_for(state, false, outer_width, outer_height);
-}
 
 struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
         int elapsed_ms, int duration_ms) {
@@ -1724,7 +1714,6 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = y, .width = widths[column], .height = heights[row]
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
     /* One tiled window on a panel wider than 16:9 stays a centered 16:9
      * column. The client is not configured to the full panel width. Several
      * windows still share the usable width. Fullscreen and maximize are
@@ -1734,7 +1723,6 @@ static bool hikaru_present_grid(const struct hikaru_state *state, int index, int
         if (cap > 0 && cap < presentation->geometry.width) {
             presentation->geometry.x += (presentation->geometry.width - cap) / 2;
             presentation->geometry.width = cap;
-            presentation->tiled_edges &= ~(HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT);
         }
     }
     /* Recorded client min/max do not resize neighboring tiles. A client whose
@@ -1795,7 +1783,6 @@ static bool hikaru_present_scroll(const struct hikaru_state *state, int index, i
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = usable.y, .width = column, .height = usable.height
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM;
     return true;
 }
 
@@ -1858,7 +1845,7 @@ static bool hikaru_present_overview(const struct hikaru_state *state, int index,
     return true;
 }
 
-bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
+static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         struct hikaru_view_presentation *presentation) {
     const int index = hikaru_state_view_index_from_id(state, view_id);
     if (index < 0 || presentation == NULL) {
@@ -1936,7 +1923,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
 
@@ -1944,7 +1930,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
 
@@ -2024,7 +2009,6 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
         presentation->geometry = output_geometry;
-        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
         return true;
     }
     const struct hikaru_box usable = hikaru_usable_area(state, output_geometry, output_index);
@@ -2050,12 +2034,19 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
     presentation->geometry = (struct hikaru_box){
         .x = x, .y = usable.y, .width = widths[slot], .height = usable.height
     };
-    presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM;
-    if (slot > 0) {
-        presentation->tiled_edges |= HIKARU_EDGE_LEFT;
+    return true;
+}
+
+bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
+        struct hikaru_view_presentation *presentation) {
+    if (!hikaru_place_view(state, view_id, presentation)) {
+        return false;
     }
-    if (slot + 1 < tiled_count) {
-        presentation->tiled_edges |= HIKARU_EDGE_RIGHT;
+    /* Every shown window is told it is tiled on all four edges, floating ones
+     * included. Toolkits then draw square corners and no drop shadows; the
+     * border and the resize edges are the compositor's (ADR 0018). */
+    if (presentation->visible) {
+        presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
     }
     return true;
 }
@@ -2848,7 +2839,7 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
         const bool ok = group_id >= 0 &&
             hikaru_state_assign_group(state, state->views[state->focus.view_index].id, group_id);
         hikaru_state_set_mode(state, HIKARU_MODE_NORMAL, changes);
-        changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE;
+        changes->flags |= HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_MODE | HIKARU_CHANGE_FOCUS;
         return ok;
     }
     if (state->mode == HIKARU_MODE_SHEET) {
@@ -2927,6 +2918,17 @@ static bool hikaru_apply_mode_symbol(struct hikaru_state *state, char symbol, st
     return false;
 }
 
+/* "1" to "maximum" as one digit. atoi() would accept "2x" and overflow on
+ * long numbers. */
+_Static_assert(HIKARU_MAX_WORKSPACES <= 9 && HIKARU_MAX_SHEETS_PER_WORKSPACE <= 9,
+    "action names number workspaces and sheets with one digit");
+static int hikaru_action_ordinal(const char *text, int maximum) {
+    if (text[0] < '1' || text[0] > '0' + maximum || text[1] != '\0') {
+        return -1;
+    }
+    return text[0] - '1';
+}
+
 bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
     if (name == NULL || action == NULL || name[0] == '\0') {
         return false;
@@ -2969,18 +2971,22 @@ bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
         action->target_id = HIKARU_MODE_WORKSPACE;
     } else if (strcmp(name, "workspace-back") == 0) {
         action->type = HIKARU_ACTION_WORKSPACE_BACK;
-    } else if (strncmp(name, "sheet-", 6) == 0) {
+    } else if (strncmp(name, "sheet-", 6) == 0 &&
+            hikaru_action_ordinal(name + 6, HIKARU_MAX_SHEETS_PER_WORKSPACE) >= 0) {
         action->type = HIKARU_ACTION_SHEET;
-        action->target_id = atoi(name + 6) - 1;
-    } else if (strncmp(name, "workspace-", 10) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 6, HIKARU_MAX_SHEETS_PER_WORKSPACE);
+    } else if (strncmp(name, "workspace-", 10) == 0 &&
+            hikaru_action_ordinal(name + 10, HIKARU_MAX_WORKSPACES) >= 0) {
         action->type = HIKARU_ACTION_WORKSPACE;
-        action->target_id = atoi(name + 10) - 1;
-    } else if (strncmp(name, "move-sheet-", 11) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 10, HIKARU_MAX_WORKSPACES);
+    } else if (strncmp(name, "move-sheet-", 11) == 0 &&
+            hikaru_action_ordinal(name + 11, HIKARU_MAX_SHEETS_PER_WORKSPACE) >= 0) {
         action->type = HIKARU_ACTION_MOVE_SHEET;
-        action->target_id = atoi(name + 11) - 1;
-    } else if (strncmp(name, "move-workspace-", 15) == 0) {
+        action->target_id = hikaru_action_ordinal(name + 11, HIKARU_MAX_SHEETS_PER_WORKSPACE);
+    } else if (strncmp(name, "move-workspace-", 15) == 0 &&
+            hikaru_action_ordinal(name + 15, HIKARU_MAX_WORKSPACES) >= 0) {
         action->type = HIKARU_ACTION_MOVE_WORKSPACE;
-        action->target_id = atoi(name + 15) - 1;
+        action->target_id = hikaru_action_ordinal(name + 15, HIKARU_MAX_WORKSPACES);
     } else if (strcmp(name, "move-output-next") == 0) {
         action->type = HIKARU_ACTION_MOVE_OUTPUT;
         action->target_id = -1;
@@ -3309,11 +3315,16 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
         return hikaru_state_set_lock(state, HIKARU_LOCK_UNLOCKING, changes);
     }
     if (action->type == HIKARU_ACTION_POINTER_SURFACE) {
+        const int index = action->target_id != -1 ?
+            hikaru_state_surface_index_from_id(state, action->target_id) : -1;
+        /* Locked or not, the pointer may only name a surface Core knows. */
+        if (action->target_id != -1 && index < 0) {
+            return false;
+        }
         if (action->target_id != -1 && state->lock == HIKARU_LOCK_NORMAL) {
             struct hikaru_surface_tree tree;
             struct hikaru_view_presentation presentation;
-            const int index = hikaru_state_surface_index_from_id(state, action->target_id);
-            if (index < 0 || state->surfaces[index].phase != HIKARU_SURFACE_MAPPED ||
+            if (state->surfaces[index].phase != HIKARU_SURFACE_MAPPED ||
                 !hikaru_state_surface_tree(state, action->target_id, &tree) ||
                 !hikaru_state_view_presentation(state, tree.view_id, &presentation) || !presentation.visible) {
                 return false;
@@ -3509,6 +3520,10 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     }
     if (action->type == HIKARU_ACTION_SHEET_PREVIOUS) {
         return hikaru_cycle_sheet(state, -1, changes);
+    }
+    if ((action->type == HIKARU_ACTION_SHEET || action->type == HIKARU_ACTION_MOVE_SHEET) &&
+        (action->target_id < 0 || action->target_id >= HIKARU_MAX_SHEETS_PER_WORKSPACE)) {
+        return false;
     }
     if (action->type == HIKARU_ACTION_SHEET) {
         int sheet = hikaru_state_sheet_ordinal(state, state->focus.workspace_index, action->target_id);
@@ -4126,7 +4141,8 @@ bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
     output->id = state->next_output_id++;
     output->workspace_index = 0;
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
-        bool used = false;
+        /* A workspace without a sheet cannot be shown. */
+        bool used = hikaru_first_sheet(state, workspace) < 0;
         for (int existing = 0; existing < state->output_count; ++existing) {
             if (state->outputs[existing].workspace_index == workspace) {
                 used = true;
@@ -4719,6 +4735,10 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
         return false;
     }
     state->views[index].group_id = group_id;
+    /* Joining a hidden group hides the view; focus must not stay on it. */
+    if (index == state->focus.view_index && hikaru_view_is_hidden(state, &state->views[index])) {
+        hikaru_repair_view_focus(state);
+    }
     return true;
 }
 

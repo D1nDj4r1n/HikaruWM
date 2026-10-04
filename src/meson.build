@@ -376,10 +376,24 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-suspend',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-lock-before-suspend',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-ly-session'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-ly-session',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-menu',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-theme'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
+)
+# Session theme read by hikaru-theme, beside bin/ as ../share/hikaru/themes.
+# mako's file is also kept there so all four apps come from one directory.
+install_data(
+  [
+    meson.project_source_root() / 'data' / 'themes' / 'foot.ini',
+    meson.project_source_root() / 'data' / 'themes' / 'tmux.conf',
+    meson.project_source_root() / 'data' / 'themes' / 'gtk.ini',
+    meson.project_source_root() / 'data' / 'mako' / 'config'
+  ],
+  rename: ['foot.ini', 'tmux.conf', 'gtk.ini', 'mako.conf'],
+  install_dir: get_option('datadir') / 'hikaru' / 'themes'
 )
 install_data(
   meson.project_source_root() / 'data' / 'wallpapers' / 'hikaru-main.png',

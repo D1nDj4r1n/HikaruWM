@@ -76,8 +76,6 @@ struct hikaru_appearance {
     struct hikaru_color inactive;
     struct hikaru_color unfocused;
     struct hikaru_color urgent;
-    /* Drawn on the focused view when it is wider than border_px. 0 draws none. */
-    int focus_border_px;
     /* Inside margin that starts a pointer resize. 0 leaves the edge to the client. */
     int resize_edge_px;
     /* 0 snaps geometry. A positive value lerps position and then stops. */
@@ -538,11 +536,8 @@ bool hikaru_state_destroy_surface(struct hikaru_state *state, int surface_id,
 bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     struct hikaru_change_set *changes);
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
+/* border_px for every view, or 0 when the box is too small for it. */
 int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
-/* Focused views use focus_border_px when it is wider than border_px.
- * A non-normal mode draws at least one pixel on a focused view that is large enough. */
-int hikaru_border_inset_for(const struct hikaru_state *state, bool focused,
-    int outer_width, int outer_height);
 /* Edges of an inside margin. A window smaller than twice the margin returns none. */
 uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry,
     double x, double y, int margin);

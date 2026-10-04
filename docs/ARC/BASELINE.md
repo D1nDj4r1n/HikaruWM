@@ -34,10 +34,10 @@ This baseline records the current repository after runtime and output integratio
 
 ## What Is Partial
 
-- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, `zwlr_output_manager_v1`, and mapped-client disable/re-enable plus move-output. Physical DRM modesets, physical hotplug, nested operation, and Ghostty-on-hardware migration are unvalidated.
+- Output lifecycle is connected to wlroots and tested headlessly, including packed placement, explicit layout coordinates, `zwlr_output_manager_v1`, and mapped-client disable/re-enable plus move-output. Physical DRM modesets, physical hotplug, nested operation, and terminal-on-hardware migration are unvalidated.
 - xdg-shell toplevels, popups, transients, clipboard, primary selection, lock,
   IPC (inspect and allowlisted Core actions), configuration, and IME relay
-  exist and have headless tests. Ghostty interactive use, Firefox, physical
+  exist and have headless tests. Terminal (foot) interactive use, Firefox, physical
   outputs, suspend/resume, and battery measurements are not recorded.
 - Optional XWayland adapter compiles and fail-softs without the `Xwayland` binary. Inherited `DISPLAY` is unset; xeyes and xterm mapped headlessly when the binary is present. xclip clipboard/primary UTF-8 is bridged when an XWayland surface is focused. weston-fullscreen, weston-subsurfaces, and weston-simple-egl mapped headlessly.
 - Named `exec` bindings, spatial focus and movement, resize mode, layer shell, lock-gated SHM screencopy, output power, and a logind lock-hint adapter exist and have headless tests. Adaptive grid is the default layout. The official wallpaper is `data/wallpapers/hikaru-main.png` and is installed with Hikaru. wmenu, grim, wbg, waylock, Stasis, and mako have not been run against this compositor on a GPU.
@@ -46,7 +46,7 @@ This baseline records the current repository after runtime and output integratio
 
 Missing or unvalidated product functionality:
 
-- Ghostty/Firefox interactive acceptance on GPU hardware
+- terminal/Firefox interactive acceptance on GPU hardware
 - video/direct scanout certification
 - session lock on a real locker plus suspend/resume
 - performance and battery measurements
@@ -112,7 +112,7 @@ meson compile -C build/analyzer
 
 Result: twenty tests passed in Clang debug, GCC release werror, and GCC
 ASan/UBSan. GCC `-fanalyzer` compiled without diagnostics. A staged installation
-and Ghostty/Firefox/physical hardware are not claimed by this baseline.
+and terminal/Firefox/physical hardware are not claimed by this baseline.
 
 This validates only the model and headless runtime. It does not validate real
 interactive application windows, physical devices, GPU rendering, or daily-driver
@@ -168,6 +168,6 @@ with security mechanisms in SEC and reconfiguration mechanics in TDR.
 
 ## Must Change Next
 
-Next: Ghostty/Firefox interactive acceptance, physical outputs, remaining
+Next: terminal/Firefox interactive acceptance, physical outputs, remaining
 video/scanout work, and interactive X11/GTK beyond map/teardown. Headless IME
 and XWayland map/teardown coverage is not daily-driver certification.
