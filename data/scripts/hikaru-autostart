@@ -1,7 +1,8 @@
 #!/bin/sh
 # Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
 # A configuration reload does not start it again. A missing wallpaper, wbg,
-# swaybg, stasis, mako, wlopm, TLP, or brightnessctl must not stop the compositor.
+# swaybg, stasis, mako, waybar, wlopm, TLP, or brightnessctl must not stop the
+# compositor.
 set -eu
 
 already_running() {
@@ -107,4 +108,20 @@ elif command -v mako >/dev/null 2>&1; then
     fi
 else
     echo "Hikaru autostart: mako is unavailable; notifications are not shown" >&2
+fi
+
+# The bar is waybar with Hikaru's modules (hikaru-bar). It reads Hikaru's
+# state and changes nothing; remove waybar, or give it your own
+# ~/.config/waybar/config, to change it.
+case "$0" in
+    */*) bar_helper=${0%/*}/hikaru-bar ;;
+    *) bar_helper=hikaru-bar ;;
+esac
+[ -x "$bar_helper" ] || bar_helper=hikaru-bar
+if already_running waybar; then
+    echo "Hikaru autostart: waybar is already running" >&2
+elif command -v waybar >/dev/null 2>&1; then
+    "$bar_helper" run >/dev/null 2>&1 &
+else
+    echo "Hikaru autostart: waybar is unavailable; no bar is shown" >&2
 fi

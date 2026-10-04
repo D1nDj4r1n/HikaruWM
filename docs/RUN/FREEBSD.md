@@ -108,9 +108,26 @@ Linux sample: `border 2`, `gap-inner 8`, `gap-outer 4`, and
 | mute | `mixer vol.mute=toggle` | `mixer(8)` mute toggle |
 | xkb-layout | `us` | so a missing `eu` map does not refuse startup |
 
-Wallpaper, lock, and notifications are still `wbg`, `waylock`, and `mako`,
-started by `hikaru-autostart` and `hikaru-lock`. Arguments stay literal
-tokens. The file does not invoke a shell.
+Wallpaper, lock, and notifications are `swaybg` (or `wbg`), `waylock`, and
+`mako`, started by `hikaru-autostart` and `hikaru-lock`. Arguments stay
+literal tokens. The file does not invoke a shell.
+
+## Bar
+
+`pkg install waybar` (the session list of `hikaru-install --session` has
+it). `hikaru-autostart` starts it through `hikaru-bar run`, inside
+`dbus-run-session` because a FreeBSD session normally has no D-Bus session
+bus and waybar stops without one. The FreeBSD parts of the bar:
+
+- network: the interface of the default route (`route -n get default`), its
+  `inet` address, `status:`, and the Wi-Fi `ssid` from `ifconfig`;
+- ZFS: `zpool list -H -o name,health,capacity` every minute, and
+  `zpool status -x` in the tooltip. A pool that is not ONLINE turns the
+  module orange (DEGRADED) or red. Without pools the module is hidden.
+
+The fonts for the icons are `nerd-fonts-jetbrainsmono` (in the session
+list); without them the icons show as boxes. CONFIGURATION.md 7.15 describes
+the bar and how to change it.
 
 ## Idle and sleep
 

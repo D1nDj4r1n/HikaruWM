@@ -239,7 +239,15 @@ bounded to 16 accept attempts per dispatch. No recurring timer remains after
 all clients disconnect. Permission/peer checks run before a record is admitted.
 
 Each connection carries one request completed by write EOF: clients send all
-bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. hikaructl already
+bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. The one
+exception is `subscribe` (ADR 0023): after `OK subscribed` the connection stays
+open without a deadline and receives `changed\n` once per event loop pass in
+which Core changed (an idle source armed by the shell's `published` signal and
+the output adapter's `changed` signal). At most 8 of the 16 connections
+subscribe. A subscriber has no read interest; a short write is completed
+before the next line, a full socket keeps the pending line (one unread
+`changed` already says enough), and a gone peer is dropped on hangup or on the
+next write. hikaructl already
 uses this sequence. An optional final LF/CRLF (or CR) is accepted; a newline by
 itself does not complete a request. Other clients must half-close their writes.
 Empty/whitespace-only, NUL, embedded control/newline, and oversized requests are

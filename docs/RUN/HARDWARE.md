@@ -170,6 +170,7 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
 - [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
 - [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; past the screen edge it hangs over, its middle on the next monitor moves it there; Escape drops it where it is
+- [ ] FreeBSD with `waybar` installed: the bar appears after login (its own D-Bus session), shows the workspace and sheet dots, follows Super+1..6 and Super+Alt+1..6 at once, shows the focused title, the Wi-Fi name and address (and `offline` with the cable pulled or Wi-Fi off), the ZFS pool with its fill, and the clock; `top` shows no waybar or hikaru CPU while idle (ADR 0023)
 - [ ] A floating window opened before a tiled one stays above it after Super+s; Firefox or a GTK window in a narrow tile is cut at the tile edge and does not cover its neighbour; its menus are not cut (ADR 0022)
 - [ ] Set `focus-follows-mouse on` (the daily sample is `off`): moving the pointer onto a window focuses it, and a held button does not. Restore `off` afterward
 - [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control

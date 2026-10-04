@@ -27,6 +27,7 @@ small programs do those things, and Hikaru starts some of them for you:
 | A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
 | Lock and sleep when idle | `stasis` | `hikaru-autostart` |
+| A bar: workspaces, sheets, window title, network, ZFS, clock | `waybar`, through `hikaru-bar` | `hikaru-autostart` |
 
 If one of these programs is not installed, Hikaru still works. That one
 feature is simply missing, and a line in the log says so.
@@ -370,6 +371,7 @@ Run these in a terminal inside Hikaru.
 | `hikaructl views` | every window with its workspace, sheet and group |
 | `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size, refresh rate, rotation, orientation, scale, make and model (`hikaru-outputs` shows the same as a table) |
 | `hikaructl modes` | the sizes and refresh rates each monitor offers |
+| `hikaructl subscribe` | prints `changed` every time something changes, until Hikaru stops (what the bar listens to) |
 | `hikaructl input` | keyboards, mice, touchpads and their names |
 | `hikaructl reload` | read the configuration file again |
 | `hikaructl lock` | lock the screen |

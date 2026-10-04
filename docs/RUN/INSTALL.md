@@ -23,6 +23,7 @@ installs the programs below that your repositories have.
 | Program menu (Super+d) | `wmenu` (run by `hikaru-menu`) | yes | Super+d does nothing |
 | Lock screen (Super+Shift+m, idle) | `waylock` (run by `hikaru-lock`) | yes, for a secure lock | the session cannot be locked; see 2.2 |
 | Notifications | `mako` | recommended | notifications are not shown |
+| Bar (workspaces, sheets, title, network, ZFS, clock) | `waybar` (run by `hikaru-bar`) | recommended | no bar |
 | Idle: lock, screen off, sleep | `stasis` | recommended | no automatic lock; lock by hand |
 | Wallpaper | `swaybg` or `wbg` (run by `hikaru-wallpaper`) | recommended | the plain background colour |
 | Screenshot (Print) | `grim` (`slurp` to pick an area yourself) | optional | Print does nothing |
@@ -51,6 +52,7 @@ repositories. A `-` means the system does not package it.
 | tmux | `tmux` | `tmux` | `tmux` | `tmux` |
 | wmenu | `wmenu` | `wmenu` | `wmenu` | `wmenu` |
 | mako | `mako` | `mako-notifier` | `mako` | `mako` |
+| waybar | `waybar` | `waybar` | `Waybar` | `waybar` |
 | waylock | `waylock` | - | `waylock` | `waylock` |
 | swaybg | `swaybg` | `swaybg` | `swaybg` (the list installs `wbg`) | `swaybg` |
 | wbg | - | - | `wbg` | - |
@@ -132,9 +134,10 @@ Installed files (prefix `/usr/local`):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | the compositor and its control client |
-| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
+| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-bar`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
 | `etc/hikaru/hikaru.conf`, `stasis.rune`, `mako/config` | samples used when you have no file of your own |
 | `share/hikaru/themes/` | `foot.ini`, `tmux.conf`, `gtk.ini`, `mako.conf` |
+| `share/hikaru/waybar/` | the bar: `config.jsonc`, `style.css` |
 | `share/hikaru/wallpapers/hikaru-main.png` | the wallpaper |
 | `share/wayland-sessions/hikaru.desktop` | the login-screen entry |
 
@@ -215,6 +218,7 @@ What each program gets:
 | Notifications | the installed `etc/hikaru/mako/config`; `hikaru-theme mako` copies it to `~/.config/mako/config` for editing |
 | GTK programs and Firefox | `~/.config/gtk-3.0/settings.ini` and `gtk-4.0/settings.ini` (dark variant), and `color-scheme prefer-dark`, by `hikaru-theme` |
 | Wallpaper | `hikaru-main.png`, shown by wbg or swaybg (`hikaru-wallpaper`) |
+| Bar | the installed `share/hikaru/waybar/style.css`; `hikaru-theme waybar` copies it and `config.jsonc` to `~/.config/waybar/` for editing |
 
 `hikaru-theme` (run by `--user-config`, and by you at any time):
 

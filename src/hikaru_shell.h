@@ -87,6 +87,9 @@ struct hikaru_shell_adapter {
     struct wl_listener input_method_popup;
     struct wl_listener input_method_destroy;
     struct wl_signal changed;
+    /* Every reconciled Core change, titles and modes included. The control
+     * socket tells its subscribers from here (hikaructl subscribe). */
+    struct wl_signal published;
     bool applying_selection;
     bool applying_primary;
     struct wl_event_source *animation_timer;

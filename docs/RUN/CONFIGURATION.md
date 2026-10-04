@@ -479,6 +479,39 @@ focus-follows-mouse off
 `on` (the built-in default) gives the keyboard to the window under the
 mouse. `off` (the samples) changes focus only on click or with keys.
 
+### 7.15 The bar at the top
+
+The bar is the program waybar with Hikaru's settings. Install `waybar` and
+log in again: `hikaru-autostart` starts it (through `hikaru-bar run`). It
+shows, from left to right:
+
+- the workspaces (the one you are on with its name; a blue icon is shown on
+  another monitor; a small number counts its windows), the sheets of the
+  current workspace as dots (big pink: here; white: has windows; grey:
+  empty), the scratchpad (ghost and how many windows hide in it; orange while
+  one is shown), and the mode while one is active (MOVE, RESIZE, ...);
+- in the middle, the window you type in, with a small mark when it floats,
+  is maximized, or fullscreen;
+- the network (Wi-Fi name and address, cable and address, or offline), ZFS
+  (pool, how full; orange or red when a pool is not ONLINE; hidden without
+  ZFS), and the date and time.
+
+Hover over a part for details. The bar has no buttons. It follows Hikaru
+without polling: workspaces and title change the moment Hikaru does; the
+network is read every 15 seconds and ZFS every minute.
+
+To change it, copy it and edit the copy:
+
+```sh
+hikaru-theme waybar          # ~/.config/waybar/config.jsonc and style.css
+```
+
+waybar reads your copy from then on (`hikaru-bar run` prefers it). The
+colours are in `style.css`; which parts appear and in which order are the
+`modules-left`, `modules-center`, and `modules-right` lines of
+`config.jsonc`. No bar: remove waybar, or delete the `modules-*` entries you
+do not want.
+
 ## 8. A complete small file
 
 A working file you can type in five minutes. It has its own `bind` lines,

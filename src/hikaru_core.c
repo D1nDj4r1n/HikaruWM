@@ -4626,6 +4626,7 @@ bool hikaru_state_view_title(struct hikaru_state *state, int view_id, const char
     }
     memcpy(state->views[index].title, stored, sizeof(stored));
     hikaru_consider_window_rule(state, index, out);
+    out->flags |= HIKARU_CHANGE_TITLE;
     return true;
 }
 
@@ -4748,6 +4749,7 @@ bool hikaru_state_view_app_id(struct hikaru_state *state, int view_id, const cha
     }
     memcpy(state->views[index].app_id, stored, sizeof(stored));
     hikaru_consider_window_rule(state, index, changes);
+    changes->flags |= HIKARU_CHANGE_TITLE;
     return true;
 }
 

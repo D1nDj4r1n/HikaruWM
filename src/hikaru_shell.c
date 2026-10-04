@@ -667,6 +667,9 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     if (changes == NULL) {
         return;
     }
+    if (changes->flags != 0) {
+        wl_signal_emit_mutable(&adapter->published, NULL);
+    }
     hikaru_output_sync_lock(adapter->outputs);
     if (changes->flags & HIKARU_CHANGE_CLOSE) {
         struct wlr_surface *surface = hikaru_shell_view_surface(adapter, changes->view_id);
@@ -2108,6 +2111,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     wl_list_init(&adapter->clients);
     wl_list_init(&adapter->surfaces);
     wl_signal_init(&adapter->changed);
+    wl_signal_init(&adapter->published);
     struct wl_listener *listeners[] = {
         &adapter->new_client, &adapter->new_surface, &adapter->new_xdg, &adapter->new_xdg_popup,
         &adapter->outputs_changed,

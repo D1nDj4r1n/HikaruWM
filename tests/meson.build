@@ -184,6 +184,14 @@ test('screen helper against a headless session', find_program('sh'),
     meson.project_source_root() / 'data/scripts/hikaru-outputs'
   ],
   timeout: 60)
+test('waybar modules and the subscribe stream', find_program('sh'),
+  args: [
+    files('test_bar_helper.sh'),
+    meson.project_source_root() / 'data/scripts/hikaru-bar',
+    hikaru_runtime,
+    hikaructl
+  ],
+  timeout: 60)
 test('session theme helpers', find_program('sh'),
   args: [files('test_themes.sh')])
 test('screenshot helper', find_program('sh'),

@@ -55,6 +55,10 @@ assembles an EOF-framed request before executing it, validates length/content,
 handles partial writes, and expires each connection after 2000 ms. The exact
 wire contract and lifecycle are maintained in [TDR](../TDR/RUNTIME.md#ipc-transport).
 A client that stops sending or reading cannot block the transport callback.
+`subscribe` (ADR 0023) keeps a connection open without the 2000 ms bound but
+sends only the fixed line `changed`, never state, and holds at most one
+pending line per subscriber; at most 8 subscribers, so 8 slots stay for
+requests. Its peers pass the same same-user check.
 
 CI on `0095a48d` passed 16/16 suites in debug and ASan/UBSan, including real Unix
 socket framing/capacity/backpressure/expiry and continued Wayland window/frame

@@ -73,6 +73,17 @@ the monitor reports them (empty or 0 when it does not).
 .B \-\-redact
 hides the make, model and serial.
 .TP
+.B subscribe
+Prints
+.B OK subscribed ,
+then a line
+.B changed
+each time Hikaru's state changes (several changes at once are one line),
+until Hikaru exits or the reader closes the pipe.
+The lines carry no state; ask with the commands above.
+A bar uses this instead of asking again and again.
+At most eight connections subscribe at a time.
+.TP
 .B modes
 For each output a
 .I modes

@@ -380,10 +380,20 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-menu',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-theme',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-wallpaper',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-outputs'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-outputs',
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-bar'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
+)
+# Hikaru's waybar files, found by hikaru-bar run beside bin/ as
+# ../share/hikaru/waybar, and copied by hikaru-theme waybar.
+install_data(
+  [
+    meson.project_source_root() / 'data' / 'waybar' / 'config.jsonc',
+    meson.project_source_root() / 'data' / 'waybar' / 'style.css'
+  ],
+  install_dir: get_option('datadir') / 'hikaru' / 'waybar'
 )
 # Session theme read by hikaru-theme, beside bin/ as ../share/hikaru/themes.
 # mako's file is also kept there so all four apps come from one directory.

@@ -407,7 +407,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("ERR redacted-inspection-only\n");
         return (int)used;
     }
-    if (strcmp(command, "state") == 0) {
+    if (strcmp(command, "subscribe") == 0) {
+        /* No state in the stream itself: a subscriber asks again on each
+         * "changed", with the same commands and redaction as anyone. */
+        APPEND("OK subscribed\n");
+        return (int)used | HIKARU_IPC_FLAG_SUBSCRIBE;
+    } else if (strcmp(command, "state") == 0) {
         APPEND("name=Hikaru valid=%d lock=%s mode=%s clients=%d surfaces=%d views=%d "
             "outputs=%d workspaces=%d sheets=%d groups=%d marks=%d selection=%d primary=%d\nOK\n",
             hikaru_state_is_valid(core), lock_name(core->lock), mode_name(core->mode),
@@ -481,13 +486,14 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             const int scanout_candidate = (view->content_type == 2 || view->content_type == 3) &&
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
-                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d\n",
+                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d scratch_member=%d\n",
                 view->id, ipc_token(token, view->title, sizeof(view->title), redact),
                 ipc_token(app, view->app_id, sizeof(view->app_id), redact),
                 view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
-                presentation.visible, content, scanout_candidate, view->scratchpad_stashed ? 1 : 0);
+                presentation.visible, content, scanout_candidate, view->scratchpad_stashed ? 1 : 0,
+                view->scratchpad_member ? 1 : 0);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {
@@ -665,7 +671,10 @@ struct hikaru_ipc_client {
     char reply[HIKARU_IPC_REPLY_CAPACITY];
     size_t reply_size;
     size_t reply_sent;
+    bool subscribed;
 };
+
+static const char ipc_changed_line[] = "changed\n";
 
 static void ipc_client_finish(struct hikaru_ipc_client *client) {
     struct hikaru_ipc *ipc = client->ipc;
@@ -679,6 +688,9 @@ static void ipc_client_finish(struct hikaru_ipc_client *client) {
     close(client->fd);
     wl_list_remove(&client->link);
     ipc->client_count -= 1;
+    if (client->subscribed) {
+        ipc->subscriber_count -= 1;
+    }
     free(client);
     /* An accepted action runs once even if its requester stops reading. */
     if ((flags & HIKARU_IPC_FLAG_LOCKER) && ipc->lock != NULL) {
@@ -735,8 +747,27 @@ static void ipc_client_command(struct hikaru_ipc_client *client) {
         result = snprintf(client->reply, sizeof(client->reply), "%s\n",
             ipc->reload(ipc->userdata) ? "OK reload-applied" : "ERR reload-rejected");
     }
+    if ((result & HIKARU_IPC_FLAG_SUBSCRIBE) && ipc->subscriber_count >= HIKARU_IPC_MAX_SUBSCRIBERS) {
+        ipc_client_error(client, "too-many-subscribers");
+        return;
+    }
     client->flags = result & HIKARU_IPC_FLAG_MASK;
     client->reply_size = (size_t)(result & ~HIKARU_IPC_FLAG_MASK);
+}
+
+/* After "OK subscribed": no lifetime bound, and no read interest, since the
+ * peer already shut its side (EOF framing) and EOF would stay readable. A
+ * peer that goes away is seen as a hangup or on the next write. */
+static bool ipc_client_subscribe(struct hikaru_ipc_client *client) {
+    if (client->timer != NULL) {
+        wl_event_source_remove(client->timer);
+        client->timer = NULL;
+    }
+    client->subscribed = true;
+    client->ipc->subscriber_count += 1;
+    client->reply_size = 0;
+    client->reply_sent = 0;
+    return wl_event_source_fd_update(client->source, 0) >= 0;
 }
 
 /* 1: complete reply ready, 0: wait for input, -1: transport failure. */
@@ -777,6 +808,10 @@ static void ipc_client_write(struct hikaru_ipc_client *client) {
                 continue;
             }
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (client->subscribed &&
+                    wl_event_source_fd_update(client->source, WL_EVENT_WRITABLE) < 0) {
+                    break;
+                }
                 return;
             }
             break;
@@ -786,14 +821,67 @@ static void ipc_client_write(struct hikaru_ipc_client *client) {
         }
         client->reply_sent += (size_t)bytes;
     }
-    ipc_client_finish(client);
+    if (client->reply_sent < client->reply_size) {
+        ipc_client_finish(client);
+    } else if (client->subscribed) {
+        if (wl_event_source_fd_update(client->source, 0) < 0) {
+            ipc_client_finish(client);
+        }
+    } else if ((client->flags & HIKARU_IPC_FLAG_SUBSCRIBE) && ipc_client_subscribe(client)) {
+        return;
+    } else {
+        ipc_client_finish(client);
+    }
+}
+
+/* One "changed" per subscriber per event loop pass. A subscriber still
+ * holding an unsent or unread line needs no second one. */
+static void ipc_notify_subscribers(void *data) {
+    struct hikaru_ipc *ipc = data;
+    ipc->notify_idle = NULL;
+    struct hikaru_ipc_client *client, *temporary;
+    wl_list_for_each_safe(client, temporary, &ipc->clients, link) {
+        if (!client->subscribed || client->reply_sent < client->reply_size) {
+            continue;
+        }
+        memcpy(client->reply, ipc_changed_line, sizeof(ipc_changed_line) - 1);
+        client->reply_size = sizeof(ipc_changed_line) - 1;
+        client->reply_sent = 0;
+        ipc_client_write(client);
+    }
+}
+
+void hikaru_ipc_notify(struct hikaru_ipc *ipc) {
+    if (ipc == NULL || ipc->display == NULL || ipc->subscriber_count == 0 || ipc->notify_idle != NULL) {
+        return;
+    }
+    ipc->notify_idle = wl_event_loop_add_idle(wl_display_get_event_loop(ipc->display),
+        ipc_notify_subscribers, ipc);
+}
+
+static void ipc_handle_shell_published(struct wl_listener *listener, void *data) {
+    struct hikaru_ipc *ipc = wl_container_of(listener, ipc, shell_published);
+    (void)data;
+    hikaru_ipc_notify(ipc);
+}
+
+static void ipc_handle_outputs_changed(struct wl_listener *listener, void *data) {
+    struct hikaru_ipc *ipc = wl_container_of(listener, ipc, outputs_changed);
+    (void)data;
+    hikaru_ipc_notify(ipc);
 }
 
 static int ipc_client_dispatch(int fd, uint32_t mask, void *data) {
     struct hikaru_ipc_client *client = data;
     (void)fd;
-    if (mask & WL_EVENT_ERROR) {
+    if ((mask & WL_EVENT_ERROR) || (client->subscribed && (mask & WL_EVENT_HANGUP))) {
         ipc_client_finish(client);
+        return 0;
+    }
+    if (client->subscribed) {
+        if (mask & WL_EVENT_WRITABLE) {
+            ipc_client_write(client);
+        }
         return 0;
     }
     if (client->reply_size == 0) {
@@ -860,6 +948,8 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
         .core = core, .outputs = outputs, .shell = shell, .display = display, .fd = -1
     };
     wl_list_init(&ipc->clients);
+    wl_list_init(&ipc->shell_published.link);
+    wl_list_init(&ipc->outputs_changed.link);
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (runtime == NULL || socket_name == NULL) {
         return false;
@@ -900,11 +990,27 @@ bool hikaru_ipc_init(struct hikaru_ipc *ipc, hikaru_state *core,
         hikaru_ipc_finish(ipc);
         return false;
     }
+    if (shell != NULL) {
+        ipc->shell_published.notify = ipc_handle_shell_published;
+        wl_signal_add(&shell->published, &ipc->shell_published);
+    }
+    if (outputs != NULL) {
+        ipc->outputs_changed.notify = ipc_handle_outputs_changed;
+        wl_signal_add(&outputs->changed, &ipc->outputs_changed);
+    }
     fprintf(stderr, "Hikaru: control socket %s\n", ipc->path);
     return true;
 }
 
 void hikaru_ipc_finish(struct hikaru_ipc *ipc) {
+    wl_list_remove(&ipc->shell_published.link);
+    wl_list_init(&ipc->shell_published.link);
+    wl_list_remove(&ipc->outputs_changed.link);
+    wl_list_init(&ipc->outputs_changed.link);
+    if (ipc->notify_idle != NULL) {
+        wl_event_source_remove(ipc->notify_idle);
+        ipc->notify_idle = NULL;
+    }
     struct hikaru_ipc_client *client, *temporary;
     wl_list_for_each_safe(client, temporary, &ipc->clients, link) {
         client->flags = 0;

@@ -201,23 +201,23 @@ session_packages() {
         arch)
             # wbg is not in the official repositories (pacman -Si, CI);
             # hikaru-wallpaper uses swaybg instead.
-            echo foot tmux wmenu mako waylock swaybg grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako waylock swaybg waybar grim slurp brightnessctl wireplumber \
                 ttf-jetbrains-mono-nerd ttf-dejavu neovim wl-clipboard libnotify firefox
             ;;
         debian)
             # waylock, wbg, and stasis are not packaged (swaybg is); firefox-esr is
             # Debian's, Ubuntu ships Firefox as a snap.
-            echo foot tmux wmenu mako-notifier swaybg grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako-notifier swaybg waybar grim slurp brightnessctl wireplumber \
                 fonts-jetbrains-mono fonts-dejavu-core neovim wl-clipboard libnotify-bin firefox-esr
             ;;
         void)
-            echo foot tmux wmenu mako waylock wbg grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako waylock wbg Waybar grim slurp brightnessctl wireplumber \
                 dejavu-fonts-ttf neovim wl-clipboard libnotify firefox
             ;;
         freebsd)
             # Brightness and volume are base backlight(8) and mixer(8).
             # wbg is not in ports; swaybg (x11/swaybg) is.
-            echo foot tmux wmenu mako waylock swaybg grim slurp \
+            echo foot tmux wmenu mako waylock swaybg waybar grim slurp \
                 nerd-fonts-jetbrainsmono jetbrains-mono dejavu neovim wl-clipboard libnotify firefox
             ;;
         *)

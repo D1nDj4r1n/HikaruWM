@@ -135,6 +135,13 @@ static void test_ipc_commands(void) {
     assert(strstr(reply, " make= model= serial=AB%2012 physical=0x0mm\n") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted outputs", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "serial=[redacted]") != NULL && strstr(reply, "AB%2012") == NULL);
+    /* subscribe only answers; the transport keeps the connection. */
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "subscribe", reply, sizeof(reply));
+    assert((result & HIKARU_IPC_FLAG_SUBSCRIBE) && strcmp(reply, "OK subscribed\n") == 0);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "redacted subscribe", reply, sizeof(reply));
+    assert(result & HIKARU_IPC_FLAG_SUBSCRIBE);
+    result = hikaru_ipc_handle_command(&state, NULL, NULL, "subscribe now", reply, sizeof(reply));
+    assert(!(result & HIKARU_IPC_FLAG_SUBSCRIBE) && strstr(reply, "ERR unknown-command") != NULL);
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "modes", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "modes output=1 name=HEADLESS-2 count=0 listed=0\n") != NULL);
     assert(strstr(reply, "\nOK\n") != NULL && strstr(reply, "mode output=") == NULL);

@@ -207,6 +207,115 @@ static void test_backpressure(struct hikaru_ipc *ipc) {
     close(fd);
 }
 
+/* Reads until exactly expected arrived, then checks nothing more follows. */
+static void expect_stream(struct hikaru_ipc *ipc, int fd, const char *expected) {
+    const size_t length = strlen(expected);
+    const int64_t deadline = now_ms() + 2000;
+    char buffer[256];
+    size_t used = 0;
+    assert(length < sizeof(buffer));
+    while (used < length) {
+        assert(now_ms() < deadline);
+        pump(ipc, 1);
+        const ssize_t bytes = recv(fd, buffer + used, length - used, 0);
+        if (bytes < 0) {
+            assert(errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR);
+            continue;
+        }
+        assert(bytes > 0);
+        used += (size_t)bytes;
+    }
+    assert(memcmp(buffer, expected, length) == 0);
+    pump(ipc, 0);
+    char extra;
+    assert(recv(fd, &extra, 1, 0) < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+}
+
+static int subscribe_peer(struct hikaru_ipc *ipc) {
+    const int fd = connect_peer(ipc);
+    assert(send(fd, "subscribe", 9, MSG_NOSIGNAL) == 9);
+    assert(shutdown(fd, SHUT_WR) == 0);
+    return fd;
+}
+
+static void test_subscribe(struct hikaru_ipc *ipc) {
+    hikaru_ipc_notify(ipc);
+    assert(ipc->notify_idle == NULL);
+    const int first = subscribe_peer(ipc);
+    expect_stream(ipc, first, "OK subscribed\n");
+    assert(ipc->subscriber_count == 1 && ipc->client_count == 1);
+
+    /* Not bound by the request lifetime. */
+    const int64_t past = now_ms() + HIKARU_IPC_TIMEOUT_MS + 300;
+    while (now_ms() < past) {
+        pump(ipc, 20);
+    }
+    assert(ipc->client_count == 1);
+
+    /* Changes in one pass are one line. */
+    hikaru_ipc_notify(ipc);
+    hikaru_ipc_notify(ipc);
+    hikaru_ipc_notify(ipc);
+    expect_stream(ipc, first, "changed\n");
+    hikaru_ipc_notify(ipc);
+    pump(ipc, 0);
+    hikaru_ipc_notify(ipc);
+    expect_stream(ipc, first, "changed\nchanged\n");
+
+    /* A line cut short by the socket is completed before another starts:
+     * the stream is whole "changed" lines, never "chan" + "changed". */
+    inject_send = true;
+    send_calls = 0;
+    short_sends = 0;
+    for (int round = 0; round < 6; ++round) {
+        hikaru_ipc_notify(ipc);
+        pump(ipc, 0);
+    }
+    inject_send = false;
+    for (int round = 0; round < 4; ++round) {
+        pump(ipc, 1);
+    }
+    char stream[256];
+    ssize_t got = recv(first, stream, sizeof(stream), 0);
+    assert(got > 0 && got % 8 == 0);
+    for (ssize_t offset = 0; offset < got; offset += 8) {
+        assert(memcmp(stream + offset, "changed\n", 8) == 0);
+    }
+    assert(short_sends > 0);
+
+    int others[HIKARU_IPC_MAX_SUBSCRIBERS];
+    for (size_t index = 1; index < HIKARU_IPC_MAX_SUBSCRIBERS; ++index) {
+        others[index] = subscribe_peer(ipc);
+        expect_stream(ipc, others[index], "OK subscribed\n");
+    }
+    assert(ipc->subscriber_count == HIKARU_IPC_MAX_SUBSCRIBERS);
+    exchange(ipc, "subscribe", 9, "ERR too-many-subscribers\n");
+    exchange(ipc, "no-such-command", 15, "ERR unknown-command\n");
+    assert(ipc->subscriber_count == HIKARU_IPC_MAX_SUBSCRIBERS);
+
+    /* Gone subscribers are dropped by a hangup or the next line at latest. */
+    close(first);
+    for (size_t index = 1; index < HIKARU_IPC_MAX_SUBSCRIBERS; ++index) {
+        close(others[index]);
+    }
+    const int64_t deadline = now_ms() + 2000;
+    while (ipc->client_count > 0) {
+        assert(now_ms() < deadline);
+        hikaru_ipc_notify(ipc);
+        pump(ipc, 5);
+    }
+    assert(ipc->subscriber_count == 0);
+
+    /* Finishing with a subscriber and a pending notification. */
+    const int last = subscribe_peer(ipc);
+    expect_stream(ipc, last, "OK subscribed\n");
+    hikaru_ipc_notify(ipc);
+    assert(ipc->notify_idle != NULL);
+    hikaru_ipc_finish(ipc);
+    assert(ipc->notify_idle == NULL && ipc->client_count == 0 && ipc->subscriber_count == 0);
+    close(last);
+}
+
 static void count_terminal(void *data) {
     unsigned *count = data;
     *count += 1;
@@ -261,7 +370,7 @@ static void test_disconnect_and_finish(struct hikaru_ipc *ipc) {
 }
 
 int main(void) {
-    alarm(12);
+    alarm(20);
     char directory[] = "/tmp/hikaru-ipc-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
@@ -280,6 +389,8 @@ int main(void) {
     test_limits(&ipc);
     test_backpressure(&ipc);
     test_full_snapshot(&ipc);
+    test_subscribe(&ipc);
+    assert(hikaru_ipc_init(&ipc, &core, NULL, NULL, display, "transport-test"));
     test_disconnect_and_finish(&ipc);
     wl_display_destroy(display);
     assert(rmdir(directory) == 0);

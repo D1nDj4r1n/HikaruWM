@@ -324,7 +324,9 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
     HIKARU_CHANGE_MARKS = 1 << 14,
     HIKARU_CHANGE_EXEC = 1 << 15,
-    HIKARU_CHANGE_OUTPUT_POWER = 1 << 16
+    HIKARU_CHANGE_OUTPUT_POWER = 1 << 16,
+    /* A title or app_id changed: nothing to lay out, only to report. */
+    HIKARU_CHANGE_TITLE = 1 << 17
 };
 
 struct hikaru_change_set {
