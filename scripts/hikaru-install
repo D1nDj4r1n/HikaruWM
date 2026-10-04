@@ -199,7 +199,8 @@ install_build_packages() {
 session_packages() {
     case "$family" in
         arch)
-            echo foot tmux wmenu mako waylock wbg grim slurp brightnessctl wireplumber \
+            # wbg is not in the official repositories (pacman -Si, CI).
+            echo foot tmux wmenu mako waylock grim slurp brightnessctl wireplumber \
                 ttf-jetbrains-mono-nerd ttf-dejavu neovim wl-clipboard libnotify firefox
             ;;
         debian)

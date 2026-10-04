@@ -52,7 +52,7 @@ repositories. A `-` means the system does not package it.
 | wmenu | `wmenu` | `wmenu` | `wmenu` | `wmenu` |
 | mako | `mako` | `mako-notifier` | `mako` | `mako` |
 | waylock | `waylock` | - | `waylock` | `waylock` |
-| wbg | `wbg` | - | `wbg` | - |
+| wbg | - | - | `wbg` | - |
 | grim, slurp | `grim slurp` | `grim slurp` | `grim slurp` | `grim slurp` |
 | brightnessctl | `brightnessctl` | `brightnessctl` | `brightnessctl` | base system |
 | wpctl | `wireplumber` | `wireplumber` | `wireplumber` | base `mixer` |
@@ -78,7 +78,8 @@ Not in the repositories checked here:
 
   then `chmod +x ~/.local/bin/my-lock` and `locker my-lock` in
   `hikaru.conf`.
-- **wbg** on Debian, Ubuntu, and FreeBSD. The background colour is shown.
+- **wbg** on Arch (not in the official repositories; look in the AUR),
+  Debian, Ubuntu, and FreeBSD. Without it the background colour is shown.
 
 On Void without elogind, enable `seatd` and add yourself to the `_seatd`
 group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and

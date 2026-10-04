@@ -23,10 +23,15 @@ for file in foot.ini tmux.conf gtk.ini mako.conf; do
 done
 # The installed helper finds the installed theme and writes nothing in a dry run.
 themehome=$(mktemp -d)
-env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-run foot tmux gtk mako \
-    > "$themehome.out"
-grep -q "would write $themehome/.config/mako/config" "$themehome.out"
-test ! -e "$themehome/.config"
+if ! env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-run foot tmux gtk mako \
+        > "$themehome.out" 2>&1 ||
+    ! grep -q "would write $themehome/.config/mako/config" "$themehome.out" ||
+    [ -e "$themehome/.config" ]; then
+    cat "$themehome.out"
+    find "$themehome" | head -n 20
+    echo "installed hikaru-theme failed its dry run"
+    exit 1
+fi
 rm -rf "$themehome" "$themehome.out"
 
 conf=$prefix/etc/hikaru/hikaru.conf
