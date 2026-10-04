@@ -218,6 +218,11 @@ int main(int argc, char **argv) {
     char directory[] = "/tmp/hikaru-desktop-XXXXXX";
     assert(mkdtemp(directory) != NULL);
     assert(chmod(directory, 0700) == 0);
+    /* Scale 2, so capture_output_region shows the logical-to-buffer mapping. */
+    char config_path[256];
+    assert(snprintf(config_path, sizeof(config_path), "%s/hikaru.conf", directory) > 0);
+    FILE *config = fopen(config_path, "w");
+    assert(config != NULL && fputs("output * scale 2\n", config) >= 0 && fclose(config) == 0);
     int ready_pipe[2];
     assert(pipe(ready_pipe) == 0);
     const pid_t parent = getpid();
@@ -232,6 +237,7 @@ int main(int argc, char **argv) {
         assert(setenv("WLR_BACKENDS", "headless", 1) == 0);
         assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
         assert(setenv("WLR_HEADLESS_OUTPUTS", "1", 1) == 0);
+        assert(setenv("HIKARU_CONFIG", config_path, 1) == 0);
         assert(unsetenv("WAYLAND_SOCKET") == 0);
         execl(argv[1], argv[1], (char *)NULL);
         _exit(127);
@@ -297,6 +303,17 @@ int main(int argc, char **argv) {
     assert(!client.failed);
     zwlr_screencopy_frame_v1_destroy(still);
 
+    /* capture_output_region is in logical coordinates: at scale 2 a 100x50
+     * region is a 200x100 buffer, not a 100x50 piece of the top left. */
+    client.buffer_info = false;
+    client.buffer_done = false;
+    struct zwlr_screencopy_frame_v1 *region = zwlr_screencopy_manager_v1_capture_output_region(
+        client.screencopy, 0, client.output, 10, 20, 100, 50);
+    assert(zwlr_screencopy_frame_v1_add_listener(region, &frame_listener, &client) == 0);
+    dispatch_until(display, &client.buffer_done);
+    assert(client.buffer_info && client.capture_width == 200 && client.capture_height == 100);
+    zwlr_screencopy_frame_v1_destroy(region);
+
     client.buffer_info = false;
     client.buffer_done = false;
     client.copied = false;
@@ -343,5 +360,7 @@ int main(int argc, char **argv) {
     kill(child, SIGTERM);
     int status = 0;
     assert(waitpid(child, &status, 0) == child);
+    unlink(config_path);
+    rmdir(directory);
     return 0;
 }
