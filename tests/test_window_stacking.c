@@ -56,7 +56,7 @@ struct client {
 
 static struct client client;
 static char runtime_dir[] = "/tmp/hikaru-stack-XXXXXX";
-static char display_name[64];
+static char display_name[128];
 static const char *ctl_path;
 
 static void child_lifetime(pid_t parent) {
