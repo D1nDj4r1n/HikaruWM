@@ -1224,6 +1224,16 @@ static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg
     if (xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
         role = HIKARU_SURFACE_TOPLEVEL;
     } else if (xdg->role == WLR_XDG_SURFACE_ROLE_POPUP) {
+        /* A layer-shell popup has no parent until zwlr_layer_surface_v1
+         * get_popup gives it one; wlroots rejects its commit before that.
+         * Destroying it here would leave that request a dead popup. */
+        if (xdg->popup->parent == NULL) {
+            return;
+        }
+        if (hikaru_shell_is_layer_surface(adapter, xdg->popup->parent)) {
+            hikaru_shell_layer_popup(adapter, xdg->popup);
+            return;
+        }
         struct hikaru_surface_binding *parent_binding = find_surface(adapter, xdg->popup->parent);
         if (parent_binding == NULL || parent_binding->content == NULL) {
             wlr_xdg_popup_destroy(xdg->popup);

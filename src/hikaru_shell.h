@@ -9,6 +9,7 @@ struct wlr_seat;
 struct wlr_surface;
 struct wlr_scene_tree;
 struct wlr_xdg_shell;
+struct wlr_xdg_popup;
 struct wlr_xdg_decoration_manager_v1;
 struct wlr_server_decoration_manager;
 struct wlr_xdg_activation_v1;
@@ -58,6 +59,7 @@ struct hikaru_shell_adapter {
     struct wlr_layer_shell_v1 *layer_shell;
     struct wlr_scene_tree *layer_trees[4];
     struct wl_list layers;
+    struct wl_list layer_popups;
     struct wl_listener new_layer;
     struct wl_global *screencopy;
     bool arranging_layers;
@@ -121,6 +123,8 @@ void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter);
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_is_layer_surface(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 bool hikaru_shell_layer_wants_keyboard(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
+/* A popup whose parent is a layer surface or one of its popups. */
+void hikaru_shell_layer_popup(struct hikaru_shell_adapter *adapter, struct wlr_xdg_popup *popup);
 bool hikaru_screencopy_init(struct hikaru_shell_adapter *adapter);
 void hikaru_screencopy_finish(struct hikaru_shell_adapter *adapter);
 

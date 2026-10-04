@@ -126,6 +126,14 @@ test_lock_presentation = executable('test_lock_presentation', 'test_lock_present
   dependencies: hikaru_shell_dep, c_args: posix_args + ['-UNDEBUG'])
 test('protected lock presentation', test_lock_presentation, args: [test_lock], timeout: 15)
 
+test_layer_client = executable('test_layer_client', 'test_layer_client.c',
+  layer_shell_client_header, layer_shell_protocol_code, xdg_client_header, xdg_protocol_code,
+  c_args: posix_args + ['-UNDEBUG'],
+  dependencies: [dependency('wayland-client', version: '>=1.22')])
+test_layer_lifecycle = executable('test_layer_lifecycle', 'test_layer_lifecycle.c',
+  dependencies: hikaru_shell_dep, c_args: posix_args + ['-UNDEBUG'])
+test('layer surfaces follow lock and outputs', test_layer_lifecycle, args: [test_layer_client], timeout: 20)
+
 test_session = executable('test_session', 'test_session.c',
   xdg_client_header, xdg_protocol_code,
   content_type_client_header, content_type_client_code,
