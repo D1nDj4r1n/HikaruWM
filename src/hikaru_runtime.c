@@ -228,6 +228,9 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     if (runtime->display != NULL) {
         wl_display_destroy(runtime->display);
     }
+    if (runtime->outputs_initialized) {
+        hikaru_output_adapter_destroy_scene(&runtime->outputs);
+    }
     runtime->phase = HIKARU_RUNTIME_STOPPED;
 }
 

@@ -296,6 +296,7 @@ int main(int argc, char **argv) {
     wlr_allocator_destroy(allocator);
     wlr_renderer_destroy(renderer);
     wl_display_destroy(display);
+    hikaru_output_adapter_destroy_scene(&outputs);
     assert(rmdir(directory) == 0);
     return 0;
 }
