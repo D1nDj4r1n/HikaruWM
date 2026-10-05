@@ -23,7 +23,7 @@ installs the programs below that your repositories have.
 | Program menu (Super+d) | `wmenu` (run by `hikaru-menu`) | yes | Super+d does nothing |
 | Lock screen (Super+Shift+m, idle) | `waylock` (run by `hikaru-lock`) | yes, for a secure lock | the session cannot be locked; see 2.2 |
 | Notifications | `mako` | recommended | notifications are not shown |
-| Bar on DP-1 or the 2560x1080 monitor | `hikaru-bar`, built with Hikaru when `fcft` is installed (a build package) | recommended | no bar |
+| Bar on DP-1 or the 2560x1080 monitor | `hikaru-bar`, built with Hikaru when `fcft` and its header-only `tllist` are installed (build packages) | recommended | no bar |
 | Idle: lock, screen off, sleep | `stasis` | recommended | no automatic lock; lock by hand |
 | Wallpaper | `swaybg` or `wbg` (run by `hikaru-wallpaper`) | recommended | the plain background colour |
 | Screenshot (Print) | `grim` (`slurp` to pick an area yourself) | optional | Print does nothing |

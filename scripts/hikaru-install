@@ -155,7 +155,7 @@ install_build_packages() {
                 base-devel meson ninja pkgconf python \
                 wayland wlroots0.20 wayland-protocols \
                 pixman libxkbcommon libinput \
-                libxcb xcb-util-wm fcft
+                libxcb xcb-util-wm fcft tllist
             ;;
         debian)
             # libwlroots-0.20-dev is the 0.20 series. The unversioned
@@ -175,7 +175,7 @@ install_build_packages() {
                 wayland-devel wayland-protocols \
                 wlroots0.20-devel \
                 pixman-devel libxkbcommon-devel libinput-devel \
-                libxcb-devel xcb-util-wm-devel fcft-devel
+                libxcb-devel xcb-util-wm-devel fcft-devel tllist
             ;;
         freebsd)
             # wlroots020 is the 0.20 port. evdev-proto provides the button
@@ -185,7 +185,7 @@ install_build_packages() {
                 wayland wayland-protocols pixman \
                 libxkbcommon libinput \
                 wlroots020 evdev-proto seatd \
-                libxcb xcb-util-wm fcft
+                libxcb xcb-util-wm fcft tllist
             ;;
         *)
             die "no package list for $family"

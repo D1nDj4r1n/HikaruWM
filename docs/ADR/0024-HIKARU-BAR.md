@@ -23,7 +23,10 @@ Facts checked:
 - fcft (foot's font library: fontconfig, FreeType, glyphs as pixman images)
   is packaged as `fcft` on Arch and FreeBSD (`x11-fonts/fcft` 3.3.3),
   `fcft-devel` on Void, and `libfcft-dev` on Debian/Ubuntu (3.1.8 in Ubuntu
-  24.04). Its API was read from the 3.1.8 header: `fcft_from_name`,
+  24.04). Its pkg-config file requires the header-only `tllist`, a separate
+  package on Arch, Void, and FreeBSD (`devel/tllist`) that the fcft package
+  does not pull in; without it meson does not find fcft and skips the bar
+  (the first CI run showed this). Its API was read from the 3.1.8 header: `fcft_from_name`,
   `fcft_rasterize_char_utf32`, and glyph images in `a8` or, for color glyphs,
   `a8r8g8b8`.
 - The Nerd Font code points used were looked up in Nerd Fonts'
