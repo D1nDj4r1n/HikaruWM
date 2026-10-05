@@ -15,6 +15,11 @@ sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
 for page in man1/hikaru.1 man1/hikaructl.1 man5/hikaru.conf.5; do
     test -f "$prefix/share/man/$page" || { echo "missing $prefix/share/man/$page"; exit 1; }
 done
+if [ ! -x "$prefix/bin/hikaru-bar" ]; then
+    # meson skips the bar when pkg-config cannot resolve fcft; say why.
+    pkg-config --print-errors --cflags --libs fcft || true
+    pkg-config --print-requires-private fcft || true
+fi
 for helper in hikaru-menu hikaru-theme hikaru-wallpaper hikaru-outputs hikaru-bar hikaru-lock; do
     test -x "$prefix/bin/$helper" || { echo "missing $prefix/bin/$helper"; exit 1; }
 done

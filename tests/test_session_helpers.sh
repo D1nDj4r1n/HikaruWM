@@ -68,9 +68,12 @@ exit 0
 EOF
 # The bar: a stub hikaru-bar, so one installed on the test machine never
 # starts.
+# Written whole and renamed, so the test never reads a half-written file.
 cat > "$root/bin/hikaru-bar" <<'EOF'
 #!/bin/sh
-printf 'started %s\n' "$*" > "${HIKARU_BAR_OUT:-/dev/null}"
+[ -n "${HIKARU_BAR_OUT:-}" ] || exit 0
+printf 'started %s\n' "$*" > "$HIKARU_BAR_OUT.tmp"
+mv "$HIKARU_BAR_OUT.tmp" "$HIKARU_BAR_OUT"
 exit 0
 EOF
 chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako" "$root/bin-swaybg/swaybg" \
