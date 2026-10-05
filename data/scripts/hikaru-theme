@@ -18,9 +18,6 @@ Copy Hikaru's theme into your configuration. APP is one of:
          and the color-scheme setting through gsettings when it is "default"
   mako   ~/.config/mako/config (without it, hikaru-autostart already uses
          Hikaru's installed copy; copy it only to edit it)
-  waybar ~/.config/waybar/config.jsonc and style.css (without them,
-         hikaru-bar run already uses Hikaru's installed bar; copy them only
-         to edit them)
 
 Without APP: foot, tmux, and gtk.
 
@@ -45,7 +42,7 @@ while [ $# -gt 0 ]; do
         --dry-run) dry=1 ;;
         --force) force=1 ;;
         --help|-h) usage; exit 0 ;;
-        foot|tmux|gtk|mako|waybar) apps="$apps $1" ;;
+        foot|tmux|gtk|mako) apps="$apps $1" ;;
         *) say "unknown argument: $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -68,9 +65,6 @@ fi
 # in data/mako.
 mako_source=$theme_dir/mako.conf
 [ -f "$mako_source" ] || mako_source=$theme_dir/../mako/config
-# Installed: share/hikaru/waybar beside share/hikaru/themes; a checkout:
-# data/waybar beside data/themes.
-waybar_source=$theme_dir/../waybar
 
 [ -n "${HOME:-}" ] || { say "HOME is not set" >&2; exit 1; }
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
@@ -202,23 +196,12 @@ install_mako() {
     place "$mako_source" "$config_home/mako/config"
 }
 
-install_waybar() {
-    if [ ! -f "$waybar_source/config.jsonc" ] || [ ! -f "$waybar_source/style.css" ]; then
-        say "waybar files not found next to $theme_dir" >&2
-        status=1
-        return 0
-    fi
-    place "$waybar_source/config.jsonc" "$config_home/waybar/config.jsonc"
-    place "$waybar_source/style.css" "$config_home/waybar/style.css"
-}
-
 for app in $apps; do
     case "$app" in
         foot) install_foot ;;
         tmux) install_tmux ;;
         gtk) install_gtk ;;
         mako) install_mako ;;
-        waybar) install_waybar ;;
     esac
 done
 exit "$status"

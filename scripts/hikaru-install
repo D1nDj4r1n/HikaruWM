@@ -155,7 +155,7 @@ install_build_packages() {
                 base-devel meson ninja pkgconf python \
                 wayland wlroots0.20 wayland-protocols \
                 pixman libxkbcommon libinput \
-                libxcb xcb-util-wm
+                libxcb xcb-util-wm fcft
             ;;
         debian)
             # libwlroots-0.20-dev is the 0.20 series. The unversioned
@@ -166,7 +166,7 @@ install_build_packages() {
                 libwayland-dev wayland-protocols \
                 libpixman-1-dev libxkbcommon-dev libinput-dev \
                 libwlroots-0.20-dev \
-                libxcb1-dev libxcb-icccm4-dev libxcb-ewmh-dev
+                libxcb1-dev libxcb-icccm4-dev libxcb-ewmh-dev libfcft-dev
             ;;
         void)
             # wlroots0.20-devel ships the headers and the versioned .pc file.
@@ -175,7 +175,7 @@ install_build_packages() {
                 wayland-devel wayland-protocols \
                 wlroots0.20-devel \
                 pixman-devel libxkbcommon-devel libinput-devel \
-                libxcb-devel xcb-util-wm-devel
+                libxcb-devel xcb-util-wm-devel fcft-devel
             ;;
         freebsd)
             # wlroots020 is the 0.20 port. evdev-proto provides the button
@@ -185,7 +185,7 @@ install_build_packages() {
                 wayland wayland-protocols pixman \
                 libxkbcommon libinput \
                 wlroots020 evdev-proto seatd \
-                libxcb xcb-util-wm
+                libxcb xcb-util-wm fcft
             ;;
         *)
             die "no package list for $family"
@@ -201,23 +201,23 @@ session_packages() {
         arch)
             # wbg is not in the official repositories (pacman -Si, CI);
             # hikaru-wallpaper uses swaybg instead.
-            echo foot tmux wmenu mako waylock swaybg waybar grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako waylock swaybg grim slurp brightnessctl wireplumber \
                 ttf-jetbrains-mono-nerd ttf-dejavu neovim wl-clipboard libnotify firefox
             ;;
         debian)
             # waylock, wbg, and stasis are not packaged (swaybg is); firefox-esr is
             # Debian's, Ubuntu ships Firefox as a snap.
-            echo foot tmux wmenu mako-notifier swaybg waybar grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako-notifier swaybg grim slurp brightnessctl wireplumber \
                 fonts-jetbrains-mono fonts-dejavu-core neovim wl-clipboard libnotify-bin firefox-esr
             ;;
         void)
-            echo foot tmux wmenu mako waylock wbg Waybar grim slurp brightnessctl wireplumber \
+            echo foot tmux wmenu mako waylock wbg grim slurp brightnessctl wireplumber \
                 dejavu-fonts-ttf neovim wl-clipboard libnotify firefox
             ;;
         freebsd)
             # Brightness and volume are base backlight(8) and mixer(8).
             # wbg is not in ports; swaybg (x11/swaybg) is.
-            echo foot tmux wmenu mako waylock swaybg waybar grim slurp \
+            echo foot tmux wmenu mako waylock swaybg grim slurp \
                 nerd-fonts-jetbrainsmono jetbrains-mono dejavu neovim wl-clipboard libnotify firefox
             ;;
         *)

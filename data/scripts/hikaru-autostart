@@ -1,7 +1,7 @@
 #!/bin/sh
 # Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
 # A configuration reload does not start it again. A missing wallpaper, wbg,
-# swaybg, stasis, mako, waybar, wlopm, TLP, or brightnessctl must not stop the
+# swaybg, stasis, mako, hikaru-bar, wlopm, TLP, or brightnessctl must not stop the
 # compositor.
 set -eu
 
@@ -110,18 +110,13 @@ else
     echo "Hikaru autostart: mako is unavailable; notifications are not shown" >&2
 fi
 
-# The bar is waybar with Hikaru's modules (hikaru-bar). It reads Hikaru's
-# state and changes nothing; remove waybar, or give it your own
-# ~/.config/waybar/config, to change it.
-case "$0" in
-    */*) bar_helper=${0%/*}/hikaru-bar ;;
-    *) bar_helper=hikaru-bar ;;
-esac
-[ -x "$bar_helper" ] || bar_helper=hikaru-bar
-if already_running waybar; then
-    echo "Hikaru autostart: waybar is already running" >&2
-elif command -v waybar >/dev/null 2>&1; then
-    "$bar_helper" run >/dev/null 2>&1 &
+# hikaru-bar (part of Hikaru, built when fcft is installed) draws the bar on
+# DP-1, or on the output showing 2560x1080. It reads Hikaru's state and
+# changes nothing; it waits when neither output is connected.
+if already_running hikaru-bar; then
+    echo "Hikaru autostart: hikaru-bar is already running" >&2
+elif command -v hikaru-bar >/dev/null 2>&1; then
+    hikaru-bar >/dev/null 2>&1 &
 else
-    echo "Hikaru autostart: waybar is unavailable; no bar is shown" >&2
+    echo "Hikaru autostart: hikaru-bar is not installed (build Hikaru with fcft); no bar is shown" >&2
 fi

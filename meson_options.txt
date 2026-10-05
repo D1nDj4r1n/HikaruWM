@@ -2,3 +2,5 @@ option('xwayland', type: 'feature', value: 'auto',
   description: 'Optional XWayland compatibility adapter (native Wayland remains usable without it)')
 option('logind', type: 'feature', value: 'auto',
   description: 'Sleep delay inhibit and LockedHint through systemd-logind (libsystemd); not available on FreeBSD')
+option('bar', type: 'feature', value: 'auto',
+  description: 'hikaru-bar, the status bar client (needs fcft and wayland-client)')

@@ -481,36 +481,54 @@ mouse. `off` (the samples) changes focus only on click or with keys.
 
 ### 7.15 The bar at the top
 
-The bar is the program waybar with Hikaru's settings. Install `waybar` and
-log in again: `hikaru-autostart` starts it (through `hikaru-bar run`). It
-shows, from left to right:
+`hikaru-bar` is Hikaru's own bar: a small separate program, installed with
+Hikaru when the `fcft` library was there at build time, started by
+`hikaru-autostart`. It sits on **DP-1**, or, without a DP-1, on the monitor
+showing **2560x1080**; on no other monitor. It is icons first, with words
+only where an icon cannot say it:
 
-- the workspaces (the one you are on with its name; a blue icon is shown on
-  another monitor; a small number counts its windows), the sheets of the
-  current workspace as dots (big pink: here; white: has windows; grey:
-  empty), the scratchpad (ghost and how many windows hide in it; orange while
-  one is shown), and the mode while one is active (MOVE, RESIZE, ...);
-- in the middle, the window you type in, with a small mark when it floats,
-  is maximized, or fullscreen;
-- the network (Wi-Fi name and address, cable and address, or offline), ZFS
-  (pool, how full; orange or red when a pool is not ONLINE; hidden without
-  ZFS), and the date and time.
+- left: a star (Hikaru, "to shine"), then each workspace as an icon (home,
+  `{}` for development, a flask for research, a speech bubble for
+  communication, or its first letter). The workspace you are in is a
+  coloured pill with its sheets as dots inside: a long dot is the sheet you
+  are on, a dark dot a sheet with windows, a faint dot an empty one. Other
+  workspaces are grey, white with a dot under them when they have windows,
+  and blue when another monitor shows them. A ghost with a number counts the
+  windows hidden in the scratchpad (orange while one is shown). A red pill
+  shows the mode (move, resize, ...) while one is active;
+- centre: the window you type in, its program's icon and its title, a
+  coloured line under it, and a mark when it floats, is maximized, or is
+  fullscreen;
+- right: the network (Wi-Fi, cable, or a red unplugged sign; the address in
+  small grey), ZFS as a ring that fills with the fullest pool (green, yellow
+  from 80 %, orange from 90 % or when a pool is DEGRADED, red when a pool is
+  FAULTED; no ring without ZFS), and the time over the date.
 
-Hover over a part for details. The bar has no buttons. It follows Hikaru
-without polling: workspaces and title change the moment Hikaru does; the
-network is read every 15 seconds and ZFS every minute.
+It has no buttons: clicks go through to what is below. It does not poll
+Hikaru: it redraws the moment a workspace, sheet, window, or title changes,
+and otherwise wakes once a minute for the clock, every 30 s for the network,
+and every 60 s for ZFS. It draws only when what it shows changed.
 
-To change it, copy it and edit the copy:
+Other monitor or size:
 
 ```sh
-hikaru-theme waybar          # ~/.config/waybar/config.jsonc and style.css
+hikaru-bar --output HDMI-A-1           # this monitor instead of DP-1
+hikaru-bar --size 3440x1440            # the monitor showing this mode
 ```
 
-waybar reads your copy from then on (`hikaru-bar run` prefers it). The
-colours are in `style.css`; which parts appear and in which order are the
-`modules-left`, `modules-center`, and `modules-right` lines of
-`config.jsonc`. No bar: remove waybar, or delete the `modules-*` entries you
-do not want.
+To make that the default, set it for the session in a small script, for
+example `~/.local/bin/my-autostart`:
+
+```sh
+#!/bin/sh
+export HIKARU_BAR_OUTPUT=HDMI-A-1      # or HIKARU_BAR_SIZE=3440x1440
+exec hikaru-autostart
+```
+
+then `chmod +x ~/.local/bin/my-autostart` and `autostart my-autostart` in
+`hikaru.conf`. The icons need `JetBrainsMono Nerd Font` (or
+`Symbols Nerd Font`); without it they show as boxes. No bar: stop it with
+`pkill hikaru-bar`, or build Hikaru with `-Dbar=disabled`.
 
 ## 8. A complete small file
 

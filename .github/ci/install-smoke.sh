@@ -21,15 +21,11 @@ done
 for file in foot.ini tmux.conf gtk.ini mako.conf; do
     test -f "$prefix/share/hikaru/themes/$file" || { echo "missing theme $file"; exit 1; }
 done
-for file in config.jsonc style.css; do
-    test -f "$prefix/share/hikaru/waybar/$file" || { echo "missing waybar $file"; exit 1; }
-done
 # The installed helper finds the installed theme and writes nothing in a dry run.
 themehome=$(mktemp -d)
-if ! env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-run foot tmux gtk mako waybar \
+if ! env -u XDG_CONFIG_HOME HOME="$themehome" "$prefix/bin/hikaru-theme" --dry-run foot tmux gtk mako \
         > "$themehome.out" 2>&1 ||
     ! grep -q "would write $themehome/.config/mako/config" "$themehome.out" ||
-    ! grep -q "would write $themehome/.config/waybar/style.css" "$themehome.out" ||
     [ -e "$themehome/.config" ]; then
     cat "$themehome.out"
     find "$themehome" | head -n 20

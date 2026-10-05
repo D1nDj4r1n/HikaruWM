@@ -25,7 +25,7 @@ env ASSUME_ALWAYS_YES=yes pkg update -f || exit 10
 # foot loads no primary font without one installed; dejavu is its monospace.
 packages="meson ninja pkgconf python3 wayland wayland-protocols pixman \
     libxkbcommon libinput wlroots020 evdev-proto libxcb xcb-util-wm \
-    xwayland xeyes xterm xclip foot tmux dejavu"
+    xwayland xeyes xterm xclip foot tmux dejavu fcft"
 step "pkg install $packages"
 # shellcheck disable=SC2086
 if ! env ASSUME_ALWAYS_YES=yes pkg install -y $packages; then

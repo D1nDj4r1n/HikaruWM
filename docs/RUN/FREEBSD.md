@@ -114,20 +114,21 @@ literal tokens. The file does not invoke a shell.
 
 ## Bar
 
-`pkg install waybar` (the session list of `hikaru-install --session` has
-it). `hikaru-autostart` starts it through `hikaru-bar run`, inside
-`dbus-run-session` because a FreeBSD session normally has no D-Bus session
-bus and waybar stops without one. The FreeBSD parts of the bar:
+`hikaru-bar` is built with Hikaru when `fcft` is installed
+(`pkg install fcft`; `hikaru-install` installs it with the build
+packages). It draws on DP-1, or on the monitor showing 2560x1080, and
+`hikaru-autostart` starts it. Its FreeBSD parts:
 
-- network: the interface of the default route (`route -n get default`), its
-  `inet` address, `status:`, and the Wi-Fi `ssid` from `ifconfig`;
-- ZFS: `zpool list -H -o name,health,capacity` every minute, and
-  `zpool status -x` in the tooltip. A pool that is not ONLINE turns the
-  module orange (DEGRADED) or red. Without pools the module is hidden.
+- network: the interface of the default route (`route -n get default`, run
+  without a shell every 30 s), its IPv4 address and state from
+  `getifaddrs`; an interface named `wlanN` is Wi-Fi;
+- ZFS: `zpool list -H -o name,health,capacity` every 60 s, with a 5 s
+  limit, so a hung pool cannot stop the bar. The ring shows the fullest
+  pool and turns orange or red when a pool is not ONLINE. Without pools
+  there is no ring.
 
-The fonts for the icons are `nerd-fonts-jetbrainsmono` (in the session
-list); without them the icons show as boxes. CONFIGURATION.md 7.15 describes
-the bar and how to change it.
+The icons need `nerd-fonts-jetbrainsmono` (in the session list); without it
+they show as boxes. CONFIGURATION.md 7.15 describes the bar.
 
 ## Idle and sleep
 

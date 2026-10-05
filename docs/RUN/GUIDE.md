@@ -27,7 +27,7 @@ small programs do those things, and Hikaru starts some of them for you:
 | A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
 | Lock and sleep when idle | `stasis` | `hikaru-autostart` |
-| A bar: workspaces, sheets, window title, network, ZFS, clock | `waybar`, through `hikaru-bar` | `hikaru-autostart` |
+| A bar on DP-1 (or the 2560x1080 monitor): workspaces, sheets, window, network, ZFS, clock | `hikaru-bar` (part of Hikaru) | `hikaru-autostart` |
 
 If one of these programs is not installed, Hikaru still works. That one
 feature is simply missing, and a line in the log says so.

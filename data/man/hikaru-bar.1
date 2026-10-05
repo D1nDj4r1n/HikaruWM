@@ -1,0 +1,72 @@
+.TH HIKARU-BAR 1 "2026-10-05" "Hikaru" "User Commands"
+.SH NAME
+hikaru-bar \- Hikaru's status bar on one output
+.SH SYNOPSIS
+.B hikaru-bar
+.RB [ \-\-output
+.IR name ]
+.RB [ \-\-size
+.IR W x H ]
+.br
+.B hikaru-bar
+.B \-\-snapshot
+.I file
+.RB [ \-\-width
+.IR w ]
+.RB [ \-\-scale
+.IR n ]
+.RB [ \-\-demo ]
+.SH DESCRIPTION
+.B hikaru-bar
+draws a bar at the top of one output: the output named
+.I name
+(default
+.BR DP\-1 ,
+or
+.BR HIKARU_BAR_OUTPUT ),
+else the first output whose current mode is
+.IR W x H
+(default 2560x1080, or
+.BR HIKARU_BAR_SIZE ).
+Without such an output it waits for one.
+It reserves 48 logical pixels, so windows start below it.
+.PP
+Left: the workspaces as icons, the current one as a pill holding its sheets
+as dots (the current sheet long, sheets with windows dark, empty ones faint),
+the number of windows hidden in the scratchpad, and the input mode while one
+is active.
+Centre: the focused window's program icon and title.
+Right: network (Wi\-Fi, cable, or offline, and the IPv4 address), the fill
+of the fullest ZFS pool as a ring coloured by pool health, and the clock.
+.PP
+It is read\-only: it has no buttons, takes no pointer or keyboard input, and
+changes nothing in Hikaru.
+It reads Hikaru through the control socket
+.RB ( "hikaructl subscribe"
+and the inspection commands), redraws only when what it shows changed, and
+otherwise wakes once a minute for the clock, every 30 seconds for the
+network, and every 60 seconds for
+.BR zpool (8).
+Tools run without a shell and are stopped after 5 seconds.
+.PP
+.B \-\-snapshot
+draws one frame into a PAM image without Wayland;
+.B \-\-demo
+uses sample data instead of Hikaru.
+.SH ENVIRONMENT
+.TP
+.B HIKARU_BAR_OUTPUT ", " HIKARU_BAR_SIZE
+Defaults for
+.B \-\-output
+and
+.BR \-\-size .
+.TP
+.B XDG_RUNTIME_DIR ", " WAYLAND_DISPLAY
+Locate Hikaru's control socket and the Wayland display.
+.SH FILES
+The icons are Nerd Font glyphs: JetBrainsMono Nerd Font or Symbols Nerd
+Font must be installed, or they show as boxes.
+.SH SEE ALSO
+.BR hikaru (1),
+.BR hikaructl (1),
+.BR hikaru.conf (5)

@@ -60,7 +60,7 @@ Every setting, with recipes and error messages, is in
 | my own wallpaper | nothing: run `hikaru-wallpaper ~/Pictures/beach.jpg` | 7.11 |
 | another lock screen | `locker NAME` (one program, no arguments) | 7.12 |
 | warmer colours at night | `night-light on` | 7.13 |
-| a different bar | nothing in `hikaru.conf`: `hikaru-theme waybar`, then edit `~/.config/waybar/` | 7.15 |
+| the bar on another monitor | `hikaru-bar --output NAME` from your own autostart script | 7.15 |
 
 Key bindings: if your file has at least one `bind` line, only your `bind`
 lines exist; the compiled ones are gone. The sample file lists them all, so
@@ -85,7 +85,7 @@ exec foot -e nvim "$HOME/notes.md"
 | Notifications | `~/.config/mako/config` (`hikaru-theme mako` copies Hikaru's) | `makoctl reload` |
 | Idle: lock, screen off, sleep | `~/.config/hikaru/stasis.rune` | log out and in |
 | Wallpaper | `~/.config/hikaru/wallpaper` | `hikaru-wallpaper` |
-| Bar | `~/.config/waybar/config.jsonc`, `style.css` (`hikaru-theme waybar` copies Hikaru's) | `pkill waybar; hikaru-bar run &` |
+| Bar | none: options `--output`, `--size`; look in `src/bar/bar_render.c` | `pkill hikaru-bar; hikaru-bar &` |
 | Menu colours and font | a copy of `hikaru-menu` named in `exec launcher` | next Super+d |
 | Lock colours | a copy of `hikaru-lock` named in `locker` | next lock |
 | GTK and Firefox dark mode | `~/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | restart the program |

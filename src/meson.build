@@ -336,6 +336,29 @@ hikaru_runtime = executable(
   install: true
 )
 
+# hikaru-bar: a separate Wayland client, never part of the compositor.
+bar_fcft_dep = dependency('fcft', version: '>=3.0', required: get_option('bar'))
+bar_wayland_client_dep = dependency('wayland-client', version: '>=1.22', required: get_option('bar'))
+hikaru_has_bar = bar_fcft_dep.found() and bar_wayland_client_dep.found()
+if hikaru_has_bar
+  hikaru_bar_model = static_library('hikaru_bar_model', 'bar/bar_model.c',
+    c_args: posix_args)
+  hikaru_bar = executable(
+    'hikaru-bar',
+    'bar/bar_main.c',
+    'bar/bar_render.c',
+    'bar/bar_probe.c',
+    layer_shell_client_header,
+    layer_shell_protocol_code,
+    xdg_protocol_code,
+    link_with: hikaru_bar_model,
+    c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'] + posix_args,
+    dependencies: [bar_wayland_client_dep, pixman_dep, bar_fcft_dep, libm_dep],
+    install: true
+  )
+  install_man(meson.project_source_root() / 'data' / 'man' / 'hikaru-bar.1')
+endif
+
 hikaructl = executable(
   'hikaructl',
   'hikaru_ctl.c',
@@ -380,20 +403,10 @@ install_data(
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-menu',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-theme',
     meson.project_source_root() / 'data' / 'scripts' / 'hikaru-wallpaper',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-outputs',
-    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-bar'
+    meson.project_source_root() / 'data' / 'scripts' / 'hikaru-outputs'
   ],
   install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x'
-)
-# Hikaru's waybar files, found by hikaru-bar run beside bin/ as
-# ../share/hikaru/waybar, and copied by hikaru-theme waybar.
-install_data(
-  [
-    meson.project_source_root() / 'data' / 'waybar' / 'config.jsonc',
-    meson.project_source_root() / 'data' / 'waybar' / 'style.css'
-  ],
-  install_dir: get_option('datadir') / 'hikaru' / 'waybar'
 )
 # Session theme read by hikaru-theme, beside bin/ as ../share/hikaru/themes.
 # mako's file is also kept there so all four apps come from one directory.

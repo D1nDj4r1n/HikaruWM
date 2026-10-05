@@ -1,7 +1,8 @@
 # A bar through waybar, fed by a change stream on the control socket
 
 Date: 2026-10-04
-Status: Accepted for the current implementation, not a hardware certification.
+Status: Accepted for `hikaructl subscribe`. The waybar part is superseded by
+[ADR 0024](0024-HIKARU-BAR.md): Hikaru now ships its own bar, `hikaru-bar`.
 
 ## Context
 

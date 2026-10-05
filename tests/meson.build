@@ -184,14 +184,21 @@ test('screen helper against a headless session', find_program('sh'),
     meson.project_source_root() / 'data/scripts/hikaru-outputs'
   ],
   timeout: 60)
-test('waybar modules and the subscribe stream', find_program('sh'),
-  args: [
-    files('test_bar_helper.sh'),
-    meson.project_source_root() / 'data/scripts/hikaru-bar',
-    hikaru_runtime,
-    hikaructl
-  ],
-  timeout: 60)
+if hikaru_has_bar
+  test_bar_model = executable('test_bar_model', 'test_bar_model.c',
+    include_directories: hikaru_inc,
+    link_with: hikaru_bar_model,
+    c_args: ['-UNDEBUG'])
+  test('bar model from Hikaru and tools', test_bar_model)
+  test_bar_session = executable('test_bar_session', 'test_bar_session.c',
+    screencopy_client_header, screencopy_protocol_code,
+    xdg_client_header, xdg_protocol_code,
+    c_args: posix_args + ['-UNDEBUG'],
+    dependencies: [dependency('wayland-client', version: '>=1.22')])
+  test('bar on a headless session', test_bar_session,
+    args: [hikaru_runtime, hikaructl, hikaru_bar], timeout: 45)
+endif
+
 test('session theme helpers', find_program('sh'),
   args: [files('test_themes.sh')])
 test('screenshot helper', find_program('sh'),
@@ -295,7 +302,7 @@ endif
 
 mandoc = find_program('mandoc', required: false)
 if mandoc.found()
-  foreach page : ['hikaru.1', 'hikaructl.1', 'hikaru.conf.5']
+  foreach page : ['hikaru.1', 'hikaructl.1', 'hikaru.conf.5', 'hikaru-bar.1']
     test('manual page ' + page, mandoc,
       args: ['-Tlint', '-Wwarning', meson.project_source_root() / 'data' / 'man' / page])
   endforeach

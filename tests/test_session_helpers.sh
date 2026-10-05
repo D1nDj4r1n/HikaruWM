@@ -66,22 +66,15 @@ cat > "$root/bin-swaybg/swaybg" <<'EOF'
 printf '%s\n' "$*" > "$HIKARU_SWAYBG_OUT"
 exit 0
 EOF
-# The bar: waybar through hikaru-bar run. A stub, so a waybar installed on
-# the test machine never starts, and a set bus address, so no dbus-daemon.
-cat > "$root/bin/waybar" <<'EOF'
+# The bar: a stub hikaru-bar, so one installed on the test machine never
+# starts.
+cat > "$root/bin/hikaru-bar" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" > "${HIKARU_WAYBAR_OUT:-/dev/null}"
+printf 'started %s\n' "$*" > "${HIKARU_BAR_OUT:-/dev/null}"
 exit 0
 EOF
-cat > "$root/bin/dbus-run-session" <<'EOF'
-#!/bin/sh
-printf 'dbus-run-session\n' > "${HIKARU_DBUS_OUT:-/dev/null}"
-[ "$1" = -- ] && shift
-exec "$@"
-EOF
 chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako" "$root/bin-swaybg/swaybg" \
-    "$root/bin/waybar" "$root/bin/dbus-run-session"
-export DBUS_SESSION_BUS_ADDRESS=unix:path=$root/no-bus
+    "$root/bin/hikaru-bar"
 # The autostart helper finds the official wallpaper beside the hikaru on PATH.
 # This stub has no share/ beside it, so an installed Hikaru cannot leak in.
 printf '#!/bin/sh\nexit 0\n' > "$root/bin/hikaru"
@@ -287,30 +280,16 @@ test ! -e "$root/run/hikaru-wallpaper-wayland-test.pid"
 "$wallpaper_helper" "$root/missing.png" 2>/dev/null && exit 1
 "$wallpaper_helper" --help | grep -q 'Usage: hikaru-wallpaper'
 
-# hikaru-autostart starts Hikaru's bar through hikaru-bar run.
-bar_dir=$(CDPATH='' cd -- "${autostart_helper%/*}/../waybar" && pwd)
-export HIKARU_WAYBAR_OUT=$root/waybar-out HIKARU_DBUS_OUT=$root/dbus-out
-rm -f "$root/waybar-out" "$root/dbus-out"
+# hikaru-autostart starts hikaru-bar, without arguments.
+export HIKARU_BAR_OUT=$root/bar-out
+rm -f "$root/bar-out"
 "$autostart_helper" 2>/dev/null
-wait_for_file "$root/waybar-out"
-test "$(cat "$root/waybar-out")" = "-c ${autostart_helper%/*}/../waybar/config.jsonc -s ${autostart_helper%/*}/../waybar/style.css" ||
-    test "$(cat "$root/waybar-out")" = "-c $bar_dir/config.jsonc -s $bar_dir/style.css"
-test ! -e "$root/dbus-out"
-# Without a session bus, waybar gets a private one.
-rm -f "$root/waybar-out"
-env -u DBUS_SESSION_BUS_ADDRESS "${autostart_helper%/*}/hikaru-bar" run
-test "$(cat "$root/dbus-out")" = dbus-run-session
-test -s "$root/waybar-out"
-# Your own waybar config wins.
-mkdir -p "$root/config/waybar"
-printf '{}\n' > "$root/config/waybar/config.jsonc"
-rm -f "$root/waybar-out"
-"${autostart_helper%/*}/hikaru-bar" run
-test "$(cat "$root/waybar-out")" = ""
-# A running waybar is left alone.
-export HIKARU_PGREP_MATCH=waybar
-rm -f "$root/waybar-out"
+wait_for_file "$root/bar-out"
+test "$(cat "$root/bar-out")" = "started "
+# A running bar is left alone.
+export HIKARU_PGREP_MATCH=hikaru-bar
+rm -f "$root/bar-out"
 "$autostart_helper" 2>"$root/bar-skip"
-grep -q 'waybar is already running' "$root/bar-skip"
-test ! -e "$root/waybar-out"
+grep -q 'hikaru-bar is already running' "$root/bar-skip"
+test ! -e "$root/bar-out"
 unset HIKARU_PGREP_MATCH
