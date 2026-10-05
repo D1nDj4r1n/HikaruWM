@@ -34,7 +34,7 @@ jobs:
       - name: Native Wayland build and tests
         run: |
           sh .github/ci/build-and-test.sh "Arch native" build/wlroots020 \
-            --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
+            --buildtype=debug -Dxwayland=disabled -Dbar=enabled -Dwarning_level=3 -Dwerror=true
           ldd build/wlroots020/src/hikaru | grep 'libwlroots-0.20.so'
       - name: Install from the checkout and start the installed compositor
         run: sh .github/ci/install-smoke.sh

@@ -116,7 +116,9 @@ literal tokens. The file does not invoke a shell.
 
 `hikaru-bar` is built with Hikaru when `fcft` is installed
 (`pkg install fcft tllist`: fcft's pkg-config file needs the header-only
-tllist; `hikaru-install` installs both with the build packages). It draws on DP-1, or on the monitor showing 2560x1080, and
+tllist; `hikaru-install` installs both with the build packages). On
+FreeBSD 14, where pkg-config cannot resolve fcft because the base system has
+no `bzip2.pc`, the build uses `/usr/local/lib/libfcft` directly. It draws on DP-1, or on the monitor showing 2560x1080, and
 `hikaru-autostart` starts it. Its FreeBSD parts:
 
 - network: the interface of the default route (`route -n get default`, run

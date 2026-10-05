@@ -26,7 +26,11 @@ Facts checked:
   24.04). Its pkg-config file requires the header-only `tllist`, a separate
   package on Arch, Void, and FreeBSD (`devel/tllist`) that the fcft package
   does not pull in; without it meson does not find fcft and skips the bar
-  (the first CI run showed this). Its API was read from the 3.1.8 header: `fcft_from_name`,
+  (the first CI run showed this). On FreeBSD 14.3 pkg-config still cannot
+  resolve fcft: `freetype2.pc` requires `bzip2`, and the 14.3 base system has
+  no `bzip2.pc` (CI printed "Package 'bzip2', required by 'freetype2', not
+  found"; 15.0 resolves it). fcft's public header includes only `pixman.h`
+  and C headers. Its API was read from the 3.1.8 header: `fcft_from_name`,
   `fcft_rasterize_char_utf32`, and glyph images in `a8` or, for color glyphs,
   `a8r8g8b8`.
 - The Nerd Font code points used were looked up in Nerd Fonts'
@@ -44,6 +48,10 @@ Facts checked:
   current mode is 2560x1080; `--output`/`--size` or `HIKARU_BAR_OUTPUT`/
   `HIKARU_BAR_SIZE` change that. Without a match it waits; outputs that come
   and go are followed.
+- When pkg-config cannot resolve fcft, meson looks for `libfcft` and
+  `fcft/fcft.h` in wayland-client's prefix and uses them directly (FreeBSD
+  14). `-Dbar=enabled` makes a missing fcft an error; CI's native Arch and
+  FreeBSD builds use it, so the bar is not skipped unnoticed.
 - It draws with pixman (premultiplied ARGB, shm buffers, integer scale) and
   fcft. Three floating islands in Catppuccin Mocha: workspaces as icons, the
   current one a gradient pill holding its sheets as dots, a scratchpad ghost

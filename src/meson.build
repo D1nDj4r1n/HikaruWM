@@ -337,8 +337,25 @@ hikaru_runtime = executable(
 )
 
 # hikaru-bar: a separate Wayland client, never part of the compositor.
-bar_fcft_dep = dependency('fcft', version: '>=3.0', required: get_option('bar'))
+bar_fcft_dep = dependency('fcft', version: '>=3.0', required: false)
 bar_wayland_client_dep = dependency('wayland-client', version: '>=1.22', required: get_option('bar'))
+if not bar_fcft_dep.found() and bar_wayland_client_dep.found()
+  # FreeBSD 14's freetype2.pc requires bzip2, which has no .pc file there,
+  # so pkg-config cannot resolve an installed fcft. fcft's public header
+  # needs only pixman: link the library from wayland-client's prefix.
+  bar_cc = meson.get_compiler('c')
+  bar_fcft_include = '-I' + bar_wayland_client_dep.get_variable(pkgconfig: 'includedir')
+  bar_fcft_lib = bar_cc.find_library('fcft', required: false,
+    dirs: [bar_wayland_client_dep.get_variable(pkgconfig: 'libdir')])
+  if bar_fcft_lib.found() and bar_cc.has_header_symbol('fcft/fcft.h', 'fcft_rasterize_char_utf32',
+      args: [bar_fcft_include], dependencies: pixman_dep)
+    bar_fcft_dep = declare_dependency(compile_args: [bar_fcft_include], dependencies: [bar_fcft_lib, pixman_dep])
+    message('fcft: pkg-config cannot resolve it; using the installed library directly')
+  endif
+endif
+if get_option('bar').enabled() and not bar_fcft_dep.found()
+  error('-Dbar=enabled needs fcft (and tllist for its pkg-config file)')
+endif
 hikaru_has_bar = bar_fcft_dep.found() and bar_wayland_client_dep.found()
 if hikaru_has_bar
   hikaru_bar_model = static_library('hikaru_bar_model', 'bar/bar_model.c',

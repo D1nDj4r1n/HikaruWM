@@ -51,7 +51,7 @@ meson --version
 
 step "native build and tests"
 sh .github/ci/build-and-test.sh "FreeBSD native" build/freebsd \
-    --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true || exit 13
+    --buildtype=debug -Dxwayland=disabled -Dbar=enabled -Dwarning_level=3 -Dwerror=true || exit 13
 
 step "XWayland build and tests (foot, xeyes, xterm, xclip)"
 sh .github/ci/build-and-test.sh "FreeBSD XWayland" build/freebsd-xwayland \
