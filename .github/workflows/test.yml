@@ -90,7 +90,11 @@ jobs:
       fail-fast: false
       matrix:
         # 15 replaced the unix(4) stream implementation; 14 keeps the old one.
-        release: ["14.3", "15.0"]
+        # A major version is the newest release of that branch: FreeBSD builds
+        # packages on the oldest supported minor release, so a pinned minor
+        # stops running them at its end of life (15.0: tmux needs libc
+        # FBSD_1.9). freebsd-vm.sh prints the exact release.
+        release: ["14", "15"]
     steps:
       - uses: actions/checkout@v5
       - name: Build and test in a FreeBSD VM

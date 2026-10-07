@@ -5,7 +5,7 @@ with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
 backend, scene, and renderer realize that state. A FreeBSD build uses seatd
 instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
-CI builds and tests it on FreeBSD 14.3 and 15.0 headless; no FreeBSD seat or GPU
+CI builds and tests it on the newest FreeBSD 14 and 15 releases headless; no FreeBSD seat or GPU
 session is recorded.
 
 The terminal is foot running tmux (`terminal foot -e tmux new-session -A -s
@@ -272,7 +272,7 @@ installed and left disabled. Start seatd yourself before a DRM session.
 sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
 `--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
 and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). CI
-runs this installer on FreeBSD 14.3 and 15.0 and starts the installed compositor
+runs this installer on the newest FreeBSD 14 and 15 and starts the installed compositor
 headless; a seatd session on hardware is not recorded.
 
 ## Run without a display
@@ -517,8 +517,9 @@ meson compile -C build/analyze
 CI (`.github/workflows/test.yml`) runs every push on two systems. An Arch
 Linux container builds native, XWayland, without logind, Clang, release,
 GCC `-fanalyzer`, and ASan/UBSan, all with `-Dwerror=true`, and runs the
-suite against foot, weston clients, xeyes, xterm, and xclip. FreeBSD 14.3
-and 15.0 VMs build native and XWayland with the base Clang and runs the same suite.
+suite against foot, weston clients, xeyes, xterm, and xclip. VMs with the
+newest FreeBSD 14 and 15 build native and XWayland with the base Clang and
+run the same suite.
 Both then install with `scripts/hikaru-install` and start the installed
 `hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
 CI is headless and uses Pixman. It runs no GPU, seatd, or logind session.
