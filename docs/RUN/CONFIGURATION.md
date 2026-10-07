@@ -485,24 +485,27 @@ mouse. `off` (the samples) changes focus only on click or with keys.
 Hikaru when the `fcft` library was there at build time, started by
 `hikaru-autostart`. It sits on **DP-1**, or, without a DP-1, on the monitor
 showing **2560x1080**; on no other monitor. It is icons first, with words
-only where an icon cannot say it:
+only where an icon cannot say it, in a noir style: ink-black islands,
+paper white and greys, and one red for what needs your eye. The icons are
+Hikaru's own drawings, not a font:
 
-- left: a star (Hikaru, "to shine"), then each workspace as an icon (home,
-  `{}` for development, a flask for research, a speech bubble for
-  communication, or its first letter). The workspace you are in is a
-  coloured pill with its sheets as dots inside: a long dot is the sheet you
-  are on, a dark dot a sheet with windows, a faint dot an empty one. Other
-  workspaces are grey, white with a dot under them when they have windows,
-  and blue when another monitor shows them. A ghost with a number counts the
-  windows hidden in the scratchpad (orange while one is shown). A red pill
-  shows the mode (move, resize, ...) while one is active;
-- centre: the window you type in, its program's icon and its title, a
-  coloured line under it, and a mark when it floats, is maximized, or is
-  fullscreen;
-- right: the network (Wi-Fi, cable, or a red unplugged sign; the address in
-  small grey), ZFS as a ring that fills with the fullest pool (green, yellow
-  from 80 %, orange from 90 % or when a pool is DEGRADED, red when a pool is
-  FAULTED; no ring without ZFS), and the time over the date.
+- left: a star (Hikaru, "to shine"), then each workspace as an icon (a
+  house for default, `</>` for development, a flask for research, a speech
+  bubble for communication, or its first letter). The workspace you are in
+  is a white pill with its sheets as marks inside: the red bar is the sheet
+  you are on, a black square a sheet with windows, a faint one an empty
+  sheet. Other workspaces are dark grey when empty, light grey with a dot
+  under them when they have windows, and white with a line under them when
+  another monitor shows them. A ghost with a number counts the windows
+  hidden in the scratchpad (white while one is shown). A red square shows
+  the mode (move, resize, ...) while one is active;
+- centre: the window you type in, its program's icon and its title, with
+  light falling through blinds across it and a short red line under it,
+  and a mark when it floats, is maximized, or is fullscreen;
+- right: the network (Wi-Fi or cable in grey with the address, or a red
+  crossed-out sign when offline), ZFS as a ring that fills with the fullest
+  pool and holds a Z (white, grey from 80 %, red from 90 % or when a pool is
+  not ONLINE; no ring without ZFS), and the time over the date.
 
 It has no buttons: clicks go through to what is below. It does not poll
 Hikaru: it redraws the moment a workspace, sheet, window, or title changes,
@@ -526,8 +529,10 @@ exec hikaru-autostart
 ```
 
 then `chmod +x ~/.local/bin/my-autostart` and `autostart my-autostart` in
-`hikaru.conf`. The icons need `JetBrainsMono Nerd Font` (or
-`Symbols Nerd Font`); without it they show as boxes. No bar: stop it with
+`hikaru.conf`. No icon font is needed. The text uses the first installed
+of JetBrains Mono, JetBrainsMono Nerd Font, and DejaVu Sans Mono (else any
+monospace font); with no font at all the bar is drawn without text. No bar:
+stop it with
 `pkill hikaru-bar`, or build Hikaru with `-Dbar=disabled`.
 
 ## 8. A complete small file

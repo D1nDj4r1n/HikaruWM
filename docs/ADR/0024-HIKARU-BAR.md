@@ -2,6 +2,8 @@
 
 Date: 2026-10-05
 Status: Accepted for the current implementation, not a hardware certification.
+The look (colours and Nerd Font icons) is superseded by
+[ADR 0025](0025-BAR-NOIR.md): noir, with the bar's own icons.
 Supersedes: the waybar part of [ADR 0023](0023-BAR-AND-SUBSCRIBE.md) (its
 config, style, `hikaru-bar` script, autostart, and session packages) and that
 ADR's rejection of "a Hikaru bar client". `hikaructl subscribe` from ADR 0023

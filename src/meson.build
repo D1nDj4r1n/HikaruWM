@@ -358,8 +358,9 @@ if get_option('bar').enabled() and not bar_fcft_dep.found()
 endif
 hikaru_has_bar = bar_fcft_dep.found() and bar_wayland_client_dep.found()
 if hikaru_has_bar
-  hikaru_bar_model = static_library('hikaru_bar_model', 'bar/bar_model.c',
-    c_args: posix_args)
+  # The pure parts, also linked by the unit tests: parsing and the icons.
+  hikaru_bar_pure = static_library('hikaru_bar_pure', 'bar/bar_model.c', 'bar/bar_icons.c',
+    c_args: posix_args, dependencies: libm_dep)
   hikaru_bar = executable(
     'hikaru-bar',
     'bar/bar_main.c',
@@ -368,7 +369,7 @@ if hikaru_has_bar
     layer_shell_client_header,
     layer_shell_protocol_code,
     xdg_protocol_code,
-    link_with: hikaru_bar_model,
+    link_with: hikaru_bar_pure,
     c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'] + posix_args,
     dependencies: [bar_wayland_client_dep, pixman_dep, bar_fcft_dep, libm_dep],
     install: true

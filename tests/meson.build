@@ -187,9 +187,15 @@ test('screen helper against a headless session', find_program('sh'),
 if hikaru_has_bar
   test_bar_model = executable('test_bar_model', 'test_bar_model.c',
     include_directories: hikaru_inc,
-    link_with: hikaru_bar_model,
+    link_with: hikaru_bar_pure,
     c_args: ['-UNDEBUG'])
   test('bar model from Hikaru and tools', test_bar_model)
+  test_bar_icons = executable('test_bar_icons', 'test_bar_icons.c',
+    include_directories: hikaru_inc,
+    link_with: hikaru_bar_pure,
+    c_args: ['-UNDEBUG'],
+    dependencies: libm_dep)
+  test('bar icons', test_bar_icons)
   test_bar_session = executable('test_bar_session', 'test_bar_session.c',
     screencopy_client_header, screencopy_protocol_code,
     xdg_client_header, xdg_protocol_code,

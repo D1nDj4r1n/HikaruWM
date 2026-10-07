@@ -1,4 +1,4 @@
-.TH HIKARU-BAR 1 "2026-10-05" "Hikaru" "User Commands"
+.TH HIKARU-BAR 1 "2026-10-07" "Hikaru" "User Commands"
 .SH NAME
 hikaru-bar \- Hikaru's status bar on one output
 .SH SYNOPSIS
@@ -31,13 +31,17 @@ else the first output whose current mode is
 Without such an output it waits for one.
 It reserves 48 logical pixels, so windows start below it.
 .PP
-Left: the workspaces as icons, the current one as a pill holding its sheets
-as dots (the current sheet long, sheets with windows dark, empty ones faint),
-the number of windows hidden in the scratchpad, and the input mode while one
-is active.
+It is drawn in black, white, and grey, with red only for what needs the
+eye: the current sheet, an active input mode, a lost network, and a ZFS pool
+that is not ONLINE or is 90% full.
+.PP
+Left: the workspaces as icons, the current one as a white pill holding its
+sheets as marks (the current sheet a red bar, sheets with windows black,
+empty ones faint), the number of windows hidden in the scratchpad, and the
+input mode while one is active.
 Centre: the focused window's program icon and title.
 Right: network (Wi\-Fi, cable, or offline, and the IPv4 address), the fill
-of the fullest ZFS pool as a ring coloured by pool health, and the clock.
+of the fullest ZFS pool as a ring, and the clock.
 .PP
 It is read\-only: it has no buttons, takes no pointer or keyboard input, and
 changes nothing in Hikaru.
@@ -63,9 +67,15 @@ and
 .TP
 .B XDG_RUNTIME_DIR ", " WAYLAND_DISPLAY
 Locate Hikaru's control socket and the Wayland display.
-.SH FILES
-The icons are Nerd Font glyphs: JetBrainsMono Nerd Font or Symbols Nerd
-Font must be installed, or they show as boxes.
+.SH FONTS
+The icons are drawn by
+.B hikaru\-bar
+itself; no icon font is needed.
+Text uses the first installed of JetBrains Mono, JetBrainsMono Nerd Font,
+and DejaVu Sans Mono, else the
+.B monospace
+font of fontconfig.
+Without any font the bar is drawn without text.
 .SH SEE ALSO
 .BR hikaru (1),
 .BR hikaructl (1),

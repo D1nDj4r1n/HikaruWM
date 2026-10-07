@@ -310,18 +310,23 @@ static uint32_t pixel_at(struct wl_display *display, int x, int y) {
 }
 
 
-/* The current workspace pill starts with Catppuccin mauve (#cba6f7) just
- * inside its left end, at the bar's middle row. */
-static bool mauve(uint32_t rgb) {
+/* The current workspace is a paper-white pill (#f1eee8). Its left padding
+ * is at (66, 25): 12 + 12 + 20 + 10 + 1 + 8 = 63 is where the pill starts
+ * when the first workspace is current; with the second current the same
+ * pixel is the dark island under the first workspace's icon cell. */
+#define PILL_X 66
+#define PILL_Y 25
+
+static bool paper(uint32_t rgb) {
     const unsigned r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
-    return r > 170 && g > 120 && g < 200 && b > 200;
+    return r > 225 && g > 220 && b > 215;
 }
 
-static uint32_t wait_pixel(struct wl_display *display, int x, int y, bool want_mauve) {
+static uint32_t wait_pixel(struct wl_display *display, int x, int y, bool want_paper) {
     uint32_t value = 0;
     for (int attempt = 0; attempt < 100; ++attempt) {
         value = pixel_at(display, x, y);
-        if (mauve(value) == want_mauve) {
+        if (paper(value) == want_paper) {
             return value;
         }
         settle(display);
@@ -381,7 +386,7 @@ int main(int argc, char **argv) {
     assert(xdg_wm_base_add_listener(client.wm_base, &wm_listener, NULL) == 0);
 
     /* Before the bar, no pill. */
-    assert(!mauve(pixel_at(display, 57, 25)));
+    assert(!paper(pixel_at(display, PILL_X, PILL_Y)));
     const pid_t bar = fork();
     assert(bar >= 0);
     if (bar == 0) {
@@ -392,7 +397,7 @@ int main(int argc, char **argv) {
         execl(bar_path, bar_path, "--output", "HEADLESS-1", (char *)NULL);
         _exit(127);
     }
-    wait_pixel(display, 57, 25, true);
+    wait_pixel(display, PILL_X, PILL_Y, true);
 
     /* A window is laid out below the bar's 48-pixel exclusive zone. */
     struct window window = {0};
@@ -405,15 +410,15 @@ int main(int argc, char **argv) {
     /* The pill follows a workspace switch (subscribe, no polling): it moves
      * right of the first workspace's icon, and back. */
     ctl("workspace", "2");
-    wait_pixel(display, 57, 25, false);
+    wait_pixel(display, PILL_X, PILL_Y, false);
     ctl("workspace", "1");
-    wait_pixel(display, 57, 25, true);
+    wait_pixel(display, PILL_X, PILL_Y, true);
 
     assert(kill(bar, SIGTERM) == 0);
     int status = 0;
     assert(waitpid(bar, &status, 0) == bar);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-    wait_pixel(display, 57, 25, false);
+    wait_pixel(display, PILL_X, PILL_Y, false);
 
     xdg_toplevel_destroy(window.toplevel);
     xdg_surface_destroy(window.xdg);

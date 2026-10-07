@@ -380,7 +380,7 @@ static void draw(struct bar *bar) {
     if (bar->fonts.scale != bar->scale) {
         bar_fonts_free(&bar->fonts);
         if (!bar_fonts_load(&bar->fonts, bar->scale)) {
-            fprintf(stderr, "hikaru-bar: no usable font\n");
+            fprintf(stderr, "hikaru-bar: no usable font, text is left out\n");
         }
     }
     bar_render(buffer->image, &bar->model, &bar->fonts);
@@ -777,7 +777,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!bar_fonts_load(&bar.fonts, 1)) {
-        fprintf(stderr, "hikaru-bar: no usable font (install JetBrainsMono Nerd Font)\n");
+        fprintf(stderr, "hikaru-bar: no usable font, text is left out (install JetBrains Mono or DejaVu Sans Mono)\n");
     }
     bar.registry = wl_display_get_registry(bar.display);
     wl_registry_add_listener(bar.registry, &registry_listener, &bar);

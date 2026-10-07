@@ -118,19 +118,21 @@ literal tokens. The file does not invoke a shell.
 (`pkg install fcft tllist`: fcft's pkg-config file needs the header-only
 tllist; `hikaru-install` installs both with the build packages). On
 FreeBSD 14, where pkg-config cannot resolve fcft because the base system has
-no `bzip2.pc`, the build uses `/usr/local/lib/libfcft` directly. It draws on DP-1, or on the monitor showing 2560x1080, and
-`hikaru-autostart` starts it. Its FreeBSD parts:
+no `bzip2.pc`, the build uses `/usr/local/lib/libfcft` directly. It draws
+on DP-1, or on the monitor showing 2560x1080, and `hikaru-autostart` starts
+it. Its FreeBSD parts:
 
 - network: the interface of the default route (`route -n get default`, run
   without a shell every 30 s), its IPv4 address and state from
   `getifaddrs`; an interface named `wlanN` is Wi-Fi;
 - ZFS: `zpool list -H -o name,health,capacity` every 60 s, with a 5 s
   limit, so a hung pool cannot stop the bar. The ring shows the fullest
-  pool and turns orange or red when a pool is not ONLINE. Without pools
-  there is no ring.
+  pool and turns red when a pool is not ONLINE or is 90 % full. Without
+  pools there is no ring.
 
-The icons need `nerd-fonts-jetbrainsmono` (in the session list); without it
-they show as boxes. CONFIGURATION.md 7.15 describes the bar.
+The icons are drawn by the bar itself; no icon font is needed. The text
+uses `jetbrains-mono` or `nerd-fonts-jetbrainsmono` when installed, else
+DejaVu Sans Mono (`dejavu`). CONFIGURATION.md 7.15 describes the bar.
 
 ## Idle and sleep
 
