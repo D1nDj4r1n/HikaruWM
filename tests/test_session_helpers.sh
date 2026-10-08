@@ -100,7 +100,7 @@ test "$(command -v uwsm)" = "$root/bin/uwsm"
 test "$(command -v hikaru)" = "$root/bin/hikaru"
 
 "$lock_helper"
-test "$(cat "$root/waylock-out")" = "-init-color 0x1e1e2e -input-color 0x313244 -fail-color 0xf38ba8"
+test "$(cat "$root/waylock-out")" = "-init-color 0x0b0b0c -input-color 0x2c2c30 -fail-color 0xe0283c"
 
 export HIKARU_PGREP_MATCH="waylock"
 rm -f "$root/waylock-out"

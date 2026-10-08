@@ -198,6 +198,7 @@ if hikaru_has_bar
   test('bar icons', test_bar_icons)
   test_bar_session = executable('test_bar_session', 'test_bar_session.c',
     screencopy_client_header, screencopy_protocol_code,
+    layer_shell_client_header, layer_shell_protocol_code,
     xdg_client_header, xdg_protocol_code,
     c_args: posix_args + ['-UNDEBUG'],
     dependencies: [dependency('wayland-client', version: '>=1.22')])

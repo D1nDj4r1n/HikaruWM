@@ -1,4 +1,4 @@
-.TH HIKARU.CONF 5 2026-10-03 "Hikaru 0.1.0" "File Formats"
+.TH HIKARU.CONF 5 2026-10-08 "Hikaru 0.1.0" "File Formats"
 .SH NAME
 hikaru.conf \- configuration file for the Hikaru compositor
 .SH SYNOPSIS
@@ -364,6 +364,10 @@ other windows on the focused output,
 windows on other outputs, and
 .B color\-urgent
 urgent windows and the focused window while a mode is active.
+The defaults are Hikaru noir, the palette of
+.BR hikaru\-bar (1):
+#0b0b0c, #f1eee8, #2c2c30, #3a3a3e, and #e0283c, in that order.
+Every value is used as given; #000000 is black.
 .TP
 .BI resize\-edge " px"
 Width of the pointer resize area at a window edge (0 to 32, default 4).

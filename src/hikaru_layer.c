@@ -140,6 +140,45 @@ static void set_output_layers_enabled(struct hikaru_shell_adapter *adapter, int 
     }
 }
 
+/* Places the output's surfaces that reserve space (reserving) or the
+ * others, layer by layer from the background up; usable shrinks by each
+ * mapped reserving surface. */
+static void arrange_output_layers(struct hikaru_shell_adapter *adapter, struct hikaru_output_binding *output,
+        bool reserving, const struct wlr_box *full, struct wlr_box *usable) {
+    struct hikaru_layer_surface *surface;
+    for (int layer_index = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
+            layer_index <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; ++layer_index) {
+        wl_list_for_each(surface, &adapter->layers, link) {
+            /* wlroots asserts that a configured surface is initialized. A
+             * client may hold back its first commit, and an unmap resets the
+             * surface; such a surface is arranged on its next initial
+             * commit. */
+            if (surface->layer->output != output->output || surface->scene == NULL ||
+                !surface->layer->initialized) {
+                continue;
+            }
+            const int which = (int)surface->layer->current.layer;
+            if (which != layer_index || adapter->layer_trees[layer_index] == NULL) {
+                continue;
+            }
+            if ((surface->layer->current.exclusive_zone > 0) != reserving) {
+                continue;
+            }
+            if (surface->scene->tree->node.parent != adapter->layer_trees[layer_index]) {
+                wlr_scene_node_reparent(&surface->scene->tree->node, adapter->layer_trees[layer_index]);
+            }
+            /* Configure does not enable the node; unlock and a returning
+             * output have to. Unmapped content stays hidden by its own
+             * surface tree. */
+            wlr_scene_node_set_enabled(&surface->scene->tree->node, adapter->core->lock == HIKARU_LOCK_NORMAL);
+            if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+                continue;
+            }
+            wlr_scene_layer_surface_v1_configure(surface->scene, full, usable);
+        }
+    }
+}
+
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
     bool insets_changed = false;
     if (adapter == NULL || adapter->arranging_layers || adapter->outputs == NULL) {
@@ -166,39 +205,16 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         };
         struct wlr_box usable = full;
         struct hikaru_output_binding *output = hikaru_output_binding_from_id(adapter->outputs, output_id);
-        struct hikaru_layer_surface *surface;
         if (output == NULL) {
             continue;
         }
-        for (int layer_index = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
-                layer_index <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; ++layer_index) {
-            wl_list_for_each(surface, &adapter->layers, link) {
-                /* wlroots asserts that a configured surface is initialized. A
-                 * client may hold back its first commit, and an unmap resets
-                 * the surface; such a surface is arranged on its next initial
-                 * commit. */
-                if (surface->layer->output != output->output || surface->scene == NULL ||
-                    !surface->layer->initialized) {
-                    continue;
-                }
-                const int which = (int)surface->layer->current.layer;
-                if (which != layer_index || adapter->layer_trees[layer_index] == NULL) {
-                    continue;
-                }
-                if (surface->scene->tree->node.parent != adapter->layer_trees[layer_index]) {
-                    wlr_scene_node_reparent(&surface->scene->tree->node, adapter->layer_trees[layer_index]);
-                }
-                /* Configure does not enable the node; unlock and a returning
-                 * output have to. Unmapped content stays hidden by its own
-                 * surface tree. */
-                wlr_scene_node_set_enabled(&surface->scene->tree->node,
-                    adapter->core->lock == HIKARU_LOCK_NORMAL);
-                if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
-                    continue;
-                }
-                wlr_scene_layer_surface_v1_configure(surface->scene, &full, &usable);
-            }
-        }
+        /* Two passes: surfaces that reserve space (exclusive zone > 0)
+         * first, then the rest, so a surface with zone 0, such as a
+         * notification, is placed in the area every panel leaves, whichever
+         * was mapped first (wlr-layer-shell set_exclusive_zone). Zone -1
+         * takes the full area either way. */
+        arrange_output_layers(adapter, output, true, &full, &usable);
+        arrange_output_layers(adapter, output, false, &full, &usable);
         int top = usable.y - full.y;
         int left = usable.x - full.x;
         int bottom = (full.y + full.height) - (usable.y + usable.height);

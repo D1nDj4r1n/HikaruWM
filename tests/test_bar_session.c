@@ -1,6 +1,7 @@
 /* hikaru-bar on a real headless Hikaru: the bar appears on the named
  * output (read back with screencopy), windows are laid out below its
- * exclusive zone, the workspace pill follows a workspace switch through
+ * exclusive zone, a notification-like layer surface mapped after it is
+ * moved below it too, the workspace pill follows a workspace switch through
  * hikaructl subscribe, and SIGTERM ends it cleanly. */
 #include <assert.h>
 #include <fcntl.h>
@@ -17,10 +18,12 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "hikaru_test_pdeath.h"
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 #define RED 0xffcc2020u
+#define BLUE 0xff2050d0u
 
 struct window {
     struct wl_surface *surface;
@@ -42,6 +45,7 @@ struct client {
     struct wl_output *output;
     struct xdg_wm_base *wm_base;
     struct zwlr_screencopy_manager_v1 *screencopy;
+    struct zwlr_layer_shell_v1 *layer_shell;
     bool buffer_done;
     bool copied;
     bool failed;
@@ -230,6 +234,8 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
         client.wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
     } else if (strcmp(interface, zwlr_screencopy_manager_v1_interface.name) == 0) {
         client.screencopy = wl_registry_bind(registry, name, &zwlr_screencopy_manager_v1_interface, 3);
+    } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
+        client.layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
     }
 }
 
@@ -263,6 +269,57 @@ static void open_window(struct wl_display *display, struct window *window, uint3
     wl_surface_commit(window->surface);
     settle(display);
     assert(window->configured);
+}
+
+/* A notification as mako makes one: top layer, top-right corner, exclusive
+ * zone 0, which asks to be moved clear of panels (wlr-layer-shell). */
+struct note {
+    struct wl_surface *surface;
+    struct zwlr_layer_surface_v1 *layer;
+    struct wl_buffer *buffer;
+    bool configured;
+};
+
+static void note_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32_t serial, uint32_t width,
+        uint32_t height) {
+    struct note *note = data;
+    (void)width;
+    (void)height;
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    note->configured = true;
+}
+
+static void note_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
+    (void)data;
+    (void)layer;
+}
+
+static const struct zwlr_layer_surface_v1_listener note_listener = {
+    .configure = note_configure, .closed = note_closed
+};
+
+static void open_note(struct wl_display *display, struct note *note) {
+    note->surface = wl_compositor_create_surface(client.compositor);
+    note->layer = zwlr_layer_shell_v1_get_layer_surface(client.layer_shell, note->surface, client.output,
+        ZWLR_LAYER_SHELL_V1_LAYER_TOP, "notification");
+    assert(note->surface != NULL && note->layer != NULL);
+    zwlr_layer_surface_v1_set_size(note->layer, 200, 60);
+    zwlr_layer_surface_v1_set_anchor(note->layer,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(note->layer, 0);
+    assert(zwlr_layer_surface_v1_add_listener(note->layer, &note_listener, note) == 0);
+    wl_surface_commit(note->surface);
+    while (!note->configured) {
+        assert(wl_display_dispatch(display) >= 0);
+    }
+    uint32_t *pixels = map_shm(200, 60, 200 * 4, WL_SHM_FORMAT_ARGB8888, &note->buffer);
+    for (int index = 0; index < 200 * 60; ++index) {
+        pixels[index] = BLUE;
+    }
+    assert(munmap(pixels, (size_t)200 * 4 * 60) == 0);
+    wl_surface_attach(note->surface, note->buffer, 0, 0);
+    wl_surface_damage_buffer(note->surface, 0, 0, 200, 60);
+    wl_surface_commit(note->surface);
 }
 
 static void ctl(const char *argument, const char *value) {
@@ -382,7 +439,8 @@ int main(int argc, char **argv) {
     struct wl_registry *registry = wl_display_get_registry(display);
     assert(wl_registry_add_listener(registry, &registry_listener, NULL) == 0);
     assert(wl_display_roundtrip(display) >= 0);
-    assert(client.compositor && client.shm && client.output && client.wm_base && client.screencopy);
+    assert(client.compositor && client.shm && client.output && client.wm_base && client.screencopy &&
+        client.layer_shell);
     assert(xdg_wm_base_add_listener(client.wm_base, &wm_listener, NULL) == 0);
 
     /* Before the bar, no pill. */
@@ -407,6 +465,18 @@ int main(int argc, char **argv) {
     assert(pixel_at(display, 400, 30) != (RED & 0xffffffu));
     assert(pixel_at(display, 400, 400) == (RED & 0xffffffu));
 
+    /* A notification mapped after the bar is moved below the bar's 48
+     * pixels: at 48..108 on the right edge, not at 0..60 over the clock. */
+    struct note note = {0};
+    open_note(display, &note);
+    settle(display);
+    assert(pixel_at(display, 1180, 100) == (BLUE & 0xffffffu));
+    assert(pixel_at(display, 1180, 20) != (BLUE & 0xffffffu));
+    zwlr_layer_surface_v1_destroy(note.layer);
+    wl_surface_destroy(note.surface);
+    wl_buffer_destroy(note.buffer);
+    settle(display);
+
     /* The pill follows a workspace switch (subscribe, no polling): it moves
      * right of the first workspace's icon, and back. */
     ctl("workspace", "2");
@@ -427,6 +497,7 @@ int main(int argc, char **argv) {
         wl_buffer_destroy(window.attached);
     }
     zwlr_screencopy_manager_v1_destroy(client.screencopy);
+    zwlr_layer_shell_v1_destroy(client.layer_shell);
     xdg_wm_base_destroy(client.wm_base);
     wl_output_destroy(client.output);
     wl_shm_destroy(client.shm);

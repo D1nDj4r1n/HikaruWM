@@ -35,13 +35,12 @@ static void inspect_frame(struct wl_listener *listener, void *data) {
     assert(stride >= (size_t)event->state->buffer->width * 4);
     uint32_t pixel;
     memcpy(&pixel, pixels, sizeof(pixel));
-    if (((pixel >> 16) & 0xff) < 20 || ((pixel >> 16) & 0xff) > 30) {
+    /* The frame shows Core's background colour exactly (set in main). */
+    if ((pixel & 0xffffffu) != 0x0b0b0cu) {
         fprintf(stderr, "pixel=%08x commit-fields=%08x sampled=%u\n",
             pixel, event->state->committed, probe->sampled_frames);
     }
-    assert(((pixel >> 16) & 0xff) >= 20 && ((pixel >> 16) & 0xff) <= 30);
-    assert(((pixel >> 8) & 0xff) >= 20 && ((pixel >> 8) & 0xff) <= 30);
-    assert((pixel & 0xff) >= 20 && (pixel & 0xff) <= 30);
+    assert((pixel & 0xffffffu) == 0x0b0b0cu);
     wlr_buffer_end_data_ptr_access(event->state->buffer);
     probe->sampled_frames += 1;
 }
@@ -56,6 +55,7 @@ int main(void) {
     alarm(10);
     hikaru_state core;
     hikaru_state_init(&core);
+    core.appearance.background = (struct hikaru_color){ .r = 0x0b, .g = 0x0b, .b = 0x0c };
     struct wl_display *display = wl_display_create();
     assert(display != NULL);
     struct wlr_backend *backend = wlr_headless_backend_create(wl_display_get_event_loop(display));

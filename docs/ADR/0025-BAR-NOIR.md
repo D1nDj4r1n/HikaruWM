@@ -2,6 +2,8 @@
 
 Date: 2026-10-07
 Status: Accepted for the current implementation, not a hardware certification.
+The rest of the session followed the bar's palette in
+[ADR 0026](0026-SESSION-NOIR.md).
 Supersedes: the look of [ADR 0024](0024-HIKARU-BAR.md) (Catppuccin Mocha
 colours and Nerd Font icon glyphs). Everything else in ADR 0024 stays: one
 output, a separate client, `subscribe`, the wake-ups, and drawing only on a

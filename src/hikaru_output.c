@@ -155,6 +155,15 @@ bool hikaru_output_is_protected(const struct hikaru_output_binding *binding) {
         binding->protected_generation == binding->adapter->protection_generation;
 }
 
+/* color-background as scene components. */
+static void background_color(const struct hikaru_output_adapter *adapter, float color[4]) {
+    const struct hikaru_color *source = &adapter->core->appearance.background;
+    color[0] = (float)source->r / 255.0f;
+    color[1] = (float)source->g / 255.0f;
+    color[2] = (float)source->b / 255.0f;
+    color[3] = 1.0f;
+}
+
 static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
     struct hikaru_output_binding *binding;
     wl_list_for_each(binding, &adapter->outputs, link) {
@@ -172,13 +181,10 @@ static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
         wlr_scene_node_set_position(&binding->background->node, geometry.x, geometry.y);
         wlr_scene_rect_set_size(binding->background, geometry.width, geometry.height);
         {
-            const struct hikaru_color *source = &adapter->core->appearance.background;
-            float color[4] = {0.09f, 0.10f, 0.11f, 1.0f};
-            if (source->r != 0 || source->g != 0 || source->b != 0) {
-                color[0] = (float)source->r / 255.0f;
-                color[1] = (float)source->g / 255.0f;
-                color[2] = (float)source->b / 255.0f;
-            }
+            /* Every colour is a colour: #000000 is black, not "unset"
+             * (the configuration always holds a background). */
+            float color[4];
+            background_color(adapter, color);
             wlr_scene_rect_set_color(binding->background, color);
         }
         wlr_scene_node_set_enabled(&binding->background->node, true);
@@ -1098,7 +1104,8 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
         return;
     }
     binding->scene_output = wlr_scene_output_create(adapter->scene, output);
-    const float background[4] = {0.09f, 0.10f, 0.11f, 1.0f};
+    float background[4];
+    background_color(adapter, background);
     binding->background = wlr_scene_rect_create(&adapter->scene->tree, 1, 1, background);
     if (binding->scene_output == NULL || binding->background == NULL) {
         release_binding(binding);

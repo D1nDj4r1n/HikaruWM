@@ -112,12 +112,13 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->disable_while_typing = true;
     config->middle_emulation = true;
     /* A one-pixel border on every window, gaps 0. Focus shows only as the
-     * border color (ADR 0018). Colors are Catppuccin Mocha. */
-    set_color(&config->appearance.background, 0x1e, 0x1e, 0x2e);
-    set_color(&config->appearance.focused, 0x89, 0xb4, 0xfa);
-    set_color(&config->appearance.inactive, 0x58, 0x5b, 0x70);
-    set_color(&config->appearance.unfocused, 0x31, 0x32, 0x44);
-    set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
+     * border color (ADR 0018). Colors are Hikaru noir (ADR 0026): ink, edge
+     * and smoke greys, paper white for focus, red for urgency and modes. */
+    set_color(&config->appearance.background, 0x0b, 0x0b, 0x0c);
+    set_color(&config->appearance.focused, 0xf1, 0xee, 0xe8);
+    set_color(&config->appearance.inactive, 0x3a, 0x3a, 0x3e);
+    set_color(&config->appearance.unfocused, 0x2c, 0x2c, 0x30);
+    set_color(&config->appearance.urgent, 0xe0, 0x28, 0x3c);
     config->appearance.border_px = 1;
     config->appearance.resize_edge_px = 4;
     config->appearance.animation_ms = 0;

@@ -46,7 +46,7 @@ daily configuration. It sets `border 2`, `gap-inner 8`, `gap-outer 4`, and
 `focus-follows-mouse off`. One border width covers tiled and floating
 windows. There is no second border width and no titlebar color.
 `color-background` is the compositor background. Compiled defaults use the
-same bindings and Catppuccin colors, with border and gaps left at 0,
+same bindings and noir colors (ADR 0026), with border and gaps left at 0,
 `focus-follows-mouse on`, layout `us`, and an empty cursor theme. Copy the
 sample to `~/.config/hikaru/hikaru.conf` before changing it.
 The sample sets `xkb-layout eu`. If that layout is not installed, keymap
@@ -158,8 +158,8 @@ and no program-specific handling for them.
 
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
 `hikaru-lock`) and reply `locker-requested` unless Core lock is already not
-NORMAL. `hikaru-lock` execs waylock with init `0x1e1e2e`, input `0x313244`,
-and failure `0xf38ba8` (ADR 0019). A second wrapper exits if `pgrep -x waylock` matches.
+NORMAL. `hikaru-lock` execs waylock with init `0x0b0b0c`, input `0x2c2c30`,
+and failure `0xe0283c` (ADR 0026). A second wrapper exits if `pgrep -x waylock` matches.
 The compositor does not lock until an `ext-session-lock-v1` client connects
 and protected presentation is established. Core hides normal clients and
 withholds their input while locking or locked. See

@@ -75,7 +75,7 @@ Not in the repositories checked here:
 
   ```sh
   #!/bin/sh
-  exec swaylock -c 1e1e2e
+  exec swaylock -c 0b0b0c
   ```
 
   then `chmod +x ~/.local/bin/my-lock` and `locker my-lock` in
@@ -192,17 +192,23 @@ hikaru --check
 
 ## 5. The session theme
 
-Every part of the session uses one palette, Catppuccin Mocha. It is the same
-as Hikaru's own colours in `hikaru.conf`:
+Every part of the session uses one palette, Hikaru noir: ink, greys, paper
+white for what has focus, and red only for what needs the eye. It is the
+palette of `hikaru-bar` and of Hikaru's own colours in `hikaru.conf`
+(ADR 0026):
 
-| Use | Colour | Where |
+| Name | Colour | Where |
 | --- | --- | --- |
-| Background | `#1e1e2e` | `color-background`, foot, tmux, menu, mako, lock |
-| Text | `#cdd6f4` | foot, tmux, menu, mako |
-| Focus, accent | `#89b4fa` | `color-focused`, tmux, menu prompt, mako border |
-| Unfocused, panels | `#313244` | `color-unfocused`, tmux, menu selection, lock while typing |
-| Inactive | `#585b70` | `color-inactive`, low-urgency mako |
-| Urgent, errors | `#f38ba8` | `color-urgent`, critical mako, failed unlock |
+| Ink | `#0b0b0c` | `color-background`; background of foot, tmux, menu, mako; the lock |
+| Edge | `#2c2c30` | `color-unfocused`; tmux current window and pane lines, menu selection, the lock while typing, low-urgency mako |
+| Smoke | `#3a3a3e` | `color-inactive` (windows on another monitor); foot selection, mako border |
+| Ash | `#6e6e73` | quiet text: tmux window numbers and host, foot's bright black |
+| Silver | `#b6b6bb` | secondary text: tmux window names, the menu, low-urgency mako |
+| Paper | `#f1eee8` | `color-focused`; foot cursor, tmux session, menu prompt, mako text |
+| Red | `#e0283c` | `color-urgent` (also the focused window during a mode), critical mako, a failed unlock, foot's red |
+
+foot's other colours are tinted greys (sepia, sage, steel, dusk, slate), so
+`ls`, `git diff`, and Neovim stay readable while red still stands out.
 
 What each program gets:
 
@@ -217,6 +223,7 @@ What each program gets:
 | GTK programs and Firefox | `~/.config/gtk-3.0/settings.ini` and `gtk-4.0/settings.ini` (dark variant), and `color-scheme prefer-dark`, by `hikaru-theme` |
 | Wallpaper | `hikaru-main.png`, shown by wbg or swaybg (`hikaru-wallpaper`) |
 | Bar | `hikaru-bar` draws in the same palette; its colours are in `src/bar/bar_render.c` |
+| Cursor | `cursor-theme Adwaita` in `hikaru.conf`: black with a white edge |
 
 `hikaru-theme` (run by `--user-config`, and by you at any time):
 
@@ -247,10 +254,12 @@ Adjusting the theme:
   and name it in `hikaru.conf`: `exec launcher my-menu`, `locker my-lock`.
 - **Cursor.** `cursor-theme` names a directory in `/usr/share/icons` or
   `~/.local/share/icons` that contains `cursors/`. The sample says
-  `catppuccin-mocha`; if that is not installed, Hikaru logs it and uses the
-  default cursor. `ls /usr/share/icons` lists what you have, for example
-  `Adwaita`.
-- **Neovim.** Inside foot and tmux, Neovim 0.10 and newer uses true colour
-  and its default dark scheme suits this background. For the same palette,
-  install the `catppuccin/nvim` plugin with your plugin manager and set
-  `colorscheme catppuccin-mocha`.
+  `Adwaita`, which GTK and Firefox install; if it is missing, Hikaru logs it
+  and uses the default cursor. `ls /usr/share/icons` lists what you have.
+- **Neovim.** Inside foot and tmux, Neovim 0.10 and newer uses true colour,
+  and its default dark scheme, greys with muted accents, suits noir; nothing
+  needs installing.
+- **Coming from the earlier palette.** `hikaru-theme` never replaces your
+  files. `hikaru-theme --force foot tmux mako` writes the noir ones and keeps
+  yours as backups. In your own `hikaru.conf`, change the `color-*` lines to
+  the table above, or delete them for the same compiled colours.

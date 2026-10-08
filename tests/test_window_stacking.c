@@ -312,6 +312,19 @@ static uint32_t pixel_at(struct wl_display *display, int x, int y) {
     return value;
 }
 
+/* The first pixel of row y, walking from x by step, that is not the
+ * background colour. */
+static uint32_t first_drawn(struct wl_display *display, int y, int x, int step, uint32_t background) {
+    for (int count = 0; count < 40; ++count, x += step) {
+        const uint32_t value = pixel_at(display, x, y);
+        if (value != background) {
+            return value;
+        }
+    }
+    fprintf(stderr, "row %d: only background from the edge\n", y);
+    abort();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     ctl_path = argv[2];
@@ -322,7 +335,7 @@ int main(int argc, char **argv) {
     FILE *config = fopen(config_path, "w");
     assert(config != NULL);
     assert(fputs("layout split\nborder 2\ngap-inner 8\ngap-outer 4\nanimation-ms 0\n"
-        "focus-follows-mouse off\nblur off\n", config) >= 0 && fclose(config) == 0);
+        "focus-follows-mouse off\nblur off\ncolor-background #000000\n", config) >= 0 && fclose(config) == 0);
     int ready_pipe[2];
     assert(pipe(ready_pipe) == 0);
     const pid_t parent = getpid();
@@ -369,6 +382,12 @@ int main(int argc, char **argv) {
     settle(display);
     assert(pixel_at(display, 200, 360) == (RED & 0xffffffu));
     assert(pixel_at(display, 1000, 360) == (GREEN & 0xffffffu));
+    /* Colours (ADR 0026): color-background #000000 is black, not replaced
+     * by a default; the borders are the compiled noir colours, paper white
+     * around the focused A and red around the urgent B. */
+    assert(pixel_at(display, 1, 360) == 0x000000u);
+    assert(first_drawn(display, 360, 0, 1, 0x000000u) == 0xf1eee8u);
+    assert(first_drawn(display, 360, 1279, -1, 0x000000u) == 0xe0283cu);
 
     /* A floats where its tile was; B takes the whole width under it. */
     ctl("toggle-float", NULL);

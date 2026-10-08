@@ -166,7 +166,7 @@ Common messages:
 | `command must be an unqualified name` | a path or shell character in a program | `/usr/bin/foot` → `foot` |
 | `... out of range` | the number is too big or too small | see the allowed range in `man 5 hikaru.conf` |
 | `expected on or off` | an on/off setting got something else | `tap-to-click 1` → `tap-to-click on` |
-| `invalid color` | colours are `#` and six hex digits | `color-focused blue` → `color-focused #89b4fa` |
+| `invalid color` | colours are `#` and six hex digits | `color-focused white` → `color-focused #f1eee8` |
 | `window rule workspace is unknown` (no line number) | a `window-rule` names a workspace that no `workspace` line defines | add the `workspace` line or fix the name |
 | `keyboard layout does not build` | the `xkb-layout`, `xkb-variant` or `xkb-options` name does not exist | `xkb-layout polish` → `xkb-layout pl` |
 
@@ -362,9 +362,9 @@ output eDP-1 position 2560,0 scale 1.25
 border 2
 gap-inner 8
 gap-outer 4
-color-focused #89b4fa
-color-unfocused #313244
-color-urgent #f38ba8
+color-focused #f1eee8
+color-unfocused #2c2c30
+color-urgent #e0283c
 blur dim
 ```
 
@@ -375,7 +375,8 @@ blur dim
   screen edge.
 - Colours are `#rrggbb`. `color-focused` frames the window you type in,
   `color-urgent` a window that wants attention (and yours while a mode is
-  active).
+  active). The values above are Hikaru noir, the compiled colours and those
+  of the bar; INSTALL.md section 5 lists the whole palette.
 - `blur dim` makes the other windows slightly transparent. It is not a real
   blur.
 - Hikaru has no font setting and draws no title bars; it also asks programs

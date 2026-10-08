@@ -229,7 +229,7 @@ cmd_identify() {
         name=${entry%%|*}
         text=${entry#*|}
         : | wmenu -o "$name" -p "$text" -f "$font" \
-            -N 1e1e2e -n cdd6f4 -M 89b4fa -m 1e1e2e -S 313244 -s 89b4fa \
+            -N 0b0b0c -n b6b6bb -M f1eee8 -m 0b0b0c -S 2c2c30 -s f1eee8 \
             >/dev/null 2>>"$errors" &
         pids="$pids $!"
         IFS=$newline
