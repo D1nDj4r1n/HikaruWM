@@ -216,7 +216,51 @@ static void hikaru_claim_unique_enabled_workspace(struct hikaru_state *state, in
     }
 }
 
+static int hikaru_active_sheet_for_workspace(const struct hikaru_state *state, int workspace_index);
+
+/* The entry of an output the seat's pause took away and that has not
+ * returned, or -1. */
+static int hikaru_paused_output_index(const struct hikaru_state *state, const char *name) {
+    for (int index = 0; index < state->seat_pause.output_count; ++index) {
+        const struct hikaru_paused_output *output = &state->seat_pause.outputs[index];
+        if (output->progress != HIKARU_PAUSED_OUTPUT_RETURNED && strcmp(output->name, name) == 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+/* Where an output stood among the others before the pause. */
+static int hikaru_paused_output_rank(const struct hikaru_state *state, const char *name) {
+    for (int index = 0; index < state->seat_pause.output_count; ++index) {
+        if (strcmp(state->seat_pause.outputs[index].name, name) == 0) {
+            return index;
+        }
+    }
+    return HIKARU_MAX_OUTPUTS;
+}
+
+static bool hikaru_workspace_awaits_output(const struct hikaru_state *state, int workspace_index) {
+    for (int index = 0; index < state->seat_pause.output_count; ++index) {
+        const struct hikaru_paused_output *output = &state->seat_pause.outputs[index];
+        if (output->progress == HIKARU_PAUSED_OUTPUT_AWAITED && output->workspace_index == workspace_index) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void hikaru_repair_output_focus(struct hikaru_state *state) {
+    if (state->seat_pause.active) {
+        /* Outputs are being taken away or announced one by one. Moving the
+         * focus or a workspace at each step would lose where they were. */
+        if (state->focus.view_index >= 0) {
+            state->views[state->focus.view_index].focused = false;
+        }
+        state->focus.view_index = -1;
+        state->focus.output_id = -1;
+        return;
+    }
     int selected = hikaru_state_output_index_from_id(state, state->focus.output_id);
     const bool preserved = selected >= 0 && hikaru_output_current_config(&state->outputs[selected]).enabled;
     if (!preserved) {
@@ -236,7 +280,9 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
         }
         if (selected < 0 && fallback >= 0) {
             selected = fallback;
-            state->outputs[selected].workspace_index = state->focus.workspace_index;
+            if (!hikaru_workspace_awaits_output(state, state->focus.workspace_index)) {
+                state->outputs[selected].workspace_index = state->focus.workspace_index;
+            }
         }
     }
     if (selected < 0) {
@@ -246,7 +292,7 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
     const int workspace_index = state->outputs[selected].workspace_index;
     int sheet_index = state->focus.sheet_index;
     if (state->sheets[sheet_index].workspace_index != workspace_index) {
-        sheet_index = hikaru_first_sheet(state, workspace_index);
+        sheet_index = hikaru_active_sheet_for_workspace(state, workspace_index);
     }
     state->focus.output_id = state->outputs[selected].id;
     if (state->lock != HIKARU_LOCK_NORMAL) {
@@ -261,12 +307,18 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
         view_index = -1;
     }
     if (view_index < 0 && (!preserved || workspace_index != state->focus.workspace_index)) {
-        for (int index = 0; index < state->view_count; ++index) {
+        /* The window that had the focus there, else the first. */
+        view_index = hikaru_state_view_index_from_id(state, state->sheets[sheet_index].last_view_id);
+        if (view_index >= 0 && (hikaru_view_is_hidden(state, &state->views[view_index]) ||
+            state->views[view_index].workspace_index != workspace_index ||
+            state->views[view_index].sheet_index != sheet_index)) {
+            view_index = -1;
+        }
+        for (int index = 0; view_index < 0 && index < state->view_count; ++index) {
             if (!hikaru_view_is_hidden(state, &state->views[index]) &&
                 state->views[index].workspace_index == workspace_index &&
                 state->views[index].sheet_index == sheet_index) {
                 view_index = index;
-                break;
             }
         }
     }
@@ -331,6 +383,17 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
 
     if (state->output_count < 0 || state->output_count > HIKARU_MAX_OUTPUTS || state->next_output_id < 0) {
         return false;
+    }
+
+    if (state->seat_pause.output_count < 0 || state->seat_pause.output_count > HIKARU_MAX_OUTPUTS) {
+        return false;
+    }
+    for (int index = 0; index < state->seat_pause.output_count; ++index) {
+        const struct hikaru_paused_output *output = &state->seat_pause.outputs[index];
+        if (output->workspace_index < 0 || output->workspace_index >= state->workspace_count ||
+            output->progress < HIKARU_PAUSED_OUTPUT_AWAITED || output->progress > HIKARU_PAUSED_OUTPUT_RETURNED) {
+            return false;
+        }
     }
 
     if (state->mark_count < 0 || state->mark_count > HIKARU_MAX_MARKS) {
@@ -572,7 +635,7 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             state->outputs[index].workspace_index != state->focus.workspace_index) {
             return false;
         }
-    } else if (active_output) {
+    } else if (active_output && !state->seat_pause.active) {
         return false;
     }
 
@@ -4209,6 +4272,16 @@ int hikaru_state_output_index_from_id(const struct hikaru_state *state, int outp
     return -1;
 }
 
+/* Whether an output other than skip_index has the workspace. */
+static bool hikaru_workspace_is_assigned(const struct hikaru_state *state, int workspace_index, int skip_index) {
+    for (int index = 0; index < state->output_count; ++index) {
+        if (index != skip_index && state->outputs[index].workspace_index == workspace_index) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
     if (state == NULL || !hikaru_name_is_valid(name) || strlen(name) >= HIKARU_NAME_LEN) {
         return false;
@@ -4224,28 +4297,42 @@ bool hikaru_state_detect_output(struct hikaru_state *state, const char *name) {
         }
     }
 
-    struct hikaru_output *output = &state->outputs[state->output_count];
+    /* A returning output takes its old place, which is where it is laid out
+     * when no position was set. */
+    const int paused = hikaru_paused_output_index(state, name);
+    int position = state->output_count;
+    for (int index = 0; paused >= 0 && index < state->output_count; ++index) {
+        if (hikaru_paused_output_rank(state, state->outputs[index].name) > paused) {
+            position = index;
+            break;
+        }
+    }
+    for (int index = state->output_count; index > position; --index) {
+        state->outputs[index] = state->outputs[index - 1];
+    }
+    struct hikaru_output *output = &state->outputs[position];
     memset(output, 0, sizeof(*output));
     hikaru_copy_name(output->name, sizeof(output->name), name);
     output->id = state->next_output_id++;
     output->workspace_index = 0;
+    output->state = HIKARU_OUTPUT_DETECTED;
+    output->powered = true;
+    state->output_count += 1;
+    /* The workspace it showed before the seat was given up, else the first
+     * that no other output shows. */
+    if (paused >= 0 &&
+        !hikaru_workspace_is_assigned(state, state->seat_pause.outputs[paused].workspace_index, position)) {
+        output->workspace_index = state->seat_pause.outputs[paused].workspace_index;
+        return true;
+    }
     for (int workspace = 0; workspace < state->workspace_count; ++workspace) {
         /* A workspace without a sheet cannot be shown. */
-        bool used = hikaru_first_sheet(state, workspace) < 0;
-        for (int existing = 0; existing < state->output_count; ++existing) {
-            if (state->outputs[existing].workspace_index == workspace) {
-                used = true;
-                break;
-            }
-        }
-        if (!used) {
+        if (hikaru_first_sheet(state, workspace) >= 0 &&
+            !hikaru_workspace_is_assigned(state, workspace, position)) {
             output->workspace_index = workspace;
             break;
         }
     }
-    output->state = HIKARU_OUTPUT_DETECTED;
-    output->powered = true;
-    state->output_count += 1;
     return true;
 }
 
@@ -4420,7 +4507,7 @@ bool hikaru_state_add_output(struct hikaru_state *state, const char *name, int w
     if (!hikaru_output_config_is_valid(&config) || !hikaru_state_detect_output(state, name)) {
         return false;
     }
-    const int output_id = state->outputs[state->output_count - 1].id;
+    const int output_id = state->next_output_id - 1;
     struct hikaru_change_set changes;
     return hikaru_state_create_output(state, output_id) &&
         hikaru_state_prepare_output(state, output_id, &config, &changes) &&
@@ -4476,8 +4563,9 @@ bool hikaru_state_set_output_power(struct hikaru_state *state, int output_id, bo
     return true;
 }
 
-static void hikaru_stash_scratchpad_on_lost_output(struct hikaru_state *state, int output_index) {
-    const int workspace = state->outputs[output_index].workspace_index;
+/* Puts shown scratchpad windows of a workspace away unless an enabled output
+ * other than output_index (-1 for none) shows it. */
+static void hikaru_stash_unshown_scratchpad(struct hikaru_state *state, int workspace, int output_index) {
     for (int index = 0; index < state->output_count; ++index) {
         if (index == output_index) {
             continue;
@@ -4502,7 +4590,9 @@ bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index) {
         return false;
     }
 
-    hikaru_stash_scratchpad_on_lost_output(state, output_index);
+    if (!state->seat_pause.active) {
+        hikaru_stash_unshown_scratchpad(state, state->outputs[output_index].workspace_index, output_index);
+    }
     for (int i = output_index; i + 1 < state->output_count; ++i) {
         state->outputs[i] = state->outputs[i + 1];
     }
@@ -4511,6 +4601,86 @@ bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index) {
     state->output_count -= 1;
 
     hikaru_repair_output_focus(state);
+    return true;
+}
+
+void hikaru_state_pause_outputs(struct hikaru_state *state) {
+    if (state == NULL || state->seat_pause.active) {
+        return;
+    }
+    const struct hikaru_seat_pause previous = state->seat_pause;
+    struct hikaru_seat_pause *pause = &state->seat_pause;
+    memset(pause, 0, sizeof(*pause));
+    pause->active = true;
+    for (int index = 0; index < state->output_count; ++index) {
+        const struct hikaru_output *output = &state->outputs[index];
+        if (output->state != HIKARU_OUTPUT_ACTIVE && output->state != HIKARU_OUTPUT_DISABLED &&
+            output->state != HIKARU_OUTPUT_RECONFIGURING) {
+            continue;
+        }
+        struct hikaru_paused_output *kept = &pause->outputs[pause->output_count++];
+        hikaru_copy_name(kept->name, sizeof(kept->name), output->name);
+        hikaru_copy_name(kept->serial, sizeof(kept->serial), output->serial);
+        kept->config = hikaru_output_current_config(output);
+        kept->workspace_index = output->workspace_index;
+        kept->progress = HIKARU_PAUSED_OUTPUT_AWAITED;
+    }
+    /* A monitor that has not answered since the previous pause is still
+     * expected with what it had then. */
+    for (int index = 0; index < previous.output_count && pause->output_count < HIKARU_MAX_OUTPUTS; ++index) {
+        const struct hikaru_paused_output *missing = &previous.outputs[index];
+        if (missing->progress != HIKARU_PAUSED_OUTPUT_RETURNED &&
+            hikaru_paused_output_index(state, missing->name) < 0) {
+            struct hikaru_paused_output *kept = &pause->outputs[pause->output_count++];
+            *kept = *missing;
+            kept->progress = HIKARU_PAUSED_OUTPUT_AWAITED;
+        }
+    }
+}
+
+bool hikaru_state_claim_paused_output(struct hikaru_state *state, int output_id,
+        struct hikaru_output_config *config) {
+    const int index = hikaru_state_output_index_from_id(state, output_id);
+    if (index < 0 || config == NULL) {
+        return false;
+    }
+    const int paused = hikaru_paused_output_index(state, state->outputs[index].name);
+    if (paused < 0) {
+        return false;
+    }
+    struct hikaru_paused_output *before = &state->seat_pause.outputs[paused];
+    before->progress = HIKARU_PAUSED_OUTPUT_RETURNED;
+    if (strcmp(before->serial, state->outputs[index].serial) != 0) {
+        return false;
+    }
+    *config = before->config;
+    return true;
+}
+
+bool hikaru_state_resume_outputs(struct hikaru_state *state) {
+    if (state == NULL || !state->seat_pause.active) {
+        return false;
+    }
+    struct hikaru_seat_pause *pause = &state->seat_pause;
+    pause->active = false;
+    bool returned = false;
+    for (int index = 0; index < state->output_count; ++index) {
+        returned = returned || hikaru_output_current_config(&state->outputs[index]).enabled;
+    }
+    /* With no output at all, slow monitors are still to come and keep their
+     * workspaces. Next to others, one that is absent counts as unplugged. */
+    for (int index = 0; returned && index < pause->output_count; ++index) {
+        if (pause->outputs[index].progress == HIKARU_PAUSED_OUTPUT_AWAITED) {
+            pause->outputs[index].progress = HIKARU_PAUSED_OUTPUT_MISSING;
+        }
+    }
+    hikaru_repair_output_focus(state);
+    for (int index = 0; index < pause->output_count; ++index) {
+        if (pause->outputs[index].progress == HIKARU_PAUSED_OUTPUT_MISSING) {
+            hikaru_stash_unshown_scratchpad(state, pause->outputs[index].workspace_index, -1);
+        }
+    }
+    hikaru_repair_view_focus(state);
     return true;
 }
 

@@ -7,11 +7,13 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "hikaru_config.h"
 #include "hikaru_output.h"
 
 struct frame_probe {
@@ -51,8 +53,158 @@ static void dispatch_frames(struct wl_display *display) {
     }
 }
 
+/* What the DRM backend does with the seat (wlroots 0.20 backend/drm): it
+ * destroys every connected output when the seat goes and announces them as
+ * new ones when it returns. */
+struct fake_seat {
+    struct wlr_session session;
+    struct wl_listener active;
+    struct wlr_backend *announcing;
+    struct wlr_backend *unstarted;
+    struct wlr_output *outputs[2];
+    bool reversed;
+};
+
+static void announce_monitors(struct fake_seat *seat) {
+    static const struct { const char *name, *serial; int width, height; } monitors[] = {
+        { "DP-1", "WIDE1", 800, 600 }, { "HDMI-A-1", "TV2", 1024, 768 }
+    };
+    for (int turn = 0; turn < 2; ++turn) {
+        const int index = seat->reversed ? 1 - turn : turn;
+        /* A backend that has not started announces nothing by itself, which
+         * leaves time for the connector name. */
+        struct wlr_output *output = wlr_headless_add_output(seat->unstarted,
+            (unsigned int)monitors[index].width, (unsigned int)monitors[index].height);
+        assert(output != NULL);
+        wlr_output_set_name(output, monitors[index].name);
+        output->serial = strdup(monitors[index].serial);
+        assert(output->serial != NULL);
+        seat->outputs[index] = output;
+        wl_signal_emit_mutable(&seat->announcing->events.new_output, output);
+    }
+}
+
+static void fake_seat_active(struct wl_listener *listener, void *data) {
+    struct fake_seat *seat = wl_container_of(listener, seat, active);
+    (void)data;
+    if (seat->session.active) {
+        announce_monitors(seat);
+        return;
+    }
+    for (int index = 0; index < 2; ++index) {
+        wlr_output_destroy(seat->outputs[index]);
+        seat->outputs[index] = NULL;
+    }
+}
+
+static void switch_seat(struct fake_seat *seat, bool active) {
+    seat->session.active = active;
+    wl_signal_emit_mutable(&seat->session.events.active, NULL);
+}
+
+static void test_outputs_follow_the_seat(void) {
+    hikaru_state core;
+    hikaru_state_init(&core);
+    assert(hikaru_state_add_workspace(&core, "research"));
+    assert(hikaru_state_add_sheet(&core, 1, "notes"));
+    assert(hikaru_state_add_workspace(&core, "chat"));
+    assert(hikaru_state_add_sheet(&core, 2, "talk"));
+    struct wl_display *display = wl_display_create();
+    assert(display != NULL);
+    struct wl_event_loop *loop = wl_display_get_event_loop(display);
+    struct fake_seat seat = {
+        .session.active = true, .active.notify = fake_seat_active,
+        .announcing = wlr_headless_backend_create(loop), .unstarted = wlr_headless_backend_create(loop)
+    };
+    assert(seat.announcing != NULL && seat.unstarted != NULL);
+    wl_signal_init(&seat.session.events.active);
+    wl_signal_init(&seat.session.events.destroy);
+    wl_signal_add(&seat.session.events.active, &seat.active);
+    struct wlr_renderer *renderer = wlr_pixman_renderer_create();
+    assert(renderer != NULL);
+    struct wlr_allocator *allocator = wlr_allocator_autocreate(seat.announcing, renderer);
+    assert(allocator != NULL);
+    struct hikaru_output_adapter adapter;
+    assert(hikaru_output_adapter_init(&adapter, &core, display, seat.announcing, allocator, renderer));
+    /* Outputs of the profile file, which must not undo what was changed
+     * while running. */
+    static struct hikaru_config profiles;
+    profiles.output_profile_count = 1;
+    snprintf(profiles.output_profiles[0].name, sizeof(profiles.output_profiles[0].name), "DP-1");
+    snprintf(profiles.output_profiles[0].workspace, sizeof(profiles.output_profiles[0].workspace), "research");
+    profiles.output_profiles[0].enabled = -1;
+    adapter.config = &profiles;
+    hikaru_output_follow_session(&adapter, &seat.session);
+    assert(wlr_backend_start(seat.announcing));
+    announce_monitors(&seat);
+    assert(core.output_count == 2 && core.outputs[0].workspace_index == 1);
+
+    /* DP-1 is then given another workspace, mode, scale, and place. */
+    assert(hikaru_state_reassign_output_workspace(&core, 0, 2));
+    assert(hikaru_state_reassign_output_workspace(&core, 1, 0));
+    const struct hikaru_output_config changed = {
+        .width = 1200, .height = 700, .refresh_mhz = 75000, .scale = 1.25f,
+        .transform = HIKARU_TRANSFORM_90, .enabled = true, .x = 2000, .y = 30, .custom_position = true
+    };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_prepare_output(&core, core.outputs[0].id, &changed, &changes));
+    assert(hikaru_output_reconcile(&adapter, &changes));
+    assert(hikaru_state_add_view(&core, "first", 0, 0) && hikaru_state_add_view(&core, "second", 0, 0));
+    assert(hikaru_state_set_focus(&core, 0, 0, 1));
+    assert(core.focus.output_id == core.outputs[1].id);
+    const int focused_view = core.views[1].id;
+
+    for (int round = 0; round < 3; ++round) {
+        seat.reversed = round % 2 == 0;
+        const int old_id = core.outputs[0].id;
+        switch_seat(&seat, false);
+        assert(core.output_count == 0 && wl_list_empty(&adapter.outputs) && !adapter.failed);
+        assert(hikaru_state_is_valid(&core));
+        dispatch_frames(display);
+        switch_seat(&seat, true);
+        assert(core.output_count == 2 && core.outputs[0].id != old_id && !adapter.failed);
+        assert(strcmp(core.outputs[0].name, "DP-1") == 0 && core.outputs[0].workspace_index == 2);
+        assert(strcmp(core.outputs[1].name, "HDMI-A-1") == 0 && core.outputs[1].workspace_index == 0);
+        const struct wlr_output *wide = seat.outputs[0];
+        assert(wide->width == 1200 && wide->height == 700 && wide->refresh == 75000);
+        assert(wide->scale == 1.25f && wide->transform == WL_OUTPUT_TRANSFORM_90 && wide->global != NULL);
+        struct wlr_box box;
+        wlr_output_layout_get_box(adapter.layout, seat.outputs[0], &box);
+        assert(box.x == 2000 && box.y == 30);
+        wlr_output_layout_get_box(adapter.layout, seat.outputs[1], &box);
+        assert(box.x == 0 && box.width == 1024);
+        assert(core.focus.output_id == core.outputs[1].id);
+        assert(core.focus.view_index == 1 && core.views[1].id == focused_view);
+        assert(hikaru_state_is_valid(&core));
+        dispatch_frames(display);
+        const struct hikaru_output_binding *binding = hikaru_output_binding_from_wlr(&adapter, seat.outputs[1]);
+        assert(binding != NULL && binding->submitted_frames > 0);
+    }
+
+    /* Unplugging with the seat in hand is an unplug: the workspace moves. */
+    wlr_output_destroy(seat.outputs[1]);
+    seat.outputs[1] = NULL;
+    assert(core.output_count == 1 && core.outputs[0].workspace_index == 0);
+    assert(core.focus.output_id == core.outputs[0].id && core.focus.view_index == 1);
+
+    /* The seat's end is not ours to outlive. */
+    wl_list_remove(&seat.active.link);
+    wl_signal_emit_mutable(&seat.session.events.destroy, NULL);
+    assert(adapter.session == NULL);
+    assert(wl_list_empty(&seat.session.events.active.listener_list));
+    assert(wl_list_empty(&seat.session.events.destroy.listener_list));
+    hikaru_output_adapter_finish(&adapter);
+    wlr_backend_destroy(seat.announcing);
+    wlr_backend_destroy(seat.unstarted);
+    wlr_allocator_destroy(allocator);
+    wlr_renderer_destroy(renderer);
+    wl_display_destroy(display);
+    hikaru_output_adapter_destroy_scene(&adapter);
+}
+
 int main(void) {
     alarm(10);
+    test_outputs_follow_the_seat();
     hikaru_state core;
     hikaru_state_init(&core);
     core.appearance.background = (struct hikaru_color){ .r = 0x0b, .g = 0x0b, .b = 0x0c };

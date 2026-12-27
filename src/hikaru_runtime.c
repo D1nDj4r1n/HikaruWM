@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
+#include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -41,6 +42,9 @@ struct hikaru_runtime {
     enum hikaru_runtime_phase phase;
     struct wl_display *display;
     struct wlr_backend *backend;
+    /* The seat (seatd, or logind), owned by the backend. NULL when the
+     * backend opens no devices. */
+    struct wlr_session *session;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct hikaru_output_adapter outputs;
@@ -403,7 +407,7 @@ int main(int argc, char **argv) {
     failure = "initializing child process ownership";
     if (!hikaru_processes_init(&runtime.processes, loop)) goto fail;
     failure = "creating backend";
-    runtime.backend = wlr_backend_autocreate(loop, NULL);
+    runtime.backend = wlr_backend_autocreate(loop, &runtime.session);
     if (runtime.backend == NULL) {
         goto fail;
     }
@@ -435,6 +439,7 @@ int main(int argc, char **argv) {
     /* new_output can run inside wlr_backend_start. The profile table must
      * already be visible, without changing the adapter init signature. */
     runtime.outputs.config = &runtime.config;
+    hikaru_output_follow_session(&runtime.outputs, runtime.session);
     hikaru_output_arm_night_light(&runtime.outputs);
     /* wlroots 0.20.2 advertises wp_presentation version 2. Scene surfaces
      * report feedback themselves; there is no scene presentation setter. */

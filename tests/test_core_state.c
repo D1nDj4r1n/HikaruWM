@@ -1057,6 +1057,220 @@ static void three_outputs(hikaru_state *state) {
     assert(hikaru_state_is_valid(state));
 }
 
+/* Another virtual terminal or a suspend: nothing but the outputs' ids may
+ * differ once the seat is back. */
+static void take_outputs_away(hikaru_state *state) {
+    /* The backend destroys them one by one; the first tells Core why. */
+    while (state->output_count > 0) {
+        hikaru_state_pause_outputs(state);
+        assert(hikaru_state_destroy_output(state, 0));
+        assert(state->focus.view_index == -1 && state->focus.output_id == -1);
+        assert(hikaru_state_is_valid(state));
+    }
+}
+
+/* A backend announces an output with its own preferred mode. The same monitor
+ * on the same connector takes back what it had; returns whether it did. */
+static bool announce_output(hikaru_state *state, const char *name, const char *serial) {
+    struct hikaru_output_config config = {
+        .width = 1024, .height = 768, .refresh_mhz = 60000, .scale = 1.0f, .enabled = true
+    };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_detect_output(state, name));
+    const int id = state->next_output_id - 1;
+    assert(hikaru_state_create_output(state, id));
+    assert(hikaru_state_set_output_serial(state, id, serial));
+    const bool same = hikaru_state_claim_paused_output(state, id, &config);
+    assert(hikaru_state_prepare_output(state, id, &config, &changes));
+    assert(hikaru_state_finish_output(state, &changes, true));
+    return same;
+}
+
+static const struct hikaru_output *output_called(const hikaru_state *state, const char *name) {
+    for (int index = 0; index < state->output_count; ++index) {
+        if (strcmp(state->outputs[index].name, name) == 0) {
+            return &state->outputs[index];
+        }
+    }
+    return NULL;
+}
+
+static void test_seat_return_restores_outputs(void) {
+    hikaru_state before;
+    three_outputs(&before);
+    /* Every order the connectors may be scanned in. */
+    static const char *const orders[][3] = {
+        { "DP-1", "HDMI-A-1", "eDP-1" }, { "eDP-1", "HDMI-A-1", "DP-1" },
+        { "HDMI-A-1", "eDP-1", "DP-1" }, { "eDP-1", "DP-1", "HDMI-A-1" }
+    };
+    for (size_t order = 0; order < sizeof(orders) / sizeof(orders[0]); ++order) {
+        hikaru_state state = before;
+        /* Twice: leaving again must work like the first time. */
+        for (int round = 0; round < 2; ++round) {
+            take_outputs_away(&state);
+            for (int index = 0; index < 3; ++index) {
+                const char *name = orders[order][index];
+                const char *serial = output_called(&before, name)->serial;
+                assert(announce_output(&state, name, serial));
+            }
+            assert(hikaru_state_resume_outputs(&state));
+            assert(!hikaru_state_resume_outputs(&state));
+            assert(hikaru_state_is_valid(&state));
+            assert(state.output_count == 3);
+            for (int index = 0; index < 3; ++index) {
+                const struct hikaru_output *was = &before.outputs[index];
+                const struct hikaru_output *is = &state.outputs[index];
+                struct hikaru_box old_box, new_box;
+                assert(strcmp(was->name, is->name) == 0 && is->id != was->id);
+                assert(is->workspace_index == was->workspace_index);
+                assert(is->width == was->width && is->height == was->height);
+                assert(is->refresh_mhz == was->refresh_mhz && is->scale == was->scale);
+                assert(is->layout_explicit == was->layout_explicit && is->adaptive_sync == was->adaptive_sync);
+                assert(hikaru_state_output_geometry(&before, was->id, &old_box));
+                assert(hikaru_state_output_geometry(&state, is->id, &new_box));
+                assert(memcmp(&old_box, &new_box, sizeof(old_box)) == 0);
+            }
+            assert(strcmp(state.outputs[1].name, "HDMI-A-1") == 0);
+            assert(state.focus.output_id == state.outputs[1].id);
+            assert(state.focus.workspace_index == 0 && state.focus.sheet_index == 1);
+            assert(state.focus.view_index == 2 && state.views[2].focused);
+            assert(state.focus_return_id == before.focus_return_id);
+            assert(state.workspaces[2].last_sheet_index == 4);
+        }
+    }
+}
+
+static void test_seat_return_with_late_outputs(void) {
+    /* Slow monitors: the seat is back, none has answered yet. They come one
+     * by one, the focused one last, and nobody takes its workspace. */
+    hikaru_state state;
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.output_count == 0 && hikaru_state_is_valid(&state));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(state.outputs[0].workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[0].id && state.focus.workspace_index == 1);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(output_called(&state, "DP-1")->workspace_index == 2);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 0);
+    assert(state.workspaces[0].last_sheet_index == 1 && state.workspaces[2].last_sheet_index == 4);
+    assert(hikaru_state_is_valid(&state));
+
+    /* The seat is lost again before every monitor is back: the one still
+     * missing keeps its place. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(hikaru_state_resume_outputs(&state));
+    assert(announce_output(&state, "eDP-1", ""));
+    take_outputs_away(&state);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(output_called(&state, "DP-1")->workspace_index == 2);
+    assert(output_called(&state, "DP-1")->width == 3440);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 0);
+    assert(output_called(&state, "eDP-1")->workspace_index == 1);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_seat_return_without_an_output(void) {
+    /* The focused monitor was unplugged meanwhile: like any unplug, its
+     * workspace goes on where the focus goes. */
+    hikaru_state state;
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(hikaru_state_is_valid(&state));
+    assert(state.focus.workspace_index == 0 && state.focus.view_index == 2);
+    assert(state.outputs[0].workspace_index == 0 && state.outputs[1].workspace_index == 1);
+    /* Plugged in later it is configured as before; its workspace is taken. */
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(output_called(&state, "HDMI-A-1")->width == 1920);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 2);
+    /* Once it is back, an ordinary unplug and plug is ordinary. */
+    const int index = (int)(output_called(&state, "HDMI-A-1") - state.outputs);
+    assert(hikaru_state_destroy_output(&state, index));
+    assert(!announce_output(&state, "HDMI-A-1", "TV2"));
+
+    /* Another monitor on the same cable shows the workspace, but does not
+     * inherit a mode it may not have. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(!announce_output(&state, "DP-1", "OTHER"));
+    assert(state.outputs[0].width == 1024 && state.outputs[0].workspace_index == 2);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.focus.view_index == 2 && hikaru_state_is_valid(&state));
+
+    /* Core goes on while nothing is shown: a window closes, and actions wait
+     * for an output as they do without any. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    const int closed_id = state.views[2].id;
+    assert(hikaru_state_destroy_view(&state, 2));
+    struct hikaru_change_set changes;
+    const struct hikaru_action elsewhere = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 2 };
+    assert(!hikaru_state_apply_action(&state, &elsewhere, &changes));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(hikaru_state_is_valid(&state));
+    assert(state.focus.workspace_index == 0 && state.focus.sheet_index == 1);
+    assert(state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
+    assert(state.focus.view_index >= 0 && state.views[state.focus.view_index].id != closed_id);
+    assert(hikaru_state_apply_action(&state, &elsewhere, &changes));
+    assert(state.focus.output_id == output_called(&state, "DP-1")->id);
+}
+
+static void test_seat_pause_keeps_scratchpad_and_lock(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    three_outputs(&state);
+    const struct hikaru_action scratchpad = { .type = HIKARU_ACTION_SCRATCHPAD };
+    assert(hikaru_state_apply_action(&state, &scratchpad, &changes));
+    assert(state.views[2].scratchpad_stashed);
+    assert(hikaru_state_apply_action(&state, &scratchpad, &changes));
+    assert(!state.views[2].scratchpad_stashed && state.focus.view_index == 2);
+    const hikaru_state shown = state;
+    take_outputs_away(&state);
+    assert(!state.views[2].scratchpad_stashed);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(!state.views[2].scratchpad_stashed && state.focus.view_index == 2);
+    /* Its monitor stays away and nothing shows its workspace: put away. */
+    state = shown;
+    assert(hikaru_state_set_focus(&state, 1, 2, -1));
+    take_outputs_away(&state);
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.views[2].scratchpad_stashed && hikaru_state_is_valid(&state));
+
+    /* Locked: outputs may come and go, no window gets the focus. */
+    three_outputs(&state);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(state.focus.view_index == -1);
+    take_outputs_away(&state);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.lock == HIKARU_LOCK_LOCKED && !state.security.session_contents_exposed);
+    assert(state.focus.view_index == -1 && !state.views[2].focused);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(state.focus.view_index == 2 && state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
+}
+
 /* Plain hotplug while locked: the focused output goes, another takes over,
  * a new one comes. Core must not name a focused window until the unlock. */
 static void test_hotplug_while_locked(void) {
@@ -2420,6 +2634,10 @@ int main(void) {
     test_output_transactions();
     test_output_focus_repair();
     test_hotplug_while_locked();
+    test_seat_return_restores_outputs();
+    test_seat_return_with_late_outputs();
+    test_seat_return_without_an_output();
+    test_seat_pause_keeps_scratchpad_and_lock();
     test_floating_geometry_contract();
     test_adaptive_grid_and_sheet_switch();
     test_ultrawide_grid();

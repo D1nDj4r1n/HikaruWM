@@ -18,6 +18,7 @@ struct wlr_scene_rect;
 struct wlr_scene_tree;
 struct wlr_gamma_control_manager_v1;
 struct wlr_color_transform;
+struct wlr_session;
 struct hikaru_config;
 
 struct hikaru_output_adapter {
@@ -39,6 +40,10 @@ struct hikaru_output_adapter {
     struct wl_list outputs;
     struct wl_listener new_output;
     struct wl_listener backend_destroy;
+    /* The seat, or NULL with a backend that has none (headless, nested). */
+    struct wlr_session *session;
+    struct wl_listener session_active;
+    struct wl_listener session_destroy;
     struct wl_listener output_apply;
     struct wl_listener output_test;
     struct wl_listener output_manager_destroy;
@@ -76,6 +81,10 @@ struct hikaru_output_binding {
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     hikaru_state *core, struct wl_display *display, struct wlr_backend *backend,
     struct wlr_allocator *allocator, struct wlr_renderer *renderer);
+/* Follows the seat, before the backend starts. Another virtual terminal or
+ * suspend takes every output away; they return to what they showed. session
+ * may be NULL. */
+void hikaru_output_follow_session(struct hikaru_output_adapter *adapter, struct wlr_session *session);
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter);
 /* Call after wl_display_destroy. Globals such as color-management keep a
  * destroy listener in the scene until the display destroys them, and wlroots

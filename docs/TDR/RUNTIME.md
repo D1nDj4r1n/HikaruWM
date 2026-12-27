@@ -49,6 +49,15 @@ with another enabled output takes the lowest unused workspace when one exists.
 `MOVE_OUTPUT` assigns the view to the target output's workspace and focuses
 that output even if two heads currently share a workspace.
 
+Giving the seat up is not an unplug. The DRM backend destroys every output
+when another console takes over or the machine suspends, and announces them as
+new ones afterwards. The output adapter follows `wlr_session.active`: before
+the first loss Core remembers all outputs (`seat_pause`), an output that is
+announced again takes back its place, workspace, and, with the same serial,
+its configuration, and when the backend is done the focus returns to where it
+was. Core has no focused output meanwhile. See
+[ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md).
+
 View presentation is derived from the active sheet, group hide, minimize,
 arrangement, and lock phase. FULL layout shows one view. Minimize hides a view
 and repairs focus; `FOCUS_VIEW`, mark jump, maximize, fullscreen, and float

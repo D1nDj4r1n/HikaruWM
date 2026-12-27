@@ -362,6 +362,35 @@ struct hikaru_output {
     bool adaptive_sync;
 };
 
+enum hikaru_paused_output_progress {
+    /* Expected back. Its workspace waits for it. */
+    HIKARU_PAUSED_OUTPUT_AWAITED,
+    /* The seat came back with other outputs and without this one. Should it
+     * still come, it gets its configuration, and its workspace when free. */
+    HIKARU_PAUSED_OUTPUT_MISSING,
+    HIKARU_PAUSED_OUTPUT_RETURNED
+};
+
+/* An output as it was when the seat was given up. */
+struct hikaru_paused_output {
+    char name[HIKARU_NAME_LEN];
+    char serial[HIKARU_OUTPUT_SERIAL_LEN];
+    struct hikaru_output_config config;
+    int workspace_index;
+    enum hikaru_paused_output_progress progress;
+};
+
+/* The seat is given up for another virtual terminal or for suspend. The DRM
+ * backend then takes every output away and later announces them as new ones,
+ * which is not an unplug: they return to what they showed (ADR 0028). */
+struct hikaru_seat_pause {
+    /* From the first output taken away until hikaru_state_resume_outputs. */
+    bool active;
+    int output_count;
+    /* In the order Core had them, which places outputs without a position. */
+    struct hikaru_paused_output outputs[HIKARU_MAX_OUTPUTS];
+};
+
 struct hikaru_mark {
     char name[HIKARU_NAME_LEN];
     int view_id;
@@ -486,6 +515,7 @@ typedef struct hikaru_state {
     int next_view_id;
     int output_count;
     int next_output_id;
+    struct hikaru_seat_pause seat_pause;
     int mark_count;
     int client_count;
     int next_client_id;
@@ -636,6 +666,18 @@ bool hikaru_state_disable_output(struct hikaru_state *state, int output_index);
 bool hikaru_state_set_output_power(struct hikaru_state *state, int output_id, bool powered,
     struct hikaru_change_set *changes);
 bool hikaru_state_destroy_output(struct hikaru_state *state, int output_index);
+/* Remembers every output, to call before the backend takes the first one away
+ * with the seat. Further calls until the seat returns change nothing. */
+void hikaru_state_pause_outputs(struct hikaru_state *state);
+/* For an output just announced, with its serial set: whether it is a monitor
+ * the pause took away, and the configuration it had. Another monitor on the
+ * same connector gets false. Either way it is no longer expected. */
+bool hikaru_state_claim_paused_output(struct hikaru_state *state, int output_id,
+    struct hikaru_output_config *config);
+/* The seat is back and the backend has announced what it found. Returns the
+ * focus to the output that shows the focused workspace; false when no pause
+ * was active. */
+bool hikaru_state_resume_outputs(struct hikaru_state *state);
 bool hikaru_state_reassign_output_workspace(struct hikaru_state *state, int output_index, int workspace_index);
 bool hikaru_state_set_mark(struct hikaru_state *state, const char *name, int view_id);
 bool hikaru_state_clear_mark(struct hikaru_state *state, const char *name);

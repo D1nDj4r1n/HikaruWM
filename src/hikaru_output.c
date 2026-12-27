@@ -11,6 +11,7 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/backend/session.h>
 #include <wlr/render/color.h>
 #include <wlr/render/swapchain.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
@@ -859,8 +860,54 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, destroy);
     struct hikaru_output_adapter *adapter = binding->adapter;
     (void)data;
+    /* Without the seat this is no unplug: the backend gives up every output
+     * and announces them again when the seat returns. */
+    if (adapter->session != NULL && !adapter->session->active) {
+        hikaru_state_pause_outputs(adapter->core);
+    }
     release_binding(binding);
     reconcile_layout(adapter);
+}
+
+static void handle_session_active(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, session_active);
+    (void)data;
+    /* The backends listened first: by now the outputs are gone, or back. */
+    if (!adapter->session->active) {
+        fprintf(stderr, "Hikaru: the seat was given up (another console or suspend)\n");
+        return;
+    }
+    const bool resumed = hikaru_state_resume_outputs(adapter->core);
+    fprintf(stderr, "Hikaru: the seat is back; outputs=%d\n", adapter->core->output_count);
+    if (resumed) {
+        reconcile_layout(adapter);
+    }
+}
+
+static void unfollow_session(struct hikaru_output_adapter *adapter) {
+    wl_list_remove(&adapter->session_active.link);
+    wl_list_init(&adapter->session_active.link);
+    wl_list_remove(&adapter->session_destroy.link);
+    wl_list_init(&adapter->session_destroy.link);
+    adapter->session = NULL;
+}
+
+static void handle_session_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, session_destroy);
+    (void)data;
+    unfollow_session(adapter);
+}
+
+void hikaru_output_follow_session(struct hikaru_output_adapter *adapter, struct wlr_session *session) {
+    unfollow_session(adapter);
+    if (session == NULL) {
+        return;
+    }
+    adapter->session = session;
+    adapter->session_active.notify = handle_session_active;
+    adapter->session_destroy.notify = handle_session_destroy;
+    wl_signal_add(&session->events.active, &adapter->session_active);
+    wl_signal_add(&session->events.destroy, &adapter->session_destroy);
 }
 
 static bool commit_output_config(struct hikaru_output_adapter *adapter, int output_id,
@@ -1044,6 +1091,23 @@ static void activate_hotplug(struct hikaru_output_adapter *adapter,
     if (output->serial != NULL && output->serial[0] != '\0') {
         hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
     }
+    /* A monitor that left with the seat takes back what it had, also what was
+     * changed while running; Core has given it its workspace. */
+    struct hikaru_output_config before;
+    if (output_index >= 0 && hikaru_state_claim_paused_output(adapter->core, binding->output_id, &before)) {
+        const struct hikaru_output_profile returned = {
+            .has_mode = true, .width = before.width, .height = before.height, .refresh_mhz = before.refresh_mhz,
+            .has_position = before.custom_position, .x = before.x, .y = before.y,
+            .has_scale = true, .scale = before.scale,
+            .has_transform = true, .transform = before.transform,
+            .enabled = before.enabled ? 1 : 0,
+            .has_adaptive_sync = true, .adaptive_sync = before.adaptive_sync
+        };
+        if (apply_profile_config(adapter, output_index, &config, &returned, true) || adapter->failed) {
+            return;
+        }
+        fprintf(stderr, "Hikaru: output %s no longer takes the mode it had\n", output->name);
+    }
     if (adapter->config != NULL && output_index >= 0) {
         profile = hikaru_config_find_output(adapter->config, output->name,
             stored_serial(&adapter->core->outputs[output_index]));
@@ -1087,7 +1151,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     }
     binding->adapter = adapter;
     binding->output = output;
-    binding->output_id = adapter->core->outputs[adapter->core->output_count - 1].id;
+    binding->output_id = adapter->core->next_output_id - 1;
     /* Init before any failure path. release_binding unlinks these. Removing
      * a link that only points at itself is a no-op; removing one that was
      * never initialised follows garbage. */
@@ -1203,6 +1267,8 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     wl_signal_init(&adapter->protected_presented);
     wl_list_init(&adapter->new_output.link);
     wl_list_init(&adapter->backend_destroy.link);
+    wl_list_init(&adapter->session_active.link);
+    wl_list_init(&adapter->session_destroy.link);
     wl_list_init(&adapter->output_apply.link);
     wl_list_init(&adapter->output_test.link);
     wl_list_init(&adapter->output_manager_destroy.link);
@@ -1276,6 +1342,7 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
     wl_list_init(&adapter->power_destroy.link);
     adapter->output_manager = NULL;
     adapter->power_manager = NULL;
+    unfollow_session(adapter);
     struct hikaru_output_binding *binding, *temporary;
     wl_list_for_each_safe(binding, temporary, &adapter->outputs, link) {
         release_binding(binding);
