@@ -21,7 +21,7 @@ exposure.
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
 | Session lock | `ext-session-lock-v1`; contents unexposed while not NORMAL | Hardware/suspend unvalidated; fail-closed death stays blank until a new locker |
 | LockedHint / delay inhibit | `SetLockedHint(true)` only after Core LOCKED; delay inhibit held while NORMAL | Requires libsystemd and a logind session; `InhibitDelayMaxSec` remains a host risk |
-| Zero-output lock | Do not send `locked` until at least one enabled output has a lock surface | Headless `WLR_HEADLESS_OUTPUTS=0` stays LOCKING |
+| Lock with nothing shown | With no monitor, all of them off, or the seat given to another console, `locked` is sent at once: nothing of the session is visible, and an output that comes later starts protected | LOCKING would be the weaker state to wait in, since the locker's death unlocks there. Tested headless with `WLR_HEADLESS_OUTPUTS=0` and with every output removed while locking |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
 | Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; `capture_advertised` stays false; sandboxed clients cannot bind it | Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
@@ -106,7 +106,10 @@ transform or enable changes invalidate proof. Unlock clears it.
 
 `locked` requires proof for every active Core output and either a mapped locker
 surface per output or expiration of the one-shot 1000 ms opaque-fallback wait.
-The timeout never substitutes for presentation, and zero outputs never qualify.
+The timeout never substitutes for presentation. With no output showing
+anything (none connected, all powered off, or the seat given to another
+console) there is no frame to wait for and `locked` follows at once; an output
+that appears later starts protected.
 Locker death after acknowledgement remains fail-closed, with explicit replacement.
 
 CI on `5adb0f38` passed 17/17 suites in debug and ASan/UBSan (E18). The new test

@@ -55,16 +55,12 @@ static void stop_fallback_timer(struct hikaru_lock_adapter *adapter) {
 
 static bool outputs_protected(struct hikaru_lock_adapter *adapter) {
     int presenting = 0;
-    int with_geometry = 0;
     bool surfaces_ready = true;
     hikaru_state *core = adapter->shell->core;
     for (int index = 0; index < core->output_count; ++index) {
         struct hikaru_box geometry;
-        if (!hikaru_state_output_geometry(core, core->outputs[index].id, &geometry)) {
-            continue;
-        }
-        with_geometry += 1;
-        if (!core->outputs[index].powered) {
+        if (!hikaru_state_output_geometry(core, core->outputs[index].id, &geometry) ||
+            !core->outputs[index].powered) {
             continue;
         }
         presenting += 1;
@@ -85,7 +81,11 @@ static bool outputs_protected(struct hikaru_lock_adapter *adapter) {
         surfaces_ready &= mapped;
     }
     if (presenting == 0) {
-        return with_geometry > 0;
+        /* Nothing is shown: no monitor, all of them off, or the seat given to
+         * another console. Whatever comes later starts protected. Waiting
+         * for it in LOCKING would be the weaker state: there the locker's
+         * death unlocks. */
+        return true;
     }
     return surfaces_ready || adapter->fallback_ready;
 }

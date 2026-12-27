@@ -281,9 +281,41 @@ int main(int argc, char **argv) {
     expect_locker_ready(display, ready_fd);
     finish_locker(display, child, release_fd);
     assert(core.lock == HIKARU_LOCK_NORMAL);
+    /* Every output goes while one has yet to show its protected frame: the
+     * monitor is switched off, or the seat goes to another console. Nothing
+     * is shown then, so the lock completes, and an output that comes back
+     * starts protected. */
+    hold.received = false;
+    child = spawn_locker(argv[1], false, &ready_fd, &release_fd);
+    deadline = now_ms() + 3000;
+    while (!hold.received || !hikaru_output_is_protected(left)) {
+        assert(now_ms() < deadline);
+        pump(display);
+    }
+    assert(core.lock == HIKARU_LOCK_LOCKING && !lock.locked_event_sent);
     wl_list_remove(&probe.commit.link);
     wl_list_remove(&hold.present.link);
-    wl_signal_add(&second->events.present, &right->present);
+    wlr_output_destroy(first);
+    assert(core.lock == HIKARU_LOCK_LOCKING && !lock.locked_event_sent);
+    wlr_output_destroy(second);
+    assert(core.output_count == 0);
+    assert(core.lock == HIKARU_LOCK_LOCKED && lock.locked_event_sent && lock.fallback_timer == NULL);
+    expect_locker_ready(display, ready_fd);
+    struct wlr_output *back = wlr_headless_add_output(backend, 320, 240);
+    assert(back != NULL && !outputs.content->node.enabled && back->software_cursor_locks > 0);
+    struct hikaru_output_binding *returned = hikaru_output_binding_from_wlr(&outputs, back);
+    assert(returned != NULL);
+    probe.protected_frames = 0;
+    wl_signal_add(&back->events.commit, &probe.commit);
+    wlr_scene_node_set_enabled(&ordinary->node, true);
+    deadline = now_ms() + 3000;
+    while (!hikaru_output_is_protected(returned) || probe.protected_frames == 0) {
+        assert(now_ms() < deadline);
+        pump(display);
+    }
+    finish_locker(display, child, release_fd);
+    assert(core.lock == HIKARU_LOCK_NORMAL && back->software_cursor_locks == 0);
+    wl_list_remove(&probe.commit.link);
     wlr_scene_node_destroy(&late->node);
     wlr_scene_node_destroy(&ordinary->node);
     wl_display_destroy_clients(display);
