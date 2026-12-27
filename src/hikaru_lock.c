@@ -256,12 +256,12 @@ static void handle_new_lock(struct wl_listener *listener, void *data) {
     wl_signal_add(&lock->events.new_surface, &adapter->lock_new_surface);
     wl_signal_add(&lock->events.unlock, &adapter->lock_unlock);
     wl_signal_add(&lock->events.destroy, &adapter->lock_destroy);
+    fprintf(stderr, "Hikaru: session locking\n");
     if (changes.flags != 0) {
         hikaru_shell_reconcile(adapter->shell, &changes);
     } else {
         hikaru_lock_reconcile(adapter);
     }
-    fprintf(stderr, "Hikaru: session locking\n");
     maybe_send_locked(adapter);
 }
 

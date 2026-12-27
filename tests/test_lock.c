@@ -338,6 +338,10 @@ static void test_zero_output_locks(const char *hikaru, const char *hikaructl) {
     assert(client.locked && !client.finished);
     expect_security(hikaructl, "lock=locked", " locker=1 ");
     expect_security(hikaructl, "contents_exposed=0", " locker=1 ");
+    /* A locked client may only unlock, and this one dies: free its side
+     * without telling the compositor. */
+    wl_proxy_destroy((struct wl_proxy *)client.lock);
+    client.lock = NULL;
     if (client.manager != NULL) {
         ext_session_lock_manager_v1_destroy(client.manager);
     }
