@@ -1,0 +1,225 @@
+#!/bin/sh
+# Runs inside a disposable FreeBSD CI VM, as root: a Hikaru session the way a
+# person has one, on a host that is hardened and has a jail.
+#
+# An ordinary user logs in on the console ttyv1 (getty, login, PAM, pam_xdg)
+# and their profile starts Hikaru, which takes the seat from seatd. Keys come
+# from a uinput keyboard through evdev and libinput, and waylock checks the
+# password through PAM. Only the picture is not real: the VM has no DRM
+# device, so the output is headless and Pixman draws it.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+user=hikaruci
+password=right1
+home=/home/$user
+run=/var/run/xdg/$user
+socket=$run/hikaru-wayland-0.sock
+bin=/usr/local/bin
+failures=0
+
+step() { echo "==> $*"; }
+
+# check DESCRIPTION COMMAND...: every check runs, so that one report shows all.
+check() {
+    description=$1
+    shift
+    if "$@"; then
+        echo "ok      $description"
+    else
+        echo "FAILED  $description"
+        failures=$((failures + 1))
+    fi
+}
+
+# Waits up to $1 seconds for a command to succeed.
+within() {
+    tries=$(($1 * 5))
+    shift
+    until "$@"; do
+        tries=$((tries - 1))
+        [ "$tries" -gt 0 ] || return 1
+        sleep 0.2
+    done
+}
+
+not() { ! "$@"; }
+
+# In the session, as its user.
+in_session() {
+    su -m "$user" -c "/usr/bin/env HOME=$home XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-0 \
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:$bin $*"
+}
+security_has() { in_session hikaructl security 2>/dev/null | grep -q -e "$1"; }
+locked() { security_has 'lock=locked locker=1 '; }
+locked_alone() { security_has 'lock=locked locker=0 '; }
+unlocked() { security_has 'lock=normal '; }
+logged() { grep -q -e "$1" "$home/hikaru.log"; }
+logged_times() { [ "$(grep -c -e "$1" "$home/hikaru.log")" -ge "$2" ]; }
+has_keyboard() { in_session hikaructl input 2>/dev/null | grep -q 'keyboards=[1-9]'; }
+marks() { wc -l < "$home/marks" | tr -d ' '; }
+marks_are() { [ "$(marks)" = "$1" ]; }
+console_is() { [ "$(vidcontrol -i active < /dev/ttyv0)" = "$1" ]; }
+
+# Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 59 F1,
+# 67 F9, 50 M, 1 Escape.
+play() { for token; do echo "$token" >&3; done; }
+press_mark() { play +125 +67 -67 -125; }
+press_lock() { play +125 +42 +50 -50 -42 -125; }
+press_console_1() { play +29 +56 +59 -59 -56 -29; }
+type_password() { play "=$1" +28 -28; }
+
+report() {
+    step "hikaru.log"
+    cat "$home/hikaru.log" 2>/dev/null
+    step "seatd and system messages"
+    grep -E 'seatd|hikaru|waylock|unix-selfauth' /var/log/messages /var/log/auth.log 2>/dev/null | tail -40
+}
+
+[ -c /dev/ttyv1 ] || { echo "this VM has no vt(4) console"; exit 20; }
+[ -c /dev/uinput ] || { echo "this kernel has no uinput"; exit 21; }
+
+sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
+    libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux mako swaybg || exit
+
+step "build and install"
+sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
+    --build-dir build/seat > seat-install.log 2>&1 || { tail -60 seat-install.log; exit 22; }
+cc -Wall -Wextra -Werror -o /root/uinput-keyboard "$here/uinput-keyboard.c" || exit 23
+
+step "what the packages bring for the lock screen"
+ls -l /usr/local/libexec/unix-selfauth-helper
+for file in waylock unix-selfauth; do echo "-- /usr/local/etc/pam.d/$file"; cat "/usr/local/etc/pam.d/$file"; done
+
+step "a hardened host, as bsdinstall offers it"
+sysctl security.bsd.see_other_uids=0 security.bsd.see_other_gids=0 security.bsd.see_jail_proc=0 \
+    security.bsd.unprivileged_read_msgbuf=0 security.bsd.unprivileged_proc_debug=0 kern.randompid=1
+
+step "the user, the keyboard, the seat"
+pw useradd -n "$user" -m -s /bin/sh -G video || exit 24
+echo "$password" | pw usermod "$user" -h 0
+mkdir -p "$home/.config/hikaru"
+{
+    cat /usr/local/etc/hikaru/hikaru.conf
+    echo 'exec mark hikaru-seat-mark'
+    echo 'bind Super+F9 exec mark'
+} > "$home/.config/hikaru/hikaru.conf"
+printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
+chmod 755 "$bin/hikaru-seat-mark"
+: > "$home/marks"
+# One start only: getty would log the user in again and again.
+cat > "$home/.profile" <<'EOF'
+if [ "$(tty)" = /dev/ttyv1 ] && [ ! -e "$HOME/started" ]; then
+    : > "$HOME/started"
+    env > "$HOME/environment"
+    exec env WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman \
+        dbus-run-session hikaru > "$HOME/hikaru.out" 2> "$HOME/hikaru.log"
+fi
+EOF
+chown -R "$user" "$home"
+mkfifo /root/keys
+/root/uinput-keyboard < /root/keys > /root/keyboard.out 2>&1 &
+exec 3> /root/keys
+check "the test keyboard exists" within 5 grep -q ready /root/keyboard.out
+service seatd onestart || exit 25
+
+step "login on ttyv1"
+printf '%s:\\\n\t:al=%s:tc=Pc:\n' "$user" "$user" >> /etc/gettytab
+sed -i '' "s,^ttyv1.*,ttyv1 \"/usr/libexec/getty $user\" xterm onifexists secure," /etc/ttys
+vidcontrol -s 2 < /dev/ttyv0
+kill -HUP 1
+if ! within 30 test -S "$socket"; then
+    echo "FAILED  the session did not start"
+    cat "$home/environment" 2>/dev/null
+    ps -axo user,tt,command | head -60
+    report
+    exit 26
+fi
+check "login made the runtime directory" grep -qx "XDG_RUNTIME_DIR=$run" "$home/environment"
+check "Hikaru is ready" within 10 logged 'runtime ready'
+check "the seat brought the keyboard" within 10 has_keyboard
+check "the session is not locked" unlocked
+
+step "the control socket serves its user alone"
+check "root is refused" not hikaructl --socket "$socket" security
+check "another user is refused" not su -m nobody -c "hikaructl --socket $socket security"
+
+step "keys reach the configuration's bindings"
+press_mark
+check "Super+F9 ran its program" within 5 marks_are 1
+
+step "lock and unlock, next to foreign processes called waylock"
+cp /bin/sleep /tmp/waylock
+jail -c name=box path=/ host.hostname=box ip4=disable ip6=disable command=/tmp/waylock 900 &
+su -m nobody -c '/tmp/waylock 900' &
+check "a jail and another user run a waylock" within 5 sh -c '[ "$(pgrep -x waylock | wc -l)" -ge 2 ]'
+press_lock
+check "Super+Shift+m locks all the same" within 10 locked
+press_mark
+sleep 1
+check "a locked session runs no binding" marks_are 1
+type_password wrong1
+sleep 4
+check "a wrong password does not unlock" locked
+type_password "$password"
+check "the right password unlocks" within 10 unlocked
+
+step "the locker dies"
+press_lock
+check "locked again" within 10 locked
+pkill -u "$user" -x waylock
+check "the session stays locked" within 5 locked_alone
+in_session hikaru-lock > /root/replacement.log 2>&1 &
+check "a replacement takes over" within 10 locked
+type_password "$password"
+check "and unlocks" within 10 unlocked
+
+step "another console and back"
+press_console_1
+check "Ctrl+Alt+F1 shows ttyv0" within 5 console_is 1
+check "Hikaru gave the seat up" within 5 logged 'the seat was given up'
+press_mark
+sleep 1
+check "keys typed there do not reach the session" marks_are 1
+vidcontrol -s 2 < /dev/ttyv0
+check "Hikaru has the seat again" within 5 logged 'the seat is back'
+press_mark
+check "and its keys" within 5 marks_are 2
+press_lock
+check "locked before leaving" within 10 locked
+press_console_1
+check "the console keys work while locked" within 5 console_is 1
+vidcontrol -s 2 < /dev/ttyv0
+check "back again" within 5 logged_times 'the seat is back' 2
+check "still locked" locked
+type_password "$password"
+check "the password unlocks after the return" within 10 unlocked
+
+step "suspend locks first (/etc/rc.suspend of the base system)"
+/etc/rc.suspend acpi 3 > /root/suspend0.log 2>&1
+check "the service does nothing until it is enabled" unlocked
+sysrc hikaru_lock_enable=YES
+/etc/rc.suspend acpi 3 > /root/suspend1.log 2>&1
+check "the open session was locked" locked
+check "and the suspend approved" not grep -q 'suspend cancelled' /var/log/messages
+type_password "$password"
+check "unlocked" within 10 unlocked
+mv "$bin/waylock" "$bin/waylock.away"
+/etc/rc.suspend acpi 3 > /root/suspend2.log 2>&1
+check "without a locker the suspend is cancelled" within 5 grep -q 'hikaru_lock.*suspend cancelled' /var/log/messages
+check "nothing blocks the next suspend" not test -e /var/run/rc.suspend.pid
+mv "$bin/waylock.away" "$bin/waylock"
+cat /root/suspend0.log /root/suspend1.log /root/suspend2.log
+
+step "leave"
+play +125 +42 +1 -1 -42 -125
+check "Super+Shift+Escape ends the session" within 10 not pgrep -u "$user" -x hikaru
+check "logout removed the runtime directory" within 10 not test -e "$run"
+
+report
+exec 3>&-
+if [ "$failures" -gt 0 ]; then
+    echo "$failures checks failed"
+    exit 30
+fi
+echo "the FreeBSD seat session works"

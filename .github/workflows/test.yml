@@ -118,3 +118,38 @@ jobs:
             sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 7000
             exit 1
           fi
+
+  freebsd-seat:
+    # A console login, seatd, evdev keys, waylock with a real password, a jail,
+    # console switches, and /etc/rc.suspend: what the build job cannot see.
+    name: FreeBSD ${{ matrix.release }} seat session
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14", "15"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run a session in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          usesh: true
+          copyback: true
+          run: |
+            status=0
+            sh .github/ci/freebsd-seat.sh > freebsd-seat.log 2>&1 || status=$?
+            echo "$status" > freebsd-seat.status
+      - name: Report the seat session
+        if: always()
+        run: |
+          cat freebsd-seat.log 2>/dev/null || true
+          status=$(cat freebsd-seat.status 2>/dev/null || echo missing)
+          echo "FreeBSD seat status: $status"
+          if [ "$status" != 0 ]; then
+            grep '^FAILED' freebsd-seat.log > failed-checks.log 2>/dev/null || true
+            sh .github/ci/annotate-failure.sh "FreeBSD seat: failed checks" failed-checks.log 3500
+            sh .github/ci/annotate-failure.sh "FreeBSD seat exit $status" freebsd-seat.log 10500
+            exit 1
+          fi
