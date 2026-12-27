@@ -77,4 +77,5 @@ unlock a LOCKED session.
 | logind / D-Bus unavailable | Compositor stderr: lock-hint and delay inhibit off | Manual lock still works; managed suspend may race |
 | Display restore while locked | `wlopm --on` / Stasis resume | Lock surfaces remain; desktop stays hidden |
 | greetd/uwsm misconfigured | Session never becomes ready | TTY `dbus-run-session hikaru` |
+| FreeBSD: a session does not lock before suspend | `hikaru_lock: suspend cancelled, a session is not locked` in `/var/log/messages`; the machine stays awake | Install waylock, or set `hikaru_lock_sockets`; try with `service hikaru_lock suspend` |
 | Forced / emergency suspend | Host may sleep unlocked | Outside the managed guarantee; document as remaining risk |

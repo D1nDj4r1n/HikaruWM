@@ -234,6 +234,7 @@ FreeBSD machine, follow [FREEBSD.md](FREEBSD.md) for drm-kmod and seatd, then:
 - [ ] `backlight` brightness keys and `mixer` volume keys from the FreeBSD sample work
 - [ ] waylock locks and unlocks; killing it does not reveal the desktop
 - [ ] `hikaru-suspend` refuses while unlocked, suspends with `acpiconf -s 3` while locked, and resumes locked
+- [ ] With `hikaru_lock_enable=YES`, closing the lid or `acpiconf -s 3` in an unlocked session locks first and resumes locked; with waylock renamed, the suspend is cancelled and `/var/log/messages` says so
 - [ ] An external monitor hotplug keeps workspaces
 - [ ] Ctrl+Alt+F2 shows another console and Ctrl+Alt+F1 (or the console Hikaru runs on) brings the session back: same workspaces, modes, focus, and scratchpad windows; the same while locked, where it comes back locked
 - [ ] The long-session and battery checks above, with `procstat` and `acpiconf` as the data sources

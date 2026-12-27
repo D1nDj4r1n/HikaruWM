@@ -80,14 +80,12 @@ XDG_RUNTIME_DIR="$runtime_dir" \
 The logind adapter is compiled only when `libsystemd` is found. On FreeBSD
 it is the stub in `src/hikaru_logind.c`. The session still locks through
 `ext-session-lock-v1` and waylock. Nothing in Hikaru listens for ACPI sleep,
-so a lid close will not ask the compositor to lock first. `LockedHint` is
-not published. Wire a sleep hook outside Hikaru if the machine must lock
-before suspend. Do not add a devd client inside the compositor for that.
+and `LockedHint` is not published; the service `hikaru_lock` locks before
+suspend instead (below).
 
 `hikaru-suspend` still checks `hikaructl security` for `lock=locked`. It
-then runs `acpiconf -s 3` when `systemctl` is absent. That is ACPI S3. It
-does not delay the sleep while the locker starts. The caller must already
-be allowed to suspend.
+then runs `acpiconf -s 3` when `systemctl` is absent. That is ACPI S3. The
+caller must already be allowed to suspend.
 
 ## Session file
 
@@ -142,14 +140,30 @@ integration is off. The timeline is still lock, then `wlopm` if it is
 installed, then `hikaru-suspend`. `hikaru-suspend` runs `acpiconf -s 3`
 only after Core reports `lock=locked`.
 
-Lid close is not Stasis and not a thread inside Hikaru. `acpiconf` asks
-the kernel to sleep; devd can run `/etc/rc.suspend` before that sleep is
-acknowledged. `data/session/freebsd-rc.suspend` is an example to copy
-there. It runs `hikaru-lock-before-suspend`, which asks `hikaructl lock`
-and waits until `lock=locked`, at most `HIKARU_LOCK_WAIT_SECONDS` (15).
-No running Hikaru means the hook exits 0 so the machine can still sleep.
-A live session that does not lock exits 1. Do not add a second devd notify
-that also acknowledges the sleep. Meson does not replace `/etc/rc.suspend`.
+The service `hikaru_lock` locks before every suspend, whether the lid, the
+sleep key, `acpiconf -s 3`, or `zzz` asked for it:
+
+```sh
+sysrc hikaru_lock_enable=YES
+service hikaru_lock suspend      # try it: this only locks the screen
+```
+
+The system's `/etc/rc.suspend`, which devd starts for each request, runs it;
+no file in `/etc` has to be changed. If you copied the old example
+`freebsd-rc.suspend` over `/etc/rc.suspend`, put the system's file back.
+
+When a session does not lock within five seconds, the suspend is cancelled and
+the reason is in `/var/log/messages` (`hikaru_lock: suspend cancelled, ...`).
+Usual reasons: `waylock` is not installed, or `XDG_RUNTIME_DIR` is not under
+`/var/run/xdg`; then name the place in `/etc/rc.conf`:
+
+```sh
+sysrc hikaru_lock_sockets='/where/you/keep/it/hikaru-*.sock'
+```
+
+It locks the screen and no more. The GELI keys stay in memory while the
+machine sleeps: switch it off when it leaves your sight for long. The limits
+are listed in [ADR 0027](../ADR/0027-FREEBSD-HOST.md).
 
 `data/session/` greetd, TLP, and logind drop-ins stay Linux examples.
 Leave them disabled.

@@ -450,11 +450,23 @@ install_data(
     meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'greetd-hikaru.toml',
-    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop',
-    meson.project_source_root() / 'data' / 'session' / 'freebsd-rc.suspend'
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop'
   ],
   install_dir: get_option('datadir') / 'hikaru' / 'session'
 )
+# Lock before suspend: found by /etc/rc.suspend, disabled until
+# hikaru_lock_enable=YES. Other systems get only the check that it is a shell
+# script (tests).
+hikaru_lock_rc = configure_file(
+  input: meson.project_source_root() / 'data' / 'freebsd' / 'hikaru_lock.in',
+  output: 'hikaru_lock',
+  configuration: { 'bindir': get_option('prefix') / get_option('bindir') }
+)
+if host_machine.system() == 'freebsd'
+  install_data(hikaru_lock_rc,
+    install_dir: get_option('sysconfdir') / 'rc.d',
+    install_mode: 'rwxr-xr-x')
+endif
 install_man(
   meson.project_source_root() / 'data' / 'man' / 'hikaru.1',
   meson.project_source_root() / 'data' / 'man' / 'hikaructl.1',

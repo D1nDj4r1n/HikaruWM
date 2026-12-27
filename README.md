@@ -145,12 +145,12 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/themes/` | foot, tmux, GTK, and mako theme read by `hikaru-theme` |
-| `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
+| `etc/rc.d/hikaru_lock` | FreeBSD only: locks before suspend once `sysrc hikaru_lock_enable=YES` is set |
+| `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
 | `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
-The example units and `freebsd-rc.suspend` are not enabled and are not copied
-over `/etc/rc.suspend`.
+The example units and the FreeBSD service are not enabled.
 
 ## Ly
 
@@ -268,8 +268,8 @@ sh scripts/hikaru-install --user-config --ly
 The package line requests `wlroots020`, `evdev-proto`, and `seatd`. seatd is
 installed and left disabled. Start seatd yourself before a DRM session.
 `--user-config` copies `data/hikaru.freebsd.conf` and
-`data/stasis.freebsd.rune`. `data/session/freebsd-rc.suspend` is an example
-sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
+`data/stasis.freebsd.rune`. The install includes the service `hikaru_lock`,
+which locks before suspend; enable it with `sysrc hikaru_lock_enable=YES`.
 `--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
 and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). CI
 runs this installer on the newest FreeBSD 14 and 15 and starts the installed compositor

@@ -30,9 +30,9 @@ session manager.
   `mixer` volume and mute. The compositor does not detect the operating
   system and does not rewrite keys.
 - `data/stasis.freebsd.rune` is the idle plan with logind integration off.
-  `hikaru-lock-before-suspend` is the external sleep hook. The example
-  `data/session/freebsd-rc.suspend` calls it. Meson does not install that
-  example over `/etc/rc.suspend`.
+  `hikaru-lock-before-suspend` is the external sleep hook, which an rc.d
+  script runs. (The example `data/session/freebsd-rc.suspend` that did so
+  first never locked anything; see [ADR 0027](0027-FREEBSD-HOST.md).)
 
 ## Non-goals
 

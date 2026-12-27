@@ -320,9 +320,9 @@ sh scripts/hikaru-install --user-config --ly
 The script requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
 seatd disabled. Start seatd yourself before DRM. `--user-config` copies
 `data/hikaru.freebsd.conf` (terminal `foot`, `xkb-layout us`, `backlight`,
-`mixer`) and `data/stasis.freebsd.rune`. Copy
-`data/session/freebsd-rc.suspend` yourself if devd should lock before sleep.
-Meson does not replace `/etc/rc.suspend`. Restart ly yourself after `--ly`.
+`mixer`) and `data/stasis.freebsd.rune`. To lock before every suspend, enable
+the installed service: `sysrc hikaru_lock_enable=YES`. Restart ly yourself
+after `--ly`.
 Seat notes are in [FREEBSD.md](FREEBSD.md).
 
 ### Once Hikaru is running
