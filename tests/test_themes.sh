@@ -135,7 +135,13 @@ cat > /dev/null
 printf '%s\n' 'echo $(touch HIKARU_EXPANDED) plain'
 EOF
 chmod 755 "$work/wmenu/wmenu"
-out=$(cd "$work" && PATH="$work/wmenu:/usr/bin:/bin" sh "$menu")
+# Only what this needs: a wmenu-run installed in /usr/bin must stay out.
+for tool in cat echo sort; do
+    for directory in /bin /usr/bin; do
+        [ ! -x "$directory/$tool" ] || ln -sf "$directory/$tool" "$work/wmenu/$tool"
+    done
+done
+out=$(cd "$work" && PATH="$work/wmenu" /bin/sh "$menu")
 test "$out" = '$(touch HIKARU_EXPANDED) plain' || fail "the choice was not run as words: $out"
 test ! -e "$work/HIKARU_EXPANDED" || fail "the choice went through a shell"
 
