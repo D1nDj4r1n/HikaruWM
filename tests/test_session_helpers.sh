@@ -32,14 +32,33 @@ cat > "$root/bin/waylock" <<'EOF'
 printf '%s\n' "$*" > "$HIKARU_WAYLOCK_OUT"
 exit 0
 EOF
+# HIKARU_PGREP_MATCH names programs this user runs here. HIKARU_PGREP_FOREIGN
+# names processes of another user, a jail, or a container: a search by name
+# alone finds them, a search for this user's (-u) does not.
 cat > "$root/bin/pgrep" <<'EOF'
 #!/bin/sh
+[ -z "${HIKARU_PGREP_LOG:-}" ] || printf '%s\n' "$*" >> "$HIKARU_PGREP_LOG"
+if [ "$1" = --help ]; then
+    printf '%s\n' "${HIKARU_PGREP_HELP:-}"
+    exit 0
+fi
+mine=0
 for arg in "$@"; do
+    [ "$arg" != -u ] || mine=1
     case " ${HIKARU_PGREP_MATCH:-} " in
         *" $arg "*) exit 0 ;;
     esac
+    case " ${HIKARU_PGREP_FOREIGN:-} " in
+        *" $arg "*) [ "$mine" = 1 ] || exit 0 ;;
+    esac
 done
 exit 1
+EOF
+# The compositor's own word on the lock. Without one there is no session to ask.
+cat > "$root/bin/hikaructl" <<'EOF'
+#!/bin/sh
+[ "$1" = security ] && [ -n "${HIKARU_TEST_SECURITY:-}" ] || exit 1
+printf '%s\nOK\n' "$HIKARU_TEST_SECURITY"
 EOF
 cat > "$root/bin/wbg" <<'EOF'
 #!/bin/sh
@@ -77,7 +96,7 @@ mv "$HIKARU_BAR_OUT.tmp" "$HIKARU_BAR_OUT"
 exit 0
 EOF
 chmod 755 "$root/bin/waylock" "$root/bin/pgrep" "$root/bin/wbg" "$root/bin/stasis" "$root/bin/uwsm" "$root/bin/mako" "$root/bin-swaybg/swaybg" \
-    "$root/bin/hikaru-bar"
+    "$root/bin/hikaru-bar" "$root/bin/hikaructl"
 # The autostart helper finds the official wallpaper beside the hikaru on PATH.
 # This stub has no share/ beside it, so an installed Hikaru cannot leak in.
 printf '#!/bin/sh\nexit 0\n' > "$root/bin/hikaru"
@@ -88,6 +107,7 @@ ln -s "$(command -v rm)" "$root/bin/rm"
 
 # Isolate from host/CI environment (GitHub runners may export INVOCATION_ID).
 unset HIKARU_WALLPAPER HIKARU_STASIS_CONF HIKARU_MAKO_CONF HIKARU_PGREP_MATCH INVOCATION_ID
+unset HIKARU_PGREP_FOREIGN HIKARU_PGREP_LOG HIKARU_PGREP_HELP HIKARU_TEST_SECURITY
 export PATH="$root/bin:$PATH"
 export HOME=$root
 export XDG_CONFIG_HOME=$root/config
@@ -102,10 +122,25 @@ test "$(command -v hikaru)" = "$root/bin/hikaru"
 "$lock_helper"
 test "$(cat "$root/waylock-out")" = "-init-color 0x0b0b0c -input-color 0x2c2c30 -fail-color 0xe0283c"
 
+# A process called waylock says nothing about this session: another user, a
+# jail, or a container may run one. The locker must start all the same.
 export HIKARU_PGREP_MATCH="waylock"
 rm -f "$root/waylock-out"
 "$lock_helper"
+test -e "$root/waylock-out"
+unset HIKARU_PGREP_MATCH
+
+# The compositor says whether this session has a locker. One that has is left
+# alone; a session still locked after its locker died gets a new one.
+rm -f "$root/waylock-out"
+HIKARU_TEST_SECURITY='lock=locked locker=1 contents_exposed=0' "$lock_helper" 2>"$root/lock-skip"
+grep -q 'this session already has a locker' "$root/lock-skip"
 test ! -e "$root/waylock-out"
+HIKARU_TEST_SECURITY='lock=locked locker=0 contents_exposed=0' "$lock_helper"
+test -e "$root/waylock-out"
+rm -f "$root/waylock-out"
+HIKARU_TEST_SECURITY='lock=normal locker=0 contents_exposed=1' "$lock_helper"
+test -e "$root/waylock-out"
 
 PATH="/nonexistent" "$lock_helper" && exit 1
 
@@ -199,6 +234,49 @@ grep -q 'a wallpaper program is already running' "$root/skip-err"
 grep -q 'stasis is already running' "$root/skip-err"
 test ! -e "$root/wbg-out"
 test ! -e "$root/stasis-out"
+
+# The same names run by another user, in a jail, or in a container keep
+# nothing from starting: above all not stasis, which locks an idle session.
+unset HIKARU_PGREP_MATCH
+export HIKARU_PGREP_FOREIGN="wbg stasis mako"
+rm -f "$root/wbg-out" "$root/stasis-out" "$root/mako-out"
+"$autostart_helper" 2>"$root/foreign-err"
+wait_for_file "$root/wbg-out"
+wait_for_file "$root/stasis-out"
+wait_for_file "$root/mako-out"
+if grep -q 'already running' "$root/foreign-err"; then
+    echo "a foreign process was taken for this session's" >&2
+    exit 1
+fi
+unset HIKARU_PGREP_FOREIGN
+
+# How "this user's, here" is asked: not jailed on a FreeBSD host, the same pid
+# namespace on Linux. With stubs, so each system checks both.
+mkdir -p "$root/bin-os"
+cat > "$root/bin-os/uname" <<'EOF'
+#!/bin/sh
+echo "$HIKARU_TEST_OS"
+EOF
+cat > "$root/bin-os/sysctl" <<'EOF'
+#!/bin/sh
+echo "$HIKARU_TEST_JAILED"
+EOF
+chmod 755 "$root/bin-os/uname" "$root/bin-os/sysctl"
+uid=$(id -u)
+expect_pgrep() {
+    rm -f "$root/pgrep-log"
+    HIKARU_TEST_OS=$1 HIKARU_TEST_JAILED=$2 HIKARU_PGREP_HELP=$3 HIKARU_PGREP_LOG=$root/pgrep-log \
+        PATH="$root/bin-os:$PATH" "$autostart_helper" 2>/dev/null
+    if ! grep -E -q -e "$4" "$root/pgrep-log"; then
+        echo "on $1 (jailed=$2) pgrep was asked:" >&2
+        cat "$root/pgrep-log" >&2
+        exit 1
+    fi
+}
+expect_pgrep FreeBSD 0 '' "^-j none -u $uid -x stasis\$"
+expect_pgrep FreeBSD 1 '' "^-u $uid -x stasis\$"
+expect_pgrep Linux 0 ' --nslist <ns,...>' "^--ns [0-9]+ --nslist pid -u $uid -x stasis\$"
+expect_pgrep Linux 0 'a pgrep without namespaces' "^-u $uid -x stasis\$"
 
 grep -q 'timeout 300' "$stasis_conf"
 grep -q 'timeout 1200' "$stasis_conf"

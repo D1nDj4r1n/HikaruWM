@@ -159,7 +159,12 @@ and no program-specific handling for them.
 `Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
 `hikaru-lock`) and reply `locker-requested` unless Core lock is already not
 NORMAL. `hikaru-lock` execs waylock with init `0x0b0b0c`, input `0x2c2c30`,
-and failure `0xe0283c` (ADR 0026). A second wrapper exits if `pgrep -x waylock` matches.
+and failure `0xe0283c` (ADR 0026). It exits 0 without starting one when
+`hikaructl security` says `locker=1`: this session already has a lock client,
+and the compositor would refuse a second. It does not search the process list,
+because a process called waylock may belong to another user, a jail, or a
+container; until 2026-12-27 any of those kept the session from locking while
+the helper reported success.
 The compositor does not lock until an `ext-session-lock-v1` client connects
 and protected presentation is established. Core hides normal clients and
 withholds their input while locking or locked. See
@@ -197,6 +202,9 @@ optional helpers in [data/scripts](../../data/scripts):
   Config order is `HIKARU_MAKO_CONF`, then `$XDG_CONFIG_HOME/mako/config` or
   `~/.config/mako/config`, then `/etc/hikaru/mako/config`. A missing file
   starts `mako` with its own defaults. A second `mako` is not started.
+  "Already running" means a process of this user, outside any jail (FreeBSD)
+  or in the same pid namespace (Linux); the same holds for `stasis`, the
+  wallpaper program, and `hikaru-bar`.
   Super+Shift+n runs `makoctl dismiss`. Super+n still minimizes. The shipped
   config is data: no shell action, three visible notifications, five seconds
   unless the sender sets an expiry, and critical urgency on the overlay layer.

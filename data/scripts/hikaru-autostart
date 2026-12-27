@@ -5,8 +5,26 @@
 # compositor.
 set -eu
 
+# Whether this user already runs the named program here. The name alone does
+# not say so: the process list also holds other users' processes, those of a
+# FreeBSD host's jails, and those of a Linux host's containers. One of them
+# called "stasis" must not leave this session without its idle lock.
 already_running() {
-    command -v pgrep >/dev/null 2>&1 && pgrep -x "$1" >/dev/null 2>&1
+    command -v pgrep >/dev/null 2>&1 && uid=$(id -u 2>/dev/null) || return 1
+    here=
+    case "$(uname -s 2>/dev/null)" in
+        FreeBSD)
+            # "none" is not in a jail. Within a jail only its own are listed.
+            [ "$(sysctl -n security.jail.jailed 2>/dev/null)" = 1 ] || here='-j none'
+            ;;
+        Linux)
+            if pgrep --help 2>&1 | grep -q -e --nslist; then
+                here="--ns $$ --nslist pid"
+            fi
+            ;;
+    esac
+    # shellcheck disable=SC2086
+    pgrep $here -u "$uid" -x "$1" >/dev/null 2>&1
 }
 
 resolve_mako_conf() {

@@ -33,5 +33,8 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter);
 bool hikaru_lock_owns_surface(struct hikaru_lock_adapter *adapter, struct wlr_surface *surface);
 struct wlr_surface *hikaru_lock_focus_surface(struct hikaru_lock_adapter *adapter);
 bool hikaru_lock_allows_locker_spawn(const struct hikaru_lock_adapter *adapter);
+/* Whether a lock client is attached. A session can be LOCKED without one:
+ * its locker died, and only a replacement can unlock it. */
+bool hikaru_lock_has_client(const struct hikaru_lock_adapter *adapter);
 
 #endif

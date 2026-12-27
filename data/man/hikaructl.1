@@ -111,8 +111,13 @@ method state.
 Submitted, presented and direct-scanout frame counts.
 .TP
 .B security
-Lock phase, whether session contents are exposed, capture and XWayland
-state.
+Lock phase, whether a lock client is attached
+.RB ( locker=1 ),
+whether session contents are exposed, capture and XWayland state.
+.B lock=locked locker=0
+is a session whose locker died; a new one
+.RB ( hikaru\-lock )
+can unlock it.
 .PP
 Names, titles and application IDs are percent-encoded so that every reply
 field is one printable token.

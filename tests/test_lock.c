@@ -353,6 +353,24 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
 }
 
+/* security reports field (as " locker=0 ") within a second. The compositor
+ * notices a killed client on its next event loop pass, not at once. */
+static void expect_security(const char *hikaructl, const char *lock, const char *field) {
+    char *security = NULL;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        free(security);
+        security = run_ctl(hikaructl, "security");
+        assert(strstr(security, lock) != NULL);
+        if (strstr(security, field) != NULL) {
+            free(security);
+            return;
+        }
+        (void)poll(NULL, 0, 10);
+    }
+    fprintf(stderr, "expected %s%s, got %s", lock, field, security);
+    abort();
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     if (strcmp(argv[1], "--presentation-client") == 0 || strcmp(argv[1], "--blank-client") == 0) {
@@ -401,10 +419,14 @@ int main(int argc, char **argv) {
     assert(strstr(security, "contents_exposed=1") != NULL);
     assert(strstr(security, "capture_advertised=0") != NULL);
     free(security);
+    expect_security(argv[2], "lock=normal", " locker=0 ");
 
+    /* locker= is the live lock client, which no process list can tell:
+     * hikaru-lock starts one unless the compositor already has one. */
     int locker_ready, locker_wait;
     pid_t locker = start_locker(true, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
+    expect_security(argv[2], "lock=locked", " locker=1 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
@@ -423,6 +445,8 @@ int main(int argc, char **argv) {
     assert(kill(locker, SIGKILL) == 0);
     assert(waitpid(locker, &locker_status, 0) == locker);
     close(locker_wait);
+    /* Locked with nobody left to unlock it: a replacement is wanted. */
+    expect_security(argv[2], "lock=locked", " locker=0 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
@@ -430,12 +454,11 @@ int main(int argc, char **argv) {
 
     locker = start_locker(true, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
-    security = run_ctl(argv[2], "security");
-    assert(strstr(security, "lock=locked") != NULL);
-    free(security);
+    expect_security(argv[2], "lock=locked", " locker=1 ");
     release_locker(locker_wait);
     assert(waitpid(locker, &locker_status, 0) == locker);
     assert(WIFEXITED(locker_status) && WEXITSTATUS(locker_status) == 0);
+    expect_security(argv[2], "lock=normal", " locker=0 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=normal") != NULL);
     assert(strstr(security, "contents_exposed=1") != NULL);

@@ -68,6 +68,19 @@ This closes this transport finding, not the whole IPC/security gate: synchronous
 command work, diagnostic bounds/encoding and the CLI response contract still
 need their own acceptance.
 
+## Whose locker is running
+
+Status: fixed 2026-12-27 ([ADR 0027](../ADR/0027-FREEBSD-HOST.md)).
+`hikaru-lock` used to exit 0, "already running", when `pgrep -x waylock` found
+any process of that name. Another local user, a FreeBSD jail seen from its
+host, or a Linux container could so keep the session from locking, with a
+success status, by running anything called `waylock`. `hikaru-autostart` had
+the same search for `stasis`, the program that locks an idle session. Now the
+compositor answers whether this session has a lock client (`locker=` in
+`hikaructl security`), and process searches are limited to this user's
+processes outside jails and other pid namespaces. A process that already runs
+as this user outside them is not a boundary this can hold.
+
 ## Lock acknowledgement release blocker
 
 Status: the reviewed acknowledgement/ordinary-scene defect is fixed on this

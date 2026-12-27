@@ -278,6 +278,10 @@ bool hikaru_lock_allows_locker_spawn(const struct hikaru_lock_adapter *adapter) 
         adapter->shell->core->lock == HIKARU_LOCK_NORMAL;
 }
 
+bool hikaru_lock_has_client(const struct hikaru_lock_adapter *adapter) {
+    return adapter != NULL && adapter->lock != NULL;
+}
+
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell) {
     *adapter = (struct hikaru_lock_adapter){ .shell = shell };
     adapter->logind.inhibit_fd = -1;

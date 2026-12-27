@@ -123,7 +123,9 @@ locked. `output-power off|on` sets Core `powered` on every output without
 logical disable and is allowed while locked. `input` includes `shortcut_inhibit=`
 when the focused surface has an active keyboard-shortcuts inhibitor, `ime=`
 when an input-method-v2 client is bound, and `ime_grab=` when that IM holds a
-keyboard grab. `security` reports `lock=`, `contents_exposed=`,
+keyboard grab. `security` reports `lock=`, `locker=` (1 while a lock client is
+attached; `lock=locked locker=0` is a locked session whose locker died),
+`contents_exposed=`,
 `capture_advertised=`, `screencopy=controlled`, and `xwayland=` (`disabled`,
 `unavailable`, `starting`, or `ready`). hikaructl exits 1 when the compositor
 replies `ERR`.
