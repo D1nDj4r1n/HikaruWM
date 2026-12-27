@@ -1015,6 +1015,69 @@ static void assert_visible_tiles(hikaru_state *state, int expected) {
     }
 }
 
+/* Three outputs with a workspace each, the second one focused, and on the
+ * first a mode, scale, and place set while running. */
+static void three_outputs(hikaru_state *state) {
+    struct hikaru_change_set changes;
+    hikaru_state_init(state);
+    assert(hikaru_state_add_sheet(state, 0, "second"));
+    assert(hikaru_state_add_workspace(state, "research"));
+    assert(hikaru_state_add_sheet(state, 1, "notes"));
+    assert(hikaru_state_add_workspace(state, "chat"));
+    assert(hikaru_state_add_sheet(state, 2, "talk"));
+    assert(hikaru_state_add_sheet(state, 2, "later"));
+    assert(hikaru_state_add_output(state, "DP-1", 2560, 1080));
+    assert(hikaru_state_add_output(state, "HDMI-A-1", 1920, 1080));
+    assert(hikaru_state_add_output(state, "eDP-1", 1920, 1200));
+    assert(hikaru_state_set_output_serial(state, state->outputs[0].id, "WIDE1"));
+    assert(hikaru_state_set_output_serial(state, state->outputs[1].id, "TV2"));
+    /* DP-1 shows chat (its second sheet), HDMI-A-1 default (its second
+     * sheet, focused), eDP-1 research. */
+    assert(hikaru_state_reassign_output_workspace(state, 0, 1));
+    assert(hikaru_state_reassign_output_workspace(state, 2, 2));
+    assert(hikaru_state_reassign_output_workspace(state, 1, 0));
+    assert(hikaru_state_reassign_output_workspace(state, 0, 2));
+    assert(hikaru_state_reassign_output_workspace(state, 2, 1));
+    assert(hikaru_state_add_view(state, "chat window", 2, 4));
+    assert(hikaru_state_add_view(state, "first", 0, 1));
+    assert(hikaru_state_add_view(state, "second", 0, 1));
+    assert(hikaru_state_add_view(state, "third", 0, 1));
+    assert(hikaru_state_set_focus(state, 2, 4, 0));
+    assert(hikaru_state_set_focus(state, 0, 1, 1));
+    assert(hikaru_state_set_focus(state, 0, 1, 2));
+    /* A mode, scale, and place set while running, not by the backend. */
+    const struct hikaru_output_config wide = {
+        .width = 3440, .height = 1440, .refresh_mhz = 99982, .scale = 1.25f,
+        .enabled = true, .x = -100, .y = 200, .custom_position = true, .adaptive_sync = true
+    };
+    assert(hikaru_state_prepare_output(state, state->outputs[0].id, &wide, &changes));
+    assert(hikaru_state_finish_output(state, &changes, true));
+    assert(state->focus.output_id == state->outputs[1].id);
+    assert(state->focus_return_id == state->views[1].id);
+    assert(hikaru_state_is_valid(state));
+}
+
+/* Plain hotplug while locked: the focused output goes, another takes over,
+ * a new one comes. Core must not name a focused window until the unlock. */
+static void test_hotplug_while_locked(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    three_outputs(&state);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(state.focus.view_index == -1);
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(hikaru_state_destroy_output(&state, 0));
+    assert(state.focus.view_index == -1);
+    assert(hikaru_state_add_output(&state, "DP-3", 1920, 1080));
+    assert(state.focus.view_index == -1);
+    for (int index = 0; index < state.view_count; ++index) {
+        assert(!state.views[index].focused);
+    }
+    assert(hikaru_state_is_valid(&state));
+}
+
 static void test_floating_geometry_contract(void) {
     hikaru_state state;
     hikaru_state_init(&state);
@@ -2356,6 +2419,7 @@ int main(void) {
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();
+    test_hotplug_while_locked();
     test_floating_geometry_contract();
     test_adaptive_grid_and_sheet_switch();
     test_ultrawide_grid();

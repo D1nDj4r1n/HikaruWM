@@ -248,7 +248,13 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
     if (state->sheets[sheet_index].workspace_index != workspace_index) {
         sheet_index = hikaru_first_sheet(state, workspace_index);
     }
-    int view_index = state->lock == HIKARU_LOCK_NORMAL ? state->focus.view_index : -1;
+    state->focus.output_id = state->outputs[selected].id;
+    if (state->lock != HIKARU_LOCK_NORMAL) {
+        /* No window has the focus until the unlock, which restores it. */
+        hikaru_state_set_focus(state, workspace_index, sheet_index, -1);
+        return;
+    }
+    int view_index = state->focus.view_index;
     if (view_index >= 0 && (hikaru_view_is_hidden(state, &state->views[view_index]) ||
         state->views[view_index].workspace_index != workspace_index ||
         state->views[view_index].sheet_index != sheet_index)) {
@@ -264,7 +270,6 @@ static void hikaru_repair_output_focus(struct hikaru_state *state) {
             }
         }
     }
-    state->focus.output_id = state->outputs[selected].id;
     hikaru_state_set_focus(state, workspace_index, sheet_index, view_index);
 }
 
