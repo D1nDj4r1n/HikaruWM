@@ -76,6 +76,9 @@ struct hikaru_output_binding {
     bool protected_presented;
     bool rendering_protected;
     bool software_cursor_lock;
+    /* Frames refused in a row, and the timer that tries the next one. */
+    unsigned int refused_frames;
+    struct wl_event_source *retry_timer;
 };
 
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,

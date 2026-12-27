@@ -805,6 +805,36 @@ static bool commit_scene_frame(struct hikaru_output_binding *binding) {
     return committed;
 }
 
+static int handle_retry(void *data) {
+    struct hikaru_output_binding *binding = data;
+    wlr_output_schedule_frame(binding->output);
+    return 0;
+}
+
+/* The backend refused a frame: the kernel is still busy with another one, the
+ * GPU is waking up, a cable is being reseated. The session, and the work in
+ * its programs, must not end for that. The scene keeps what was not shown, so
+ * a later frame draws it; tries are 50 ms apart at first and 1.6 s at most. A
+ * lost renderer does end the session (hikaru_runtime.c). */
+static void retry_frame(struct hikaru_output_binding *binding) {
+    if (binding->refused_frames == 0) {
+        fprintf(stderr, "Hikaru: output %s refused a frame; trying again\n", binding->output->name);
+    }
+    if (binding->retry_timer == NULL) {
+        binding->retry_timer = wl_event_loop_add_timer(
+            wl_display_get_event_loop(binding->adapter->display), handle_retry, binding);
+    }
+    const unsigned int doublings = binding->refused_frames < 5 ? binding->refused_frames : 5;
+    if (binding->retry_timer == NULL ||
+        wl_event_source_timer_update(binding->retry_timer, 50 << doublings) < 0) {
+        fail_adapter(binding->adapter, "scheduling another try for a refused frame");
+        return;
+    }
+    if (binding->refused_frames < UINT_MAX) {
+        binding->refused_frames += 1;
+    }
+}
+
 static void handle_frame(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, frame);
     (void)data;
@@ -819,8 +849,14 @@ static void handle_frame(struct wl_listener *listener, void *data) {
         const bool committed = commit_scene_frame(binding);
         binding->rendering_protected = false;
         if (!committed) {
-            fail_adapter(binding->adapter, "rendering or committing a frame");
+            retry_frame(binding);
             return;
+        }
+        if (binding->refused_frames > 0) {
+            fprintf(stderr, "Hikaru: output %s shows frames again after %u refused\n",
+                binding->output->name, binding->refused_frames);
+            binding->refused_frames = 0;
+            wl_event_source_timer_update(binding->retry_timer, 0);
         }
     }
     struct timespec now;
@@ -837,6 +873,9 @@ static void release_binding(struct hikaru_output_binding *binding) {
     wl_list_remove(&binding->request_state.link);
     wl_list_remove(&binding->destroy.link);
     wl_list_remove(&binding->link);
+    if (binding->retry_timer != NULL) {
+        wl_event_source_remove(binding->retry_timer);
+    }
     if (binding->software_cursor_lock) {
         wlr_output_lock_software_cursors(binding->output, false);
     }

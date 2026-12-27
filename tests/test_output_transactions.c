@@ -11,7 +11,9 @@
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_management_v1.h>
+#include <wlr/types/wlr_scene.h>
 
+static bool frame_commit(struct wlr_scene_output *output, const struct wlr_scene_output_state_options *options);
 static bool backend_test(struct wlr_output *output, const struct wlr_output_state *state);
 static bool backend_commit(struct wlr_output *output, const struct wlr_output_state *state);
 static void reply_success(struct wlr_output_configuration_v1 *config);
@@ -19,11 +21,13 @@ static void reply_failure(struct wlr_output_configuration_v1 *config);
 
 #define wlr_output_test_state backend_test
 #define wlr_output_commit_state backend_commit
+#define wlr_scene_output_commit frame_commit
 #define wlr_output_configuration_v1_send_succeeded reply_success
 #define wlr_output_configuration_v1_send_failed reply_failure
 #include "../src/hikaru_output.c"
 #undef wlr_output_test_state
 #undef wlr_output_commit_state
+#undef wlr_scene_output_commit
 #undef wlr_output_configuration_v1_send_succeeded
 #undef wlr_output_configuration_v1_send_failed
 
@@ -42,6 +46,68 @@ struct layout_probe {
     struct wl_listener changed;
     unsigned notifications;
 };
+
+static struct {
+    int refuse;
+    int refused;
+    int accepted;
+} frames;
+
+static bool frame_commit(struct wlr_scene_output *output, const struct wlr_scene_output_state_options *options) {
+    if (frames.refuse > 0) {
+        frames.refuse -= 1;
+        frames.refused += 1;
+        return false;
+    }
+    frames.accepted += 1;
+    return wlr_scene_output_commit(output, options);
+}
+
+static int64_t milliseconds(void) {
+    struct timespec now;
+    assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/* A refused frame is tried again, later each time, and drawn in the end. The
+ * session goes on: it does not end with its programs' work for one frame. */
+static void test_refused_frames(struct hikaru_output_adapter *adapter, struct wl_display *display,
+        struct wlr_output *output) {
+    struct wl_event_loop *loop = wl_display_get_event_loop(display);
+    struct hikaru_output_binding *binding = hikaru_output_binding_from_wlr(adapter, output);
+    assert(binding != NULL);
+    for (int pass = 0; pass < 10; ++pass) assert(wl_event_loop_dispatch(loop, 10) >= 0);
+    frames.refuse = 3;
+    frames.refused = frames.accepted = 0;
+    const uint64_t shown = binding->submitted_frames;
+    const int64_t start = milliseconds();
+    wlr_output_schedule_frame(output);
+    while (binding->submitted_frames == shown) {
+        assert(milliseconds() - start < 5000);
+        assert(wl_event_loop_dispatch(loop, 10) >= 0);
+        assert(!adapter->failed);
+    }
+    /* 50, 100, and 200 ms apart: no busy loop. */
+    const int64_t taken = milliseconds() - start;
+    assert(taken >= 340 && frames.refused == 3 && binding->refused_frames == 0);
+    /* Nothing is left running once it is shown. */
+    const int accepted = frames.accepted;
+    const int64_t idle = milliseconds();
+    while (milliseconds() - idle < 300) assert(wl_event_loop_dispatch(loop, 10) >= 0);
+    assert(frames.accepted == accepted);
+
+    /* An output that goes away while its frames are refused takes its timer
+     * with it (checked by the sanitizers). */
+    struct wlr_output *third = wlr_headless_add_output(output->backend, 320, 200);
+    assert(third != NULL);
+    frames.refuse = 1000;
+    wlr_output_schedule_frame(third);
+    for (int pass = 0; pass < 6; ++pass) assert(wl_event_loop_dispatch(loop, 10) >= 0);
+    wlr_output_destroy(third);
+    frames.refuse = 0;
+    for (int pass = 0; pass < 12; ++pass) assert(wl_event_loop_dispatch(loop, 10) >= 0);
+    assert(!adapter->failed);
+}
 
 static void observe_layout(struct wl_listener *listener, void *data) {
     struct layout_probe *probe = wl_container_of(listener, probe, changed);
@@ -146,6 +212,7 @@ int main(void) {
     struct wlr_output *first = wlr_headless_add_output(backend, 800, 600);
     struct wlr_output *second = wlr_headless_add_output(backend, 1024, 768);
     assert(first != NULL && second != NULL && core.output_count == 2);
+    test_refused_frames(&adapter, display, first);
     /* Profile lookup and staging must use the real configuration library. */
     struct hikaru_config profiles = {0};
     profiles.output_profile_count = 1;

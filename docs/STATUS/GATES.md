@@ -418,7 +418,7 @@ GPU recovery, performance, or battery result is claimed.
 - **Required tests:** Existing rejection/cleanup/output tests plus fault injection and all component failure scenarios.
 - **Required real-world validation:** Recoverable failures during real application and monitor workflows.
 - **Evidence:** E1/E2/E3: model rollback, stale-ID rejection, output loss, capacity rejection, startup failure, and client cleanup.
-- **Known limitations:** Backend/renderer loss or frame commit failure terminates rather than recovers; GPU/allocator failure paths not fault-injection tested.
+- **Known limitations:** Backend/renderer loss terminates rather than recovers. A refused frame commit is tried again (fault injection in `output configuration rollback`); GPU/allocator failure paths are not fault-injection tested.
 - **Blocking issues:** Full recovery policy and unimplemented component boundaries remain open.
 - **Date:** 2026-09-13
 

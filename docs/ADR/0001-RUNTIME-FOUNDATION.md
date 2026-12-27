@@ -77,10 +77,12 @@ failure uses the same ordered cleanup. Backend output destruction removes its
 Core identity and adapter resources and recomputes the surviving layout.
 
 Invalid configuration, unsupported modes, duplicate names, and capacity excess
-are rejected without advertising a new usable output. Frame commit failure,
-renderer loss, or irrecoverable layout failure terminates the runtime with
-diagnostics; recovery from GPU/backend loss is not implemented. No unvalidated
-retry timer or claim of secure session recovery is introduced.
+are rejected without advertising a new usable output. Renderer loss or
+irrecoverable layout failure terminates the runtime with diagnostics; recovery
+from GPU/backend loss is not implemented. No claim of secure session recovery
+is introduced. A frame the backend refuses was in this list until 2026-12-27;
+it is now tried again, at most every 1.6 s
+([ADR 0028](0028-CONSOLES-AND-RETURNING-OUTPUTS.md)).
 
 ## Security Controls
 
