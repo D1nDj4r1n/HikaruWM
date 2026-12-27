@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "hikaru_core.h"
@@ -1092,7 +1093,8 @@ static const struct hikaru_output *output_called(const hikaru_state *state, cons
             return &state->outputs[index];
         }
     }
-    return NULL;
+    fprintf(stderr, "no output %s\n", name);
+    abort();
 }
 
 static void test_seat_return_restores_outputs(void) {
