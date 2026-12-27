@@ -1,4 +1,4 @@
-# Outputs that return with the seat, and refused frames
+# Consoles, outputs that return, and refused frames
 
 Date: 2026-12-27
 Status: Accepted for the current implementation, not a hardware certification.
@@ -12,6 +12,11 @@ A workstation session is meant to last for days: across suspend, monitors
 that are switched off, and a look at another console. These ended it, or
 left it in pieces:
 
+- **No way to another console.** While Hikaru has the seat, the seat manager
+  keeps the console's keyboard raw (seatd: `terminal_set_keyboard`), so the
+  kernel does not act on Ctrl+Alt+F1..F12. The compositor has to ask the seat
+  manager, and Hikaru did not (E67 named this as missing). With a dead locker
+  or a stuck screen, ssh and the power button were all that was left.
 - **A console switch looked like unplugging every monitor.** wlroots 0.20
   destroys every connected DRM output when the seat goes and announces new
   ones when it is back (`backend/drm/backend.c`, `handle_session_active`).
@@ -54,6 +59,20 @@ left it in pieces:
 - Whether a monitor's power was off (`wlopm`) is not remembered: it is on
   when the seat returns, which is when somebody is at the machine.
 
+### Consoles
+
+- Ctrl+Alt+F1..F12, which every XKB layout maps to `XF86Switch_VT_1..12`,
+  asks the seat manager for that console (`wlr_session_change_vt`). It comes
+  before everything else that may take a key: the lock, bindings, an
+  application that inhibits shortcuts, and an input method.
+- It works while the session is locked. The other console has its own login,
+  and the session stays locked and hidden; its outputs are not even driven.
+  A person at the keyboard could reach another console by rebooting anyway,
+  and without it a session whose locker died can only be killed.
+- Without a seat of its own (nested, headless) Hikaru leaves the keys alone.
+- They are not configurable. A binding that shadows them would take away the
+  way out that is needed when the configuration is the problem.
+
 ### A refused frame
 
 - The output keeps what it could not show, logs once, and tries again after
@@ -81,6 +100,7 @@ left it in pieces:
 - **Keep one invisible output while the seat is away** (what sway does with
   its fallback output). It hides the change from the layout, but focus,
   modes, and scratchpad would still have to be remembered.
+- **Leave Ctrl+Alt+Fn to a binding.** See above.
 - **Retry at once, or without a limit on the rate.** A driver that refuses
   every frame would then keep a core busy.
 

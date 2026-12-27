@@ -18,6 +18,10 @@ struct hikaru_input_adapter {
     struct hikaru_config owned_config;
     void (*on_reload)(void *data);
     void *on_reload_data;
+    /* Asks the seat for virtual terminal 1..12. NULL without a seat of our
+     * own (nested, headless): the keys then go on like any other. */
+    void (*on_switch_vt)(void *data, unsigned int vt);
+    void *on_switch_vt_data;
     struct wlr_cursor *cursor;
     struct wlr_xcursor_manager *cursor_manager;
     struct wlr_keyboard_group *keyboards;

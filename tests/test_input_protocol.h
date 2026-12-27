@@ -45,6 +45,9 @@ struct test_input_reply {
     int ime;
     int ime_grab;
     int primary_selection_client_id;
+    /* Virtual terminals asked for so far, and the last one. */
+    int vt_requests;
+    int last_vt;
 };
 
 #endif

@@ -1328,6 +1328,20 @@ static void send_key(int descriptor, int device, uint32_t keycode, bool pressed)
         .device = device, .code = keycode, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED });
 }
 
+/* Ctrl+Alt+keycode asks the seat for virtual terminal vt, exactly once. */
+static void expect_virtual_terminal(int descriptor, uint32_t keycode, int vt) {
+    const struct test_input_request snapshot = { .command = TEST_INPUT_SNAPSHOT };
+    const int before = input_request(descriptor, snapshot).vt_requests;
+    send_key(descriptor, 0, KEY_LEFTCTRL, true);
+    send_key(descriptor, 0, KEY_LEFTALT, true);
+    send_key(descriptor, 0, keycode, true);
+    send_key(descriptor, 0, keycode, false);
+    send_key(descriptor, 0, KEY_LEFTALT, false);
+    send_key(descriptor, 0, KEY_LEFTCTRL, false);
+    const struct test_input_reply reply = input_request(descriptor, snapshot);
+    assert(reply.vt_requests == before + 1 && reply.last_vt == vt && reply.pressed_keys == 0);
+}
+
 static struct wl_display *connect_input_client(const char *socket, struct test_client *client,
         struct wl_registry **registry) {
     *client = (struct test_client){ .input_mode = true };
@@ -1534,6 +1548,10 @@ static int test_input_client(const char *socket, int control) {
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
     assert(first.im_presses[KEY_TAB] == 1 && first.im_releases[KEY_TAB] == 1);
+    /* An input method takes every key but the way to another console. */
+    expect_virtual_terminal(control, KEY_F3, 3);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.im_presses[KEY_F3] == 0 && first.presses[KEY_F3] == 0);
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
 
@@ -1632,6 +1650,10 @@ static int test_input_client(const char *socket, int control) {
     assert(reply.focus_view_id == first_view && reply.shortcut_inhibit == 1);
     assert(first.presses[KEY_TAB] == 1 && first.releases[KEY_TAB] == 1);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+    /* Nor does a client that inhibits the compositor's shortcuts. */
+    expect_virtual_terminal(control, KEY_F4, 4);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.presses[KEY_F4] == 0 && first.releases[KEY_F4] == 0);
     zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
     assert(wl_display_roundtrip(first_display) >= 0);
     send_key(control, 0, KEY_LEFTMETA, true);

@@ -119,7 +119,8 @@ Three more tools, for later:
 ### 3.2 Start it
 
 Log in on a text console (Ctrl+Alt+F2 if a graphical login is running) and
-type:
+type the line below. Remember which console it is: Ctrl+Alt+F1 to F12 switch
+between consoles inside Hikaru too, and the same keys bring you back.
 
 ```sh
 hikaru 2> ~/hikaru.log          # FreeBSD, or Linux without D-Bus session
@@ -152,6 +153,13 @@ forgot to bind them: **Super+Return** (terminal), **Super+q** (close
 window), **Super+Tab** and **Super+Shift+Tab** (next or previous window),
 **Super+Shift+Escape** (leave Hikaru). Your own `bind` lines can reuse those
 keys for something else; then the safety key is replaced.
+
+**Ctrl+Alt+F1** to **Ctrl+Alt+F12** go to another console. Nothing in Hikaru
+can take these keys: not a `bind` line, not a program that grabs the
+keyboard, not the lock screen. Log in there and look at `~/hikaru.log`, or
+end the session with `pkill -x hikaru`. Your windows are untouched meanwhile;
+switch back to the console Hikaru runs on, and every monitor shows what it
+showed before.
 
 If Hikaru does not start at all, it printed the reason. Look at
 `~/hikaru.log`, or start it without `2>` to read the message on screen. The

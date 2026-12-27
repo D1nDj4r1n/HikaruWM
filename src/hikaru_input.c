@@ -252,6 +252,17 @@ static void handle_key(struct wl_listener *listener, void *data) {
     struct wlr_keyboard *keyboard = &adapter->keyboards->keyboard;
     const xkb_keysym_t symbol = xkb_state_key_get_one_sym(keyboard->xkb_state, event->keycode + 8);
     const uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
+    /* Ctrl+Alt+F1..F12, which keymaps turn into these symbols, leaves for
+     * another console: first of all, also while locked, and whatever a client
+     * inhibits, an input method grabs, or the configuration binds. It is the
+     * way out when the screen is stuck or the locker died. The other console
+     * asks for its own login, and a locked session stays locked. */
+    if (pressed && symbol >= XKB_KEY_XF86Switch_VT_1 && symbol <= XKB_KEY_XF86Switch_VT_12 &&
+        adapter->on_switch_vt != NULL) {
+        adapter->consumed_keys[event->keycode] = true;
+        adapter->on_switch_vt(adapter->on_switch_vt_data, symbol - XKB_KEY_XF86Switch_VT_1 + 1);
+        return;
+    }
     struct hikaru_action action = {0};
     const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
     if (pressed && !wlr_seat_keyboard_has_grab(adapter->shell->seat) && !locked &&

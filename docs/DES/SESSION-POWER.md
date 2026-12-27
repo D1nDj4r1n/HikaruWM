@@ -72,7 +72,7 @@ unlock a LOCKED session.
 | --- | --- | --- |
 | Stasis not running / crash | Autostart stderr; no idle timers | Restart Stasis or the session; lock remains compositor state |
 | waylock missing | `hikaru-lock` and autostart stderr | Install waylock; do not use swaylock/hyprlock |
-| waylock crash while LOCKED | `lock client disappeared; session remains locked` | Start a replacement locker; TTY terminate if needed |
+| waylock crash while LOCKED | `lock client disappeared; session remains locked` | Ctrl+Alt+Fn to another console and start a replacement locker there; terminate from there if needed |
 | PAM failure | waylock failure color | Keep typing; session stays locked |
 | logind / D-Bus unavailable | Compositor stderr: lock-hint and delay inhibit off | Manual lock still works; managed suspend may race |
 | Display restore while locked | `wlopm --on` / Stasis resume | Lock surfaces remain; desktop stays hidden |

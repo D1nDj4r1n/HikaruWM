@@ -69,6 +69,14 @@ struct hikaru_runtime {
     int exit_status;
 };
 
+static void runtime_switch_vt(void *data, unsigned int vt) {
+    struct hikaru_runtime *runtime = data;
+    /* A request: the seat manager switches once the devices are given up. */
+    if (!wlr_session_change_vt(runtime->session, vt)) {
+        fprintf(stderr, "Hikaru: the seat manager refused virtual terminal %u\n", vt);
+    }
+}
+
 static void runtime_reload_void(void *data);
 static bool runtime_reload(void *data) {
     struct hikaru_runtime *runtime = data;
@@ -487,6 +495,10 @@ int main(int argc, char **argv) {
     runtime.input_initialized = true;
     runtime.input.on_reload = runtime_reload_void;
     runtime.input.on_reload_data = &runtime;
+    if (runtime.session != NULL) {
+        runtime.input.on_switch_vt = runtime_switch_vt;
+        runtime.input.on_switch_vt_data = &runtime;
+    }
     failure = "creating Wayland socket";
     const char *socket_name = wl_display_add_socket_auto(runtime.display);
     if (socket_name == NULL) {

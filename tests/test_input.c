@@ -44,10 +44,58 @@ struct test_runtime {
     struct wl_event_source *typing;
     size_t typing_step;
     unsigned typed_keys;
+    int vt_requests;
+    int last_vt;
 };
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+
+static void record_vt(void *data, unsigned int vt) {
+    struct test_runtime *runtime = data;
+    runtime->vt_requests += 1;
+    runtime->last_vt = (int)vt;
+}
+
+static void press(struct test_runtime *runtime, uint32_t keycode, bool pressed) {
+    struct wlr_keyboard_key_event event = {
+        .time_msec = 10, .keycode = keycode, .update_state = true,
+        .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
+    };
+    wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+}
+
+/* Ctrl+Alt+F1..F12 asks for a console when there is a seat to ask. Without
+ * one (nested, headless) the key is not ours to take. The rest of the test
+ * keeps the seat and repeats this under an input method, an inhibitor, and
+ * the lock. */
+static void test_virtual_terminal_keys(struct test_runtime *runtime) {
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    press(runtime, KEY_F2, true);
+    assert(!runtime->input.consumed_keys[KEY_F2]);
+    press(runtime, KEY_F2, false);
+    runtime->input.on_switch_vt = record_vt;
+    runtime->input.on_switch_vt_data = runtime;
+    const uint32_t keys[] = { KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9,
+        KEY_F10, KEY_F11, KEY_F12 };
+    for (int index = 0; index < 12; ++index) {
+        press(runtime, keys[index], true);
+        assert(runtime->vt_requests == index + 1 && runtime->last_vt == index + 1);
+        press(runtime, keys[index], false);
+        assert(runtime->vt_requests == index + 1);
+    }
+    press(runtime, KEY_LEFTALT, false);
+    press(runtime, KEY_F1, true);
+    press(runtime, KEY_F1, false);
+    press(runtime, KEY_LEFTCTRL, false);
+    press(runtime, KEY_F1, true);
+    press(runtime, KEY_F1, false);
+    assert(runtime->vt_requests == 12);
+    assert(runtime->core.input.pressed_key_count == 0);
+    runtime->vt_requests = 0;
+    runtime->last_vt = 0;
+}
 
 static void test_repeat_without_keymap_reset(struct test_runtime *runtime) {
     struct wlr_keyboard *group = &runtime->input.keyboards->keyboard;
@@ -284,7 +332,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
             runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED,
         .ime = hikaru_shell_input_method_bound(&runtime->shell),
         .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL,
-        .primary_selection_client_id = runtime->core.primary_selection_client_id
+        .primary_selection_client_id = runtime->core.primary_selection_client_id,
+        .vt_requests = runtime->vt_requests, .last_vt = runtime->last_vt
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
@@ -326,6 +375,7 @@ int main(int argc, char **argv) {
         wl_signal_emit_mutable(&backend->events.new_input, &runtime.keyboards[index].base);
     }
     test_repeat_without_keymap_reset(&runtime);
+    test_virtual_terminal_keys(&runtime);
     wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
     runtime.pointer_alive = true;
     wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);

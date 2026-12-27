@@ -151,7 +151,7 @@ replies `ERR`.
 | Stasis missing | Autostart stderr | No idle timers | Install Stasis 1.6.x and the Hikaru `stasis.rune` path |
 | Duplicate Stasis | Two idle timers | Races, extra suspends | Disable the user unit or the autostart line, not both active |
 | libsystemd / logind missing | Compositor stderr | No delay inhibit / LockedHint | Rebuild with libsystemd; lock still works, managed suspend may race |
-| Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Start a replacement locker; TTY terminate if recovery is required |
+| Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank locked session | Ctrl+Alt+Fn to another console, start a replacement there ([SESSION.md](../RUN/SESSION.md), Recovery through a TTY); terminate from there if that fails |
 | Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
 | Frame refused by the driver | `Hikaru: output DP-1 refused a frame; trying again`, then `shows frames again after N refused` | That monitor keeps its last picture for a moment; the session goes on | Nothing if it recovers. If the second line never comes, switch to another console and back, or unplug and replug the monitor; report the kernel's DRM messages |
 | logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm waylock presented before sleep; review `InhibitDelayMaxSec` |

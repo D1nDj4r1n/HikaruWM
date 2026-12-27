@@ -351,13 +351,26 @@ policies. Restarting systemd-logind can close graphical sessions.
 
 ## Recovery through a TTY
 
-Before changing the greeter default, confirm a text console works: Ctrl+Alt+F3
-(or another free VT), log in, and confirm `loginctl` and `systemctl` respond.
-From that console, `loginctl terminate-session` on the Hikaru session or
-`pkill -x hikaru` stops this compositor. It does not remove Sway. If the
-graphical session will not return, start Sway from that console with the
-existing Sway configuration. Do not edit the Sway configuration as part of
-trying Hikaru.
+Ctrl+Alt+F1 to F12 leave Hikaru for that console at any time, also from the
+lock screen; the same keys return. The locked session stays locked. Before
+changing the greeter default, confirm that this works: switch to a free
+console (Ctrl+Alt+F3), log in, and on Linux confirm that `loginctl` and
+`systemctl` respond. From that console, `pkill -x hikaru` stops this
+compositor; on Linux so does `loginctl terminate-session` on its session. It
+does not remove Sway. If the graphical session will not return, start Sway
+from that console with the existing Sway configuration. Do not edit the Sway
+configuration as part of trying Hikaru.
+
+If the lock screen died (a blank locked session that takes no password),
+start another one from a console, as the same user:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 hikaru-lock    # Linux
+XDG_RUNTIME_DIR=/var/run/xdg/$USER WAYLAND_DISPLAY=wayland-0 hikaru-lock    # FreeBSD
+```
+
+`ls "$XDG_RUNTIME_DIR"` shows the display's name if it is not `wayland-0`.
+Then go back to Hikaru's console and type the password there.
 
 ## Known session limits
 

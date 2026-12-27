@@ -25,6 +25,9 @@ On a virtual terminal it needs access to the DRM and input devices,
 normally through
 .BR seatd (1)
 or systemd-logind.
+Ctrl+Alt+F1 to F12 then switch to another virtual terminal, also while the
+session is locked; the configuration cannot bind them to anything else.
+Every monitor shows what it showed before when the session returns.
 When ready it prints
 .BI WAYLAND_DISPLAY= name
 on standard output.
