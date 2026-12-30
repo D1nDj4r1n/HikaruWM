@@ -106,6 +106,9 @@ struct hikaru_shell_adapter {
     /* The surface that has the keyboard after the last reconciliation, by
      * Core's id, or -1. */
     int keyboard_surface_id;
+    /* The jail that the drag under way is from, or empty: this system. wlroots
+     * forgets the program when that gives up its seat. */
+    char drag_jail[HIKARU_NAME_LEN];
     /* The picture of the drag under way, or NULL. */
     struct wlr_scene_tree *drag_icon;
     struct wl_listener drag_icon_destroy;

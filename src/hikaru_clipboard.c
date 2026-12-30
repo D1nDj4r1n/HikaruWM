@@ -122,8 +122,8 @@ static const char *source_text_type(struct source source) {
     return NULL;
 }
 
-static const char *place_of(struct hikaru_shell_adapter *shell, struct wl_client *client) {
-    const char *jail = hikaru_shell_client_jail(shell, client);
+static const char *place_of(struct hikaru_shell_adapter *shell, const struct wlr_surface *surface) {
+    const char *jail = hikaru_shell_client_jail(shell, wl_resource_get_client(surface->resource));
     return jail != NULL ? jail : "";
 }
 
@@ -401,7 +401,7 @@ void hikaru_shell_enter_keyboard(struct hikaru_shell_adapter *adapter, struct wl
     const struct hikaru_input_state *input = &adapter->core->input;
     struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->seat);
     const struct wlr_keyboard_modifiers none = {0};
-    const bool moves = strcmp(all->jail, place_of(adapter, wl_resource_get_client(surface->resource))) != 0;
+    const bool moves = strcmp(all->jail, place_of(adapter, surface)) != 0;
     if (moves) {
         clear_seat(all);
     } else {
@@ -410,10 +410,12 @@ void hikaru_shell_enter_keyboard(struct hikaru_shell_adapter *adapter, struct wl
     wlr_seat_keyboard_notify_enter(adapter->seat, surface, input->pressed_keys, input->pressed_key_count,
         keyboard != NULL ? &keyboard->modifiers : &none);
     if (moves) {
-        /* An open menu may have kept the keyboard where it was. */
-        const struct wlr_seat_client *focused = adapter->seat->keyboard_state.focused_client;
+        /* An open menu may have kept the keyboard where it was. The surface
+         * counts and not the client: one that has no seat yet is none for
+         * wlroots, which offers it all of this when it asks for the seat. */
+        const struct wlr_surface *focused = adapter->seat->keyboard_state.focused_surface;
         if (focused != NULL) {
-            snprintf(all->jail, sizeof(all->jail), "%s", place_of(adapter, focused->client));
+            snprintf(all->jail, sizeof(all->jail), "%s", place_of(adapter, focused));
         }
         offer(all, HIKARU_SELECTION_CLIPBOARD);
         offer(all, HIKARU_SELECTION_PRIMARY);

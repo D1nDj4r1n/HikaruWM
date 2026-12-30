@@ -20,6 +20,11 @@ struct picture {
 
 /* pump gives the compositor one turn. NULL when nobody listens there. */
 struct client *client_connect(const char *socket, void (*pump)(void *data), void *data);
+/* One that has no seat yet, so no keyboard, pointer, or clipboard, and one that
+ * asks for it now. Then: one that gives it back and stays. */
+struct client *client_connect_seatless(const char *socket, void (*pump)(void *data), void *data);
+void client_take_seat(struct client *client);
+void client_release_seat(struct client *client);
 void client_disconnect(struct client *client);
 /* Until the compositor has answered everything so far. False once it has
  * ended the connection. */

@@ -305,12 +305,21 @@ static void test_drags(struct session *session) {
                 }
             }
         }
+        /* Nor when the program gives up its seat meanwhile, and wlroots does
+         * not know any more whose drag it is. */
+        client_release_seat(from[side].client);
+        session_point(session, shown[1][!side].geometry.x + 40, shown[1][!side].geometry.y + 40);
+        assert(session->seat->drag != NULL && client_sync(same[!side].client));
+        assert(!client_dragged_over(same[!side].client));
+        session_point(session, shown[1][side].geometry.x + 40, shown[1][side].geometry.y + 40);
+        assert(client_sync(same[side].client) && client_dragged_over(same[side].client));
         /* The other place takes no drop. The drag just ends. */
         session_point(session, shown[0][!side].geometry.x + 50, shown[0][!side].geometry.y + 50);
         session_press(session, false);
         assert(session->seat->drag == NULL && client_sync(from[side].client) && client_sync(from[!side].client));
         assert(!client_dragged_over(from[!side].client));
         client_end_drag(from[side].client);
+        client_take_seat(from[side].client);
         /* And the pointer is anybody's again. */
         session_point(session, shown[0][!side].geometry.x + 60, shown[0][!side].geometry.y + 60);
         assert(client_sync(from[!side].client) && client_has_pointer(from[!side].client));
@@ -319,6 +328,36 @@ static void test_drags(struct session *session) {
         stop(&from[place]);
         stop(&same[place]);
     }
+}
+
+/* A program that has the keyboard may ask for the seat only then, and wlroots
+ * takes it from there. It is not to find what others have copied. */
+static void test_late_seat(struct session *session) {
+    struct program editor = start(session, NULL), browser = start(session, "browser");
+    for (int pick = COPIED; pick <= MARKED; ++pick) {
+        focus(session, &browser);
+        client_copy(browser.client, pick, "browser");
+        focus(session, &editor);
+        client_copy_bytes(editor.client, pick, "text/plain;charset=utf-8\ntext/of-here", "here", 4);
+    }
+    const char *paths[] = { hikaru_jails_path(&session->jails, "bank"), hikaru_jails_path(&session->jails, "browser"),
+        session->socket };
+    const char *own[] = { NULL, "browser", "here" };
+    for (int index = 0; index < 3; ++index) {
+        focus(session, &editor);
+        struct client *late = client_connect_seatless(paths[index], session_pump, session);
+        assert(late != NULL);
+        window_open(late, "org.example.late", GREY);
+        session_act(session, HIKARU_ACTION_FOCUS_VIEW, session->core.views[session->core.view_count - 1].id);
+        assert(client_sync(late));
+        client_take_seat(late);
+        EXPECT_PASTE(late, COPIED, own[index]);
+        EXPECT_PASTE(late, MARKED, own[index]);
+        assert((strstr(client_ever_offered(late), "text/of-here") != NULL) == (index == 2));
+        client_disconnect(late);
+    }
+    stop(&editor);
+    stop(&browser);
 }
 
 /* Many places at once, and programs that come and go. */
@@ -531,6 +570,7 @@ int main(void) {
     test_outdated_offers(&session);
     test_keyboard_elsewhere(&session);
     test_drags(&session);
+    test_late_seat(&session);
     test_many(&session);
     test_carrying(&session);
     test_carrying_goes_wrong(&session);

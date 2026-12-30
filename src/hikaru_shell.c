@@ -196,10 +196,8 @@ bool hikaru_shell_pointer_withheld(struct hikaru_shell_adapter *adapter, const s
     struct wl_client *client = wl_resource_get_client(surface->resource);
     if (seat->drag != NULL) {
         /* What is dragged is for its own place, as what is copied. */
-        const struct wlr_seat_client *from = seat->drag->seat_client;
         const char *jail = hikaru_shell_client_jail(adapter, client);
-        const char *own = from != NULL ? hikaru_shell_client_jail(adapter, from->client) : jail;
-        return strcmp(jail != NULL ? jail : "", own != NULL ? own : "") != 0;
+        return strcmp(jail != NULL ? jail : "", adapter->drag_jail) != 0;
     }
     if (!wlr_seat_pointer_has_grab(seat)) {
         return false;
@@ -1740,9 +1738,10 @@ void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter) {
 static void handle_start_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, start_drag);
     struct wlr_drag *drag = data;
+    const char *jail = hikaru_shell_client_jail(adapter, drag->seat_client->client);
+    snprintf(adapter->drag_jail, sizeof(adapter->drag_jail), "%s", jail != NULL ? jail : "");
     /* The picture has no frame, may have any size, and is over everything. */
-    if (drag == NULL || drag->icon == NULL ||
-        hikaru_shell_client_jail(adapter, drag->seat_client->client) != NULL) {
+    if (drag->icon == NULL || jail != NULL) {
         return;
     }
     adapter->drag_icon = wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);

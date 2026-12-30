@@ -69,6 +69,7 @@ struct client {
     struct xdg_activation_v1 *activation;
     struct wl_shm *shm;
     struct wl_seat *seat;
+    bool seatless;
     struct wl_pointer *pointer;
     struct wl_keyboard *keyboard;
     struct wl_touch *touch;
@@ -576,9 +577,16 @@ static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard, uint32_
     (void)group;
 }
 
+static void keyboard_repeat(void *data, struct wl_keyboard *keyboard, int32_t rate, int32_t delay) {
+    (void)data;
+    (void)keyboard;
+    (void)rate;
+    (void)delay;
+}
+
 static const struct wl_keyboard_listener keyboard_listener = {
     .keymap = keyboard_keymap, .enter = keyboard_enter, .leave = keyboard_leave,
-    .key = keyboard_key, .modifiers = keyboard_modifiers
+    .key = keyboard_key, .modifiers = keyboard_modifiers, .repeat_info = keyboard_repeat
 };
 
 bool client_has_keyboard(const struct client *client) {
@@ -638,9 +646,35 @@ static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time, 
     (void)value;
 }
 
+static void pointer_frame(void *data, struct wl_pointer *pointer) {
+    (void)data;
+    (void)pointer;
+}
+
+static void pointer_axis_source(void *data, struct wl_pointer *pointer, uint32_t source) {
+    (void)data;
+    (void)pointer;
+    (void)source;
+}
+
+static void pointer_axis_stop(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t axis) {
+    (void)data;
+    (void)pointer;
+    (void)time;
+    (void)axis;
+}
+
+static void pointer_axis_discrete(void *data, struct wl_pointer *pointer, uint32_t axis, int32_t steps) {
+    (void)data;
+    (void)pointer;
+    (void)axis;
+    (void)steps;
+}
+
 static const struct wl_pointer_listener pointer_listener = {
     .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion,
-    .button = pointer_button, .axis = pointer_axis
+    .button = pointer_button, .axis = pointer_axis, .frame = pointer_frame,
+    .axis_source = pointer_axis_source, .axis_stop = pointer_axis_stop, .axis_discrete = pointer_axis_discrete
 };
 
 static void touch_down(void *data, struct wl_touch *touch, uint32_t serial, uint32_t time,
@@ -1320,7 +1354,9 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
     } else if (strcmp(interface, wl_shm_interface.name) == 0) {
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0) {
-        client->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
+        if (!client->seatless) {
+            client->seat = wl_registry_bind(registry, name, &wl_seat_interface, 5);
+        }
     } else if (strcmp(interface, wl_output_interface.name) == 0 && client->output_count < MAX_OUTPUTS) {
         client->outputs[client->output_count++] = wl_registry_bind(registry, name, &wl_output_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
@@ -1352,7 +1388,52 @@ static const struct wl_registry_listener registry_listener = {
     .global = global_added, .global_remove = global_removed
 };
 
-struct client *client_connect(const char *socket, void (*pump)(void *data), void *data) {
+static void seat_devices(struct client *client) {
+    client->pointer = wl_seat_get_pointer(client->seat);
+    assert(wl_pointer_add_listener(client->pointer, &pointer_listener, client) == 0);
+    client->keyboard = wl_seat_get_keyboard(client->seat);
+    assert(wl_keyboard_add_listener(client->keyboard, &keyboard_listener, client) == 0);
+    client->touch = wl_seat_get_touch(client->seat);
+    assert(wl_touch_add_listener(client->touch, &touch_listener, client) == 0);
+    if (client->data_manager != NULL) {
+        client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
+        assert(wl_data_device_add_listener(client->data_device, &device_listener, client) == 0);
+    }
+    if (client->primary_manager != NULL) {
+        client->primary_device =
+            zwp_primary_selection_device_manager_v1_get_device(client->primary_manager, client->seat);
+        assert(zwp_primary_selection_device_v1_add_listener(client->primary_device, &primary_listener, client) == 0);
+    }
+    client_sync(client);
+}
+
+void client_take_seat(struct client *client) {
+    client->seat = wl_registry_bind(client->registry, client_global_number(client, wl_seat_interface.name),
+        &wl_seat_interface, 5);
+    seat_devices(client);
+}
+
+void client_release_seat(struct client *client) {
+    wl_touch_destroy(client->touch);
+    wl_keyboard_destroy(client->keyboard);
+    wl_pointer_destroy(client->pointer);
+    wl_data_device_destroy(client->data_device);
+    zwp_primary_selection_device_v1_destroy(client->primary_device);
+    wl_seat_release(client->seat);
+    client->touch = NULL;
+    client->keyboard = NULL;
+    client->pointer = NULL;
+    client->data_device = NULL;
+    client->primary_device = NULL;
+    client->seat = NULL;
+    /* Nobody will tell it that these are over. */
+    client->has_keyboard = false;
+    client->has_pointer = false;
+    client->dragged_over = false;
+    assert(client_sync(client));
+}
+
+static struct client *connect_client(const char *socket, void (*pump)(void *data), void *data, bool seatless) {
     struct client *client = calloc(1, sizeof(*client));
     assert(client != NULL);
     client->display = wl_display_connect(socket);
@@ -1362,6 +1443,7 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
     }
     client->pump = pump;
     client->data = data;
+    client->seatless = seatless;
     wl_list_init(&client->buffers);
     wl_list_init(&client->windows);
     wl_list_init(&client->sendings);
@@ -1370,25 +1452,17 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
     client->registry = wl_display_get_registry(client->display);
     assert(wl_registry_add_listener(client->registry, &registry_listener, client) == 0);
     if (client_sync(client) && client->seat != NULL) {
-        client->pointer = wl_seat_get_pointer(client->seat);
-        assert(wl_pointer_add_listener(client->pointer, &pointer_listener, client) == 0);
-        client->keyboard = wl_seat_get_keyboard(client->seat);
-        assert(wl_keyboard_add_listener(client->keyboard, &keyboard_listener, client) == 0);
-        client->touch = wl_seat_get_touch(client->seat);
-        assert(wl_touch_add_listener(client->touch, &touch_listener, client) == 0);
-        if (client->data_manager != NULL) {
-            client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
-            assert(wl_data_device_add_listener(client->data_device, &device_listener, client) == 0);
-        }
-        if (client->primary_manager != NULL) {
-            client->primary_device =
-                zwp_primary_selection_device_manager_v1_get_device(client->primary_manager, client->seat);
-            assert(zwp_primary_selection_device_v1_add_listener(client->primary_device, &primary_listener,
-                client) == 0);
-        }
-        client_sync(client);
+        seat_devices(client);
     }
     return client;
+}
+
+struct client *client_connect(const char *socket, void (*pump)(void *data), void *data) {
+    return connect_client(socket, pump, data, false);
+}
+
+struct client *client_connect_seatless(const char *socket, void (*pump)(void *data), void *data) {
+    return connect_client(socket, pump, data, true);
 }
 
 void client_disconnect(struct client *client) {
