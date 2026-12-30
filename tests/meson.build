@@ -114,6 +114,10 @@ test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 
 test('locked IME keyboard and pointer routing', test_input,
   args: ['--lock-isolation', test_runtime], timeout: 30)
 
+test_text = executable('test_text', 'test_text.c', dependencies: hikaru_text_dep,
+  c_args: xopen_args + ['-UNDEBUG'])
+test('text between programs', test_text, timeout: 30)
+
 # The compositor and its clients in one process: see tests/scene_session.h.
 scene_client = static_library('scene_client', 'scene_client.c',
   xdg_client_header, xdg_protocol_code, screencopy_client_header, screencopy_protocol_code,

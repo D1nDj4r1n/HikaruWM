@@ -292,7 +292,12 @@ hikaru_process_dep = declare_dependency(link_with: hikaru_process,
 hikaru_peer = static_library('hikaru_peer', 'hikaru_peer.c', dependencies: hikaru_dep)
 hikaru_peer_dep = declare_dependency(link_with: hikaru_peer, dependencies: hikaru_dep)
 
-hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep, hikaru_peer_dep]
+hikaru_text = static_library('hikaru_text', 'hikaru_text.c',
+  dependencies: wayland_server_dep, c_args: posix_args)
+hikaru_text_dep = declare_dependency(link_with: hikaru_text, include_directories: hikaru_inc,
+  dependencies: wayland_server_dep)
+
+hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep, hikaru_peer_dep, hikaru_text_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
