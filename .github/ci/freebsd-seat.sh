@@ -75,7 +75,7 @@ screenshot_saved() {
 }
 
 # Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 57 Space,
-# 59 F1, 66 F8, 67 F9, 50 M, 39 semicolon, 1 Escape, 99 Print.
+# 59 F1, 66 F8, 67 F9, 68 F10, 50 M, 39 semicolon, 1 Escape, 99 Print.
 play() { for token; do echo "$token" >&3; done; }
 press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
@@ -253,6 +253,24 @@ play +99 -99
 check "the Print key saves a screenshot" within 15 screenshot_saved
 check "the log has that, too" logged 'process [0-9]*) copied the screen'
 
+step "a lock over an open menu"
+# Shift+F10 opens the context menu, which holds the keyboard for Firefox.
+menu_open() { in_session hikaructl surfaces 2>/dev/null | grep -q 'role=popup phase=mapped'; }
+play +42 +68 -68 -42
+check "Firefox has a menu open" within 10 menu_open
+in_session hikaructl lock
+check "the session locks over it" within 10 locked
+type_password "$password"
+check "the password goes to waylock" within 10 unlocked
+check "and not to Firefox" title_is word1
+check "whose menu has closed" within 10 not menu_open
+play +42 +68 -68 -42
+within 10 menu_open
+press_lock
+check "the key locks over a menu, too" within 10 locked
+type_password "$password"
+check "and the password unlocks again" within 10 unlocked
+
 step "windows from a jail"
 # As docs/RUN/FREEBSD.md has it: a jail with a network stack of its own, and
 # the directory with its socket mounted read-only. Its programs are those of
@@ -281,6 +299,8 @@ make_jail() {
         echo "    persist;"
         echo "    mount.devfs;"
         echo "    devfs_ruleset = 5;"
+        # waylock wants it for the password, and is to get as far as the lock.
+        echo "    allow.mlock;"
         for dir in bin lib libexec sbin usr; do
             echo "    mount += \"/$dir /jails/$1/$dir nullfs ro 0 0\";"
         done
@@ -297,7 +317,7 @@ check "the jail starts with it" jail -f /root/jail.conf -c guest
 mount | grep /jails/guest/hikaru
 check "it sees the socket and nothing else" sh -c "[ \"\$(jexec guest ls -A /hikaru)\" = wayland-0 ]"
 check "and cannot change that, not even as root" not jexec guest rm /hikaru/wayland-0
-in_jail foot --title jailed sh -c 'sysctl -n security.jail.jailed > /tmp/jailed; id -un > /tmp/who; sleep 900' \
+in_jail foot --title jailed sh -c '/sbin/sysctl -n security.jail.jailed > /tmp/jailed; id -un > /tmp/who; sleep 900' \
     > /root/jail-foot.log 2>&1 &
 check "foot in the jail opens a window with its frame" within 30 view_of guest jailed
 check "it does run in the jail" within 5 holds "$jail_root/tmp/jailed" 1
@@ -310,7 +330,8 @@ check "a jail copies no screen" not in_jail /tmp/grim /tmp/stolen.png
 check "and gets no picture" not test -s "$jail_root/tmp/stolen.png"
 in_jail waylock > /root/jail-waylock.log 2>&1
 cat /root/jail-waylock.log
-check "nor does it lock the session" unlocked
+check "nor is it offered the lock" grep -q 'ext_session_lock_manager_v1 not advertised' /root/jail-waylock.log
+check "so the session is not locked" unlocked
 cp "$home/page.html" "$jail_root/tmp/page.html"
 mkdir -p "$jail_root/tmp/firefox"
 cp "$home/firefox/user.js" "$jail_root/tmp/firefox/"
