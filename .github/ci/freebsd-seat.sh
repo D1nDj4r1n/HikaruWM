@@ -59,13 +59,16 @@ logged_times() { [ "$(grep -c -e "$1" "$home/hikaru.log")" -ge "$2" ]; }
 modifiers_are() { in_session hikaructl input 2>/dev/null | grep -q " modifiers=$1\$"; }
 has_keyboard() { in_session hikaructl input 2>/dev/null | grep -q 'keyboards=[1-9]'; }
 marks() { wc -l < "$home/marks" | tr -d ' '; }
+views_are() { in_session hikaructl state 2>/dev/null | grep -q " views=$1 "; }
+title_is() { in_session hikaructl views 2>/dev/null | grep -q " title=$1%20"; }
+holds() { [ "$(cat "$1" 2>/dev/null)" = "$2" ]; }
 marks_are() { [ "$(marks)" = "$1" ]; }
 logins_are() { [ "$(grep -c "login on ttyv1 as $user" /var/log/auth.log)" = "$1" ]; }
 running() { pgrep -u "$user" -x "$1" >/dev/null; }
 console_is() { [ "$(vidcontrol -i active < /dev/ttyv0)" = "$1" ]; }
 
-# Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 59 F1,
-# 67 F9, 50 M, 1 Escape.
+# Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 57 Space,
+# 59 F1, 66 F8, 67 F9, 50 M, 39 semicolon, 1 Escape.
 play() { for token; do echo "$token" >&3; done; }
 press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
@@ -80,6 +83,8 @@ return_to_session() {
 report() {
     step "hikaru.log"
     cat "$home/hikaru.log" 2>/dev/null
+    step "firefox.log"
+    tail -20 "$home/firefox.log" 2>/dev/null
     step "seatd and system messages"
     grep -E 'seatd|hikaru|waylock|unix-selfauth' /var/log/messages /var/log/auth.log 2>/dev/null | tail -40
 }
@@ -88,7 +93,8 @@ report() {
 [ -c /dev/uinput ] || { echo "this kernel has no uinput"; exit 21; }
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
-    libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg || exit
+    libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg \
+    neovim firefox || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -111,10 +117,34 @@ mkdir -p "$home/.config/hikaru"
     cat /usr/local/etc/hikaru/hikaru.conf
     echo 'exec mark hikaru-seat-mark'
     echo 'bind Super+F9 exec mark'
+    echo 'exec web hikaru-seat-web'
+    echo 'bind Super+F8 exec web'
 } > "$home/.config/hikaru/hikaru.conf"
 printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
 chmod 755 "$bin/hikaru-seat-mark"
 : > "$home/marks"
+# A page that shows in its title what is typed, in a Firefox that asks nothing.
+mkdir -p "$home/firefox"
+cat > "$home/firefox/user.js" <<'EOF'
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("app.normandy.enabled", false);
+EOF
+cat > "$home/page.html" <<'EOF'
+<!doctype html><title>ready</title><script>
+addEventListener("keydown", event => {
+    if (event.key.length === 1) document.title = (document.title === "ready" ? "" : document.title) + event.key;
+});
+</script>
+EOF
+cat > "$bin/hikaru-seat-web" <<'EOF'
+#!/bin/sh
+exec firefox --profile "$HOME/firefox" "file://$HOME/page.html" > "$HOME/firefox.log" 2>&1
+EOF
+chmod 755 "$bin/hikaru-seat-web"
 # As docs/RUN/FREEBSD.md has it, but for the headless output, a log that keeps
 # every session, and an end: getty logs the user in again and again.
 cat > "$home/.profile" <<'EOF'
@@ -148,6 +178,7 @@ check "login made the runtime directory" grep -qx "XDG_RUNTIME_DIR=$run" "$home/
 check "Hikaru is ready" within 10 logged 'runtime ready'
 check "the seat brought the keyboard" within 10 has_keyboard
 check "the session is not locked" unlocked
+check "no window yet" views_are 0
 
 check "mako has its message bus" within 10 running mako
 check "the wallpaper is up" within 10 running swaybg
@@ -159,6 +190,20 @@ check "another user is refused" not su -m nobody -c "hikaructl --socket $socket 
 step "keys reach the configuration's bindings"
 press_mark
 check "Super+F9 ran its program" within 5 marks_are 1
+
+step "a terminal, an editor, and a browser"
+play +125 +28 -28 -125
+check "Super+Return opens foot with tmux" within 20 views_are 1
+sleep 3
+play '=touch' +57 -57 '=made1' +28 -28
+check "the shell in it gets what is typed" within 10 test -e "$home/made1"
+play '=nvim' +57 -57 '=made2' +28 -28 '~3000' '=iword1' +1 -1 '~300' +42 +39 -39 -42 '=wq' +28 -28
+check "Neovim writes what is typed" within 10 holds "$home/made2" word1
+play +125 +66 -66 -125
+check "Firefox opens its window and the page" within 90 title_is ready
+sleep 2
+play '=word1'
+check "the page gets what is typed" within 10 title_is word1
 
 step "the host check, as the session's user"
 cp scripts/hikaru-freebsd-check /tmp/hikaru-freebsd-check
@@ -204,8 +249,10 @@ sleep 1
 check "keys typed there do not reach the session" marks_are 1
 return_to_session
 check "Hikaru has the seat again" within 5 logged 'the seat is back'
+play '=word2'
+check "Firefox gets every key, the first included" within 10 title_is word1word2
 press_mark
-check "and its keys" within 5 marks_are 2
+check "and Hikaru its bindings" within 5 marks_are 2
 press_lock
 check "locked before leaving" within 10 locked
 press_console_1

@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import platform
 import shutil
 import stat
 import subprocess
@@ -13,6 +14,10 @@ def main():
     parser.add_argument("--profile", choices=("build", "nested", "hardware"), default="build")
     parser.add_argument("--build-dir", type=Path, default=Path("build"))
     args = parser.parse_args()
+    if args.profile != "build" and platform.system() == "FreeBSD":
+        # Other programs, seatd, PAM, and suspend: a check of its own.
+        print("FreeBSD: run sh scripts/hikaru-freebsd-check (docs/RUN/FREEBSD.md)")
+        return 2
     failures = 0
 
     def check(ok, message):

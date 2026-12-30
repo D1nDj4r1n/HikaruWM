@@ -86,7 +86,9 @@ case $1 in --version) echo "Hikaru 0.1.0" ;; --check) fact config; [ ! -e "$HIKA
 EOF
 uid=$(id -u)
 session_programs="foot tmux wmenu swaybg mako dbus-run-session waylock seatd"
-install_programs() { for program in $session_programs; do ln -sf /bin/sh "$root/bin/$program"; done; }
+install_programs() {
+    for program in $session_programs; do printf '#!/bin/sh\nexit 0\n' | tool "$program"; done
+}
 # Only the stand-ins and the few tools the script uses, so that nothing of the
 # system running the test counts as installed.
 mkdir "$root/tools"
@@ -180,6 +182,19 @@ echo "invalid configuration: line 3: unknown configuration key" > "$HIKARU_TEST_
 run
 only "its configuration is not valid"
 says "line 3: unknown configuration key"
+complete_machine
+tool tmux <<'EOF'
+#!/bin/sh
+echo 'ld-elf.so.1: /lib/libc.so.7: version FBSD_1.9 required by /usr/local/bin/tmux not found' >&2
+exit 1
+EOF
+run
+only "tmux is installed but does not start"
+says "FBSD_1.9 required"
+complete_machine
+printf '#!/bin/sh\nexit 1\n' | tool waylock
+run
+only "waylock is installed but does not start"
 complete_machine
 rm "$HIKARU_TEST_FACTS/rc.hikaru_lock_sockets"
 run

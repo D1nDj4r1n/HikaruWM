@@ -153,7 +153,9 @@ out. Change policy in Core; change how wlroots shows it in the adapters.
 | `src/hikaru_ipc.c`, `hikaru_ctl.c` | the control socket and `hikaructl` | add a query or allow an action |
 | `src/hikaru_xwayland.c` | X11 programs | |
 | `src/hikaru_runtime.c` | `main`: start-up and shutdown order | |
-| `data/` | sample configs, theme files, scripts, man pages, wallpaper | |
+| `data/` | sample configs, theme files, scripts, man pages, wallpaper, the FreeBSD rc.d script | |
+| `scripts/` | installer, FreeBSD host check, soak sampler | |
+| `.github/ci/` | what CI runs, whole sessions included | |
 | `tests/` | one test file per area; `meson test` runs them all | |
 
 [docs/ARC/INTERN-READING.md](../ARC/INTERN-READING.md) reads the C in the

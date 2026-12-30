@@ -5,8 +5,9 @@ with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
 backend, scene, and renderer realize that state. A FreeBSD build uses seatd
 instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
-CI builds and tests it on the newest FreeBSD 14 and 15 releases headless; no FreeBSD seat or GPU
-session is recorded.
+CI builds and tests it on the newest FreeBSD 14 and 15 releases, and runs a
+console session there with seatd, real key events, and waylock. No session on
+a GPU under FreeBSD is recorded.
 
 The terminal is foot running tmux (`terminal foot -e tmux new-session -A -s
 main` in the samples). Windows are shown the way Hikari shows them: square,
@@ -522,7 +523,12 @@ newest FreeBSD 14 and 15 build native and XWayland with the base Clang and
 run the same suite.
 Both then install with `scripts/hikaru-install` and start the installed
 `hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
-CI is headless and uses Pixman. It runs no GPU, seatd, or logind session.
+Two more jobs run whole sessions. On FreeBSD a user logs in on a console, and
+seatd, a virtual keyboard, foot, Neovim, Firefox, waylock, a jail, and
+`/etc/rc.suspend` take part (`.github/ci/freebsd-seat.sh`); the output is
+headless. On Linux Hikaru drives a DRM device of the kernel without a monitor
+(vkms, `.github/ci/linux-drm.sh`), built with ASan and UBSan. Pixman renders
+everywhere. CI runs no GPU and no logind session.
 
 Recorded host results belong in the gate ledger, not in this page. Output
 policy is in [ADR 0001](docs/ADR/0001-RUNTIME-FOUNDATION.md).
