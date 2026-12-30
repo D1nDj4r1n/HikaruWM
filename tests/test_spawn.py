@@ -53,7 +53,8 @@ def main():
                 client_env = env | {"WAYLAND_DISPLAY": child_display}
                 client_env.pop("WAYLAND_SOCKET", None)
                 tokens = set()
-                for command in (["action", "terminal"], ["lock"], ["action", "terminal"]):
+                # The lock comes last: it holds although this locker is none.
+                for command in (["action", "terminal"], ["action", "terminal"], ["lock"]):
                     result = subprocess.run([ctl, *command], env=client_env,
                                             capture_output=True, text=True, timeout=4)
                     assert result.returncode == 0, result.stdout + result.stderr
@@ -65,7 +66,8 @@ def main():
                     actual = json.loads(record.read_text())
                     assert actual["DISPLAY"] != ":424242", actual
                     assert actual["WAYLAND_DISPLAY"] == child_display, actual
-                    assert actual["WAYLAND_SOCKET"] is None, actual
+                    # Only the locker gets a connection made for it.
+                    assert actual["WAYLAND_SOCKET"] == ("3" if command == ["lock"] else None), actual
                     assert actual["XDG_CURRENT_DESKTOP"] == "Hikaru", actual
                     assert actual["XDG_SESSION_TYPE"] == "wayland", actual
                     token = actual["XDG_ACTIVATION_TOKEN"]
@@ -80,9 +82,13 @@ def main():
                         assert token is None, actual
                         assert actual["DESKTOP_STARTUP_ID"] is None, actual
                     record.unlink()
+                result = subprocess.run([ctl, "action", "terminal"], env=client_env,
+                                        capture_output=True, text=True, timeout=4)
+                assert result.returncode != 0 and "action-rejected" in result.stdout + result.stderr
                 result = subprocess.run([ctl, "state"], env=client_env,
                                         capture_output=True, text=True, timeout=4)
                 assert result.returncode == 0, result.stdout + result.stderr
+                assert " lock=locked " in result.stdout, result.stdout
                 server.terminate()
                 assert server.wait(timeout=5) == 0
             except BaseException:

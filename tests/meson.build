@@ -117,6 +117,10 @@ test_lock = executable('test_lock', 'test_lock.c',
   c_args: posix_args + xopen_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
 test('session lock protocol', test_lock, args: [hikaru_runtime, hikaructl], timeout: 30)
+foreach mode : ['lifecycle', 'takeover', 'hung', 'missing']
+  test('lock and its locker, ' + mode, find_program('sh'),
+    args: [files('test_idle_lock.sh'), mode, hikaru_runtime, hikaructl, test_lock], timeout: 60)
+endforeach
 
 test_logind = executable('test_logind', 'test_logind.c',
   dependencies: hikaru_logind_dep, c_args: ['-UNDEBUG'])
@@ -157,7 +161,7 @@ test_protocols = executable('test_protocols', 'test_protocols.c',
   session_lock_client_header, session_lock_protocol_code,
   c_args: posix_args + xopen_args + ['-UNDEBUG'],
   dependencies: [dependency('wayland-client', version: '>=1.22')])
-test('application protocol clients', test_protocols, args: [hikaru_runtime], timeout: 30)
+test('application protocol clients', test_protocols, args: [hikaru_runtime, hikaructl], timeout: 30)
 
 test_desktop = executable('test_desktop_tools', 'test_desktop_tools.c',
   layer_shell_client_header, layer_shell_protocol_code,

@@ -287,9 +287,20 @@ static void expect_security(const char *hikaructl, const char *lock, const char 
 /* No monitor, or the seat given to another console: nothing is shown, so
  * there is nothing to wait for. It must not stay LOCKING, where the locker's
  * death unlocks and a suspend that waits for the lock gives up. */
+/* The test brings its own lock clients. A locker installed on this machine
+ * must not join in, and without one anybody may take the place of a dead one. */
+static void configure_without_locker(const char *directory) {
+    char path[256];
+    assert(snprintf(path, sizeof(path), "%s/hikaru", directory) > 0 && mkdir(path, 0700) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", directory) > 0);
+    FILE *config = fopen(path, "w");
+    assert(config != NULL && fputs("locker no-such-locker\n", config) >= 0 && fclose(config) == 0);
+}
+
 static void test_zero_output_locks(const char *hikaru, const char *hikaructl) {
     char directory[] = "/tmp/hikaru-lock-empty-XXXXXX";
     assert(mkdtemp(directory) != NULL);
+    configure_without_locker(directory);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
     assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0);
     assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);
@@ -383,6 +394,7 @@ int main(int argc, char **argv) {
     alarm(40);
     char directory[] = "/tmp/hikaru-lock-XXXXXX";
     assert(mkdtemp(directory) != NULL);
+    configure_without_locker(directory);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
     assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0);
     assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);

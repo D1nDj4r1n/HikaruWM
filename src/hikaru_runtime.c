@@ -129,6 +129,7 @@ static bool runtime_reload(void *data) {
     hikaru_input_apply_repeat(&runtime->input);
     hikaru_input_apply_pointer(&runtime->input);
     hikaru_input_apply_cursor(&runtime->input);
+    hikaru_lock_arm_idle(&runtime->lock);
     if (runtime->outputs_initialized) {
         /* Profiles use the published config. One rejected head is logged and
          * does not roll back the rest of the reload. */
@@ -150,11 +151,7 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
-    if (!hikaru_lock_allows_locker_spawn(&runtime->lock)) {
-        fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
-        return;
-    }
-    hikaru_process_spawn(&runtime->processes, runtime->config.locker);
+    hikaru_lock_request(&runtime->lock, "asked to");
 }
 
 static void runtime_terminal(void *data) {
@@ -254,35 +251,8 @@ static bool runtime_directory_is_valid(void) {
         (directory.st_mode & 0077) == 0;
 }
 
-/* True when name is an executable on PATH, or an executable absolute path. */
-static bool program_on_path(const char *name) {
-    if (name[0] == '/') {
-        return access(name, X_OK) == 0;
-    }
-    const char *search = getenv("PATH");
-    if (search == NULL || search[0] == '\0') {
-        search = "/bin:/usr/bin";
-    }
-    while (*search != '\0') {
-        const char *end = strchr(search, ':');
-        const size_t length = end != NULL ? (size_t)(end - search) : strlen(search);
-        char candidate[1024];
-        if (length > 0 && length < 512) {
-            const int written = snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, search, name);
-            if (written > 0 && (size_t)written < sizeof(candidate) && access(candidate, X_OK) == 0) {
-                return true;
-            }
-        }
-        if (end == NULL) {
-            break;
-        }
-        search = end + 1;
-    }
-    return false;
-}
-
 static void warn_missing(const char *path, const char *role, const char *program) {
-    if (program[0] != '\0' && !program_on_path(program)) {
+    if (program[0] != '\0' && !hikaru_process_available(program)) {
         fprintf(stderr, "%s: warning: %s program '%s' is not installed or not on PATH\n",
             path, role, program);
     }
@@ -340,7 +310,11 @@ static int check_configuration(const char *file) {
         fprintf(stderr, "%s: warning: focus-border has no effect any more; every window uses border\n", path);
     }
     warn_command(path, "terminal", &config.terminal_command);
-    warn_missing(path, "locker", config.locker);
+    const char *locker = hikaru_locker_missing(config.locker);
+    if (locker != NULL) {
+        fprintf(stderr, "%s: warning: locker program '%s' is not installed or not on PATH; the session cannot be locked\n",
+            path, locker);
+    }
     char autostart[sizeof(config.autostart)];
     memcpy(autostart, config.autostart, sizeof(autostart));
     autostart[strcspn(autostart, " \t")] = '\0';
@@ -349,6 +323,9 @@ static int check_configuration(const char *file) {
         char role[64];
         snprintf(role, sizeof(role), "exec %s", config.commands[index].name);
         warn_command(path, role, &config.commands[index]);
+    }
+    if (config.idle_lock > 0) {
+        printf("%s: locks after %d s without input\n", path, config.idle_lock);
     }
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;
@@ -478,7 +455,11 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.lock_initialized = true;
+    runtime.lock.processes = &runtime.processes;
+    runtime.lock.locker = runtime.config.locker;
     runtime.shell.lock = &runtime.lock;
+    hikaru_lock_note_input(&runtime.lock);
+    hikaru_lock_arm_idle(&runtime.lock);
     if (!hikaru_logind_init(&runtime.lock.logind, runtime.display, runtime_lock, &runtime)) {
         goto fail;
     }
@@ -543,6 +524,10 @@ int main(int argc, char **argv) {
     runtime.phase = HIKARU_RUNTIME_RUNNING;
     fprintf(stderr, "Hikaru: runtime ready; locker=%s terminal=%s\n",
         runtime.config.locker, runtime.config.terminal);
+    const char *no_locker = hikaru_lock_missing_program(&runtime.lock);
+    if (no_locker != NULL) {
+        fprintf(stderr, "Hikaru: this session cannot lock: %s is not installed\n", no_locker);
+    }
     printf("WAYLAND_DISPLAY=%s\n", socket_name);
     fflush(stdout);
     wl_display_run(runtime.display);

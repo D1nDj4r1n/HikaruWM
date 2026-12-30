@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hikaru_test_pdeath.h"
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -23,6 +24,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 
 #include "hikaru_lock.h"
+#include "hikaru_process.h"
 
 struct presentation_hold {
     struct wl_listener present;
@@ -154,9 +156,90 @@ static bool all_surfaces_mapped(struct hikaru_lock_adapter *lock, int count) {
     return true;
 }
 
+/* The locker Hikaru starts, by name, as a program on PATH. It inherits the
+ * reading end of the pipe and unlocks after a byte in it. */
+static void install_locker(const char *directory, const char *executable, const char *name, int release[2]) {
+    char path[256];
+    assert(pipe(release) == 0 && fcntl(release[1], F_SETFD, FD_CLOEXEC) == 0);
+    assert(snprintf(path, sizeof(path), "%s/%s", directory, name) > 0);
+    FILE *script = fopen(path, "w");
+    assert(script != NULL);
+    assert(fprintf(script, "#!/bin/sh\nexec '%s' --presentation-client %d > /dev/null\n",
+        executable, release[0]) > 0);
+    assert(fclose(script) == 0 && chmod(path, 0700) == 0);
+    char search[4096];
+    const int length = snprintf(search, sizeof(search), "%s:%s", directory, getenv("PATH"));
+    assert(length > 0 && (size_t)length < sizeof(search) && setenv("PATH", search, 1) == 0);
+}
+
+/* The lock client dies while one output has yet to show its protected frame.
+ * A client that began the lock by itself takes it along then, and the session
+ * opens. Not when Hikaru began it, nor when Hikaru was asked for it since.
+ * The lock completes without a locker, and the next is not waited for. */
+static void test_locker_dies_while_locking(struct wl_display *display, struct hikaru_lock_adapter *lock,
+        struct hikaru_output_adapter *outputs, struct presentation_hold *hold, struct hikaru_output_binding *other,
+        const char *executable, bool client_begins, int release_fd) {
+    hikaru_state *core = lock->shell->core;
+    int client_ready = -1, client_release = -1;
+    pid_t client = -1;
+    hold->received = false;
+    int64_t deadline = now_ms() + 3000;
+    if (client_begins) {
+        client = spawn_locker(executable, false, &client_ready, &client_release);
+        while (lock->lock == NULL) {
+            assert(now_ms() < deadline);
+            pump(display);
+        }
+        assert(core->lock == HIKARU_LOCK_LOCKING && lock->locker_pid <= 0);
+    }
+    assert(hikaru_lock_request(lock, "test") && core->lock == HIKARU_LOCK_LOCKING);
+    assert(!outputs->content->node.enabled && (lock->lock != NULL) == client_begins);
+    deadline = now_ms() + 3000;
+    while (!hold->received || !hikaru_output_is_protected(other) || !all_surfaces_mapped(lock, 2)) {
+        assert(now_ms() < deadline);
+        pump(display);
+    }
+    assert(core->lock == HIKARU_LOCK_LOCKING && !lock->locked_event_sent);
+    const pid_t first = client_begins ? client : lock->locker_pid;
+    assert(first > 0 && kill(first, SIGKILL) == 0);
+    if (client_begins) {
+        assert(waitpid(client, NULL, 0) == client);
+        close(client_ready);
+        close(client_release);
+    }
+    deadline = now_ms() + 3000;
+    while (lock->lock != NULL) {
+        assert(now_ms() < deadline);
+        pump(display);
+    }
+    assert(core->lock == HIKARU_LOCK_LOCKING && !outputs->content->node.enabled);
+    deadline = now_ms() + 3000;
+    while (core->lock != HIKARU_LOCK_LOCKED) {
+        assert(now_ms() < deadline);
+        if (hold->received) {
+            hold->received = false;
+            deliver_present(hold, hold->sequence, true);
+        }
+        pump(display);
+    }
+    deadline = now_ms() + 3000;
+    while (lock->lock == NULL) {
+        assert(now_ms() < deadline && core->lock == HIKARU_LOCK_LOCKED);
+        pump(display);
+    }
+    assert(lock->locker_pid != first && lock->locked_event_sent && !all_surfaces_mapped(lock, 2));
+    assert(write(release_fd, "x", 1) == 1);
+    deadline = now_ms() + 3000;
+    while (core->lock != HIKARU_LOCK_NORMAL || lock->processes->count > 0) {
+        assert(now_ms() < deadline);
+        pump(display);
+    }
+    assert(outputs->content->node.enabled && lock->locker_pid <= 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
-    alarm(12);
+    alarm(14);
     char directory[] = "/tmp/hikaru-lock-present-XXXXXX";
     assert(mkdtemp(directory) != NULL && setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
     assert(unsetenv("WAYLAND_SOCKET") == 0);
@@ -281,6 +364,23 @@ int main(int argc, char **argv) {
     expect_locker_ready(display, ready_fd);
     finish_locker(display, child, release_fd);
     assert(core.lock == HIKARU_LOCK_NORMAL);
+    assert(!hikaru_lock_request(&lock, "without a locker") && core.lock == HIKARU_LOCK_NORMAL);
+    struct hikaru_processes processes;
+    assert(hikaru_processes_init(&processes, wl_display_get_event_loop(display)));
+    int locker_release[2];
+    install_locker(directory, argv[1], "hikaru-test-locker", locker_release);
+    lock.processes = &processes;
+    lock.locker = "hikaru-test-locker";
+    test_locker_dies_while_locking(display, &lock, &outputs, &hold, left, argv[1], false, locker_release[1]);
+    test_locker_dies_while_locking(display, &lock, &outputs, &hold, left, argv[1], true, locker_release[1]);
+    close(locker_release[0]);
+    close(locker_release[1]);
+    lock.processes = NULL;
+    lock.locker = NULL;
+    hikaru_processes_finish(&processes);
+    char locker_path[256];
+    assert(snprintf(locker_path, sizeof(locker_path), "%s/hikaru-test-locker", directory) > 0 &&
+        unlink(locker_path) == 0);
     /* Every output goes while one has yet to show its protected frame: the
      * monitor is switched off, or the seat goes to another console. Nothing
      * is shown then, so the lock completes, and an output that comes back

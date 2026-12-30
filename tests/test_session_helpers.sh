@@ -57,6 +57,10 @@ EOF
 # The compositor's own word on the lock. Without one there is no session to ask.
 cat > "$root/bin/hikaructl" <<'EOF'
 #!/bin/sh
+if [ "$1" = lock ]; then
+    echo asked >> "$HIKARU_LOCK_LOG"
+    exit 0
+fi
 [ "$1" = security ] && [ -n "${HIKARU_TEST_SECURITY:-}" ] || exit 1
 printf '%s\nOK\n' "$HIKARU_TEST_SECURITY"
 EOF
@@ -112,6 +116,8 @@ export PATH="$root/bin:$PATH"
 export HOME=$root
 export XDG_CONFIG_HOME=$root/config
 export HIKARU_WAYLOCK_OUT=$root/waylock-out
+export HIKARU_LOCK_LOG=$root/lock-log
+unset WAYLAND_SOCKET
 test "$(command -v pgrep)" = "$root/bin/pgrep"
 test "$(command -v waylock)" = "$root/bin/waylock"
 test "$(command -v wbg)" = "$root/bin/wbg"
@@ -131,14 +137,23 @@ test -e "$root/waylock-out"
 unset HIKARU_PGREP_MATCH
 
 # The compositor says whether this session has a locker. One that has is left
-# alone; a session still locked after its locker died gets a new one.
+# alone. A locked session without one accepts only the locker that Hikaru
+# starts, which finds its connection in WAYLAND_SOCKET; any other start asks
+# Hikaru for it.
 rm -f "$root/waylock-out"
 HIKARU_TEST_SECURITY='lock=locked locker=1 contents_exposed=0' "$lock_helper" 2>"$root/lock-skip"
 grep -q 'this session already has a locker' "$root/lock-skip"
 test ! -e "$root/waylock-out"
-HIKARU_TEST_SECURITY='lock=locked locker=0 contents_exposed=0' "$lock_helper"
-test -e "$root/waylock-out"
-rm -f "$root/waylock-out"
+for phase in locking locked; do
+    rm -f "$root/lock-log"
+    HIKARU_TEST_SECURITY="lock=$phase locker=0 contents_exposed=0" "$lock_helper"
+    test ! -e "$root/waylock-out"
+    test "$(cat "$root/lock-log")" = asked
+    rm -f "$root/lock-log"
+    WAYLAND_SOCKET=3 HIKARU_TEST_SECURITY="lock=$phase locker=0 contents_exposed=0" "$lock_helper"
+    test ! -e "$root/lock-log"
+    rm "$root/waylock-out"
+done
 HIKARU_TEST_SECURITY='lock=normal locker=0 contents_exposed=1' "$lock_helper"
 test -e "$root/waylock-out"
 
@@ -215,6 +230,21 @@ PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/nowbg-err"
 grep -q 'neither wbg nor swaybg is installed' "$root/nowbg-err"
 grep -q 'Run hikaru-wallpaper to see why' "$root/nowbg-err"
 grep -q 'mako is unavailable' "$root/nowbg-err"
+# Without stasis an idle session stays open, unless Hikaru locks it itself.
+rm "$root/bin-nowbg/stasis"
+ln -s "$root/bin/hikaructl" "$root/bin-nowbg/hikaructl"
+HIKARU_TEST_SECURITY='lock=normal locker=0 idle_lock=0 idle_lock_limit=10800 idle_inhibited=0' \
+    PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/idle-err"
+grep -q 'nothing locks an idle session.*idle-lock' "$root/idle-err"
+HIKARU_TEST_SECURITY='lock=normal locker=0 idle_lock=300 idle_lock_limit=10800 idle_inhibited=0' \
+    PATH="$root/bin-nowbg" "$autostart_helper" 2>"$root/idle-err"
+if grep -q 'nothing locks an idle session' "$root/idle-err"; then
+    echo "Hikaru locks an idle session, and the autostart denies it" >&2
+    exit 1
+fi
+grep -q 'stasis is unavailable' "$root/idle-err"
+ln -s "$root/bin/stasis" "$root/bin-nowbg/stasis"
+rm "$root/bin-nowbg/hikaructl"
 test ! -e "$root/wbg-out"
 
 # Without wbg, swaybg shows the same image, filling the screen.

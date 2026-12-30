@@ -28,9 +28,15 @@ lock_session() {
     case "$security" in
         *lock=locked*) return 0 ;;
     esac
-    # Hikaru starts the locker unless one is at it already. Either way the
-    # answer is lock=locked, not the exit status of this request.
-    hikaructl "$@" lock >/dev/null 2>&1 || true
+    # Hikaru locks, and starts the locker unless one is at it already. Either
+    # way the answer is lock=locked, not the exit status of this request.
+    reply=$(hikaructl "$@" lock 2>&1) || true
+    case "$reply" in
+        *"ERR no-locker "*)
+            echo "Hikaru: ${reply##*ERR no-locker } is not installed, so the session cannot be locked" >&2
+            return 1
+            ;;
+    esac
     tries=$((wait_seconds * 5))
     while :; do
         security=$(hikaructl "$@" security 2>/dev/null) || return 1

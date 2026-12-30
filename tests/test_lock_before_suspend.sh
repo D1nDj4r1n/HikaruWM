@@ -31,7 +31,11 @@ state=$HIKARU_TEST_STATE/$session
 echo "$session $1 as ${HIKARU_TEST_AS:-nobody}" >> "$HIKARU_TEST_STATE/log"
 [ -f "$state" ] || exit 1
 case $1 in
-    lock) [ ! -f "$state.dead" ] || exit 0
+    lock) if [ -f "$state.nolocker" ]; then
+            echo "ERR no-locker waylock"
+            exit 1
+        fi
+        [ ! -f "$state.dead" ] || exit 0
         [ "$(cat "$state")" = locked ] || echo locking > "$state" ;;
     security)
         phase=$(cat "$state")
@@ -116,6 +120,14 @@ echo normal > "$root/state/own"
 if HIKARU_LOCK_WAIT_SECONDS=0 as_user; then fail "an unlocked session passed"; fi
 grep -q "did not lock" "$root/out" || fail "the reason is missing"
 if HIKARU_LOCK_WAIT_SECONDS=1 as_user; then fail "an unlocked session passed"; fi
+
+# There is none, and Hikaru says so. Then there is nothing to wait for.
+reset
+echo normal > "$root/state/own"
+: > "$root/state/own.nolocker"
+if as_user; then fail "an unlocked session passed"; fi
+grep -q "waylock is not installed" "$root/out" || fail "the missing program is not named"
+test "$(grep -c "own security" "$root/state/log")" -le 2 || fail "it waited for a locker that is not installed"
 
 # Root: the sockets of two users. A plain file is no socket and is passed
 # over.

@@ -220,6 +220,9 @@ static void hikaru_shell_refresh_idle_except(struct hikaru_shell_adapter *adapte
     if (adapter->idle != NULL) {
         wlr_idle_notifier_v1_set_inhibited(adapter->idle, inhibited);
     }
+    if (adapter->lock != NULL) {
+        hikaru_lock_set_idle_inhibited(adapter->lock, inhibited);
+    }
 }
 
 static void hikaru_shell_refresh_idle(struct hikaru_shell_adapter *adapter) {

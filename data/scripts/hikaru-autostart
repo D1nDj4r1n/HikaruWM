@@ -86,7 +86,7 @@ if [ -n "${INVOCATION_ID:-}" ] && command -v uwsm >/dev/null 2>&1; then
 fi
 
 if ! command -v waylock >/dev/null 2>&1; then
-    echo "Hikaru autostart: waylock is unavailable; idle lock and lock-before-suspend are not secure" >&2
+    echo "Hikaru autostart: waylock is unavailable; the session cannot lock, not when idle and not before suspend" >&2
 fi
 
 # The wallpaper (wbg, else swaybg) is hikaru-wallpaper's job; run that in a
@@ -109,7 +109,13 @@ elif command -v stasis >/dev/null 2>&1; then
         echo "Hikaru autostart: stasis configuration is missing; idle lock is not running" >&2
     fi
 else
-    echo "Hikaru autostart: stasis is unavailable; idle lock, display power, and suspend timers are not running" >&2
+    echo "Hikaru autostart: stasis is unavailable; display power and suspend timers are not running" >&2
+    # Hikaru can lock an idle session without it.
+    case "$(hikaructl security 2>/dev/null || true)" in
+        *" idle_lock=0 "*)
+            echo "Hikaru autostart: nothing locks an idle session; add \"idle-lock 300\" to hikaru.conf" >&2
+            ;;
+    esac
 fi
 
 # mako draws org.freedesktop.Notifications on layer shell. Hikaru does not

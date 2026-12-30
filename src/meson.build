@@ -284,7 +284,12 @@ input_method_protocol_code = custom_target('input-method protocol code',
   input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep]
+hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
+  dependencies: wayland_server_dep, c_args: posix_args)
+hikaru_process_dep = declare_dependency(link_with: hikaru_process,
+  include_directories: hikaru_inc, dependencies: wayland_server_dep)
+
+hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
@@ -298,7 +303,7 @@ hikaru_shell = static_library('hikaru_shell',
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
-  dependencies: hikaru_output_dep, sources: xdg_server_header)
+  dependencies: [hikaru_output_dep, hikaru_process_dep], sources: xdg_server_header)
 
 hikaru_ipc = static_library(
   'hikaru_ipc',
@@ -309,11 +314,6 @@ hikaru_ipc_dep = declare_dependency(
   link_with: hikaru_ipc,
   dependencies: hikaru_shell_dep
 )
-
-hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
-  dependencies: wayland_server_dep, c_args: posix_args)
-hikaru_process_dep = declare_dependency(link_with: hikaru_process,
-  include_directories: hikaru_inc, dependencies: wayland_server_dep)
 
 libinput_dep = dependency('libinput')
 hikaru_input = static_library('hikaru_input', 'hikaru_input.c',

@@ -8,7 +8,9 @@
 # success and leave the session open.
 # Do not use -fork-on-lock: Stasis 1.6 tracks a foreground locker, and Hikaru
 # reaps compositor-spawned locker PIDs. Process exit is not an unlock.
-# The compositor stays locked if waylock dies.
+# The compositor stays locked if waylock dies, and starts this again. That
+# start has WAYLAND_SOCKET, a connection of its own, and while the session is
+# locked no other is accepted (ADR 0029).
 set -eu
 
 if ! command -v waylock >/dev/null 2>&1; then
@@ -21,6 +23,8 @@ case "$(hikaructl security 2>/dev/null || true)" in
         echo "Hikaru: this session already has a locker" >&2
         exit 0
         ;;
+    "lock=normal "* | '') ;;
+    *) [ -n "${WAYLAND_SOCKET:-}" ] || exec hikaructl lock ;;
 esac
 
 exec waylock -init-color 0x0b0b0c -input-color 0x2c2c30 -fail-color 0xe0283c "$@"

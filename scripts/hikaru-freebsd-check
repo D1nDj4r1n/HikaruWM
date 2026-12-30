@@ -129,10 +129,12 @@ fi
 
 echo
 echo "Hikaru"
+idle=
 if has hikaru; then
     ok "$(hikaru --version) is installed"
     if reply=$(hikaru --check 2>&1); then
         ok "its configuration is valid"
+        idle=$(printf '%s\n' "$reply" | sed -n 's/^.*: locks after \([0-9]*\) s without input$/\1/p')
     else
         lacks "its configuration is not valid: hikaru --check says"
         echo "$reply" | sed 's/^/           /'
@@ -179,11 +181,13 @@ else
     ok "waylock can check your password. Try it once before you rely on it: lock with"
     also "Super+Shift+m, type a wrong password, then the right one. Ctrl+Alt+F2 is the way out."
 fi
-if has stasis; then
+if [ -n "$idle" ]; then
+    ok "Hikaru locks after $idle s without input"
+elif has stasis; then
     ok "stasis can lock an idle session"
 else
-    note "nothing locks an idle session: FreeBSD has no package of stasis, which Hikaru"
-    also "starts for that. Lock by hand (Super+Shift+m) before you leave."
+    note "nothing locks an idle session: add \"idle-lock 300\" (seconds) to"
+    also "the file ~/.config/hikaru/hikaru.conf, then Super+Shift+c or a new session"
 fi
 
 echo

@@ -580,14 +580,27 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             (unsigned long long)submitted, (unsigned long long)presented,
             (unsigned long long)scanout, outputs != NULL && outputs->failed);
     } else if (strcmp(command, "security") == 0) {
-        APPEND("lock=%s locker=%d contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s\nOK\n",
+        APPEND("lock=%s locker=%d contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s"
+            " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d\nOK\n",
             lock_name(core->lock), shell != NULL && hikaru_lock_has_client(shell->lock),
             core->security.session_contents_exposed, core->security.capture_advertised,
-            hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL));
+            hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL),
+            core->idle.lock_after, core->idle.lock_limit, core->idle.inhibited);
     } else if (strcmp(command, "lock") == 0) {
+        const char *missing = shell != NULL && shell->lock != NULL && !hikaru_lock_has_client(shell->lock) ?
+            hikaru_lock_missing_program(shell->lock) : NULL;
+        if (missing != NULL) {
+            APPEND("ERR no-locker %s\n", missing);
+            return (int)used;
+        }
         APPEND("OK locker-requested\n");
         return (int)used | HIKARU_IPC_FLAG_LOCKER;
     } else if (strcmp(command, "reload") == 0) {
+        /* The configuration names the next locker. */
+        if (core->lock != HIKARU_LOCK_NORMAL) {
+            APPEND("ERR reload-locked\n");
+            return (int)used;
+        }
         APPEND("OK reload-requested\n");
         return (int)used | HIKARU_IPC_FLAG_RELOAD;
     } else if (strncmp(command, "action", 6) == 0 && (command[6] == '\0' || command[6] == ' ')) {

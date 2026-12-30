@@ -82,7 +82,12 @@ echo "DejaVu Sans Mono"
 EOF
 tool hikaru <<'EOF'
 #!/bin/sh
-case $1 in --version) echo "Hikaru 0.1.0" ;; --check) fact config; [ ! -e "$HIKARU_TEST_FACTS/config" ] ;; esac
+case $1 in
+    --version) echo "Hikaru 0.1.0" ;;
+    --check) fact config && exit 1
+        echo "/home/somebody/.config/hikaru/hikaru.conf: locks after $(fact idle) s without input" | grep -v "after  s"
+        echo "/home/somebody/.config/hikaru/hikaru.conf: OK" ;;
+esac
 EOF
 uid=$(id -u)
 session_programs="foot tmux wmenu swaybg mako dbus-run-session waylock seatd"
@@ -115,6 +120,7 @@ complete_machine() {
     printf 'zroot/ROOT/default\t/\tzfs\trw,noatime\t0 0\nzroot/tmp\t/tmp\tzfs\trw,nosuid\t0 0\n' \
         > "$HIKARU_TEST_FACTS/mounts"
     rm -f "$HIKARU_TEST_FACTS/config"
+    echo 300 > "$HIKARU_TEST_FACTS/idle"
 }
 run() {
     status=0
@@ -132,6 +138,7 @@ says "vgapci0 vendor=0x8086 device=0x3e92"
 says "UHD Graphics 630"
 silent "xHCI"
 says "a DRM driver is attached (i915): /dev/dri/card0"
+says "^OK .*locks after 300 s without input"
 says "Nothing is missing"
 # It is made to be pasted: no name of a user or a home directory.
 silent "somebody"
@@ -204,6 +211,12 @@ rm "$HIKARU_TEST_FACTS/rc.hikaru_lock_enable"
 run
 [ "$status" = 0 ] || fail "an unlocked suspend is a note"
 says "it would sleep unlocked"
+complete_machine
+rm "$HIKARU_TEST_FACTS/idle"
+run
+[ "$status" = 0 ] || fail "an idle session that stays open is a note"
+says "^NOTE .*nothing locks an idle session"
+says "idle-lock 300"
 complete_machine
 echo 1 > "$HIKARU_TEST_FACTS/sysctl.security.jail.jailed"
 run

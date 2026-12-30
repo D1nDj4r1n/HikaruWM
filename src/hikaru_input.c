@@ -61,6 +61,9 @@ static uint32_t event_time(void) {
 }
 
 static void notify_idle(struct hikaru_input_adapter *adapter) {
+    if (adapter->shell->lock != NULL) {
+        hikaru_lock_note_input(adapter->shell->lock);
+    }
     if (adapter->shell->idle != NULL) {
         wlr_idle_notifier_v1_notify_activity(adapter->shell->idle, adapter->shell->seat);
     }
@@ -173,11 +176,8 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
         hikaru_input_launch_terminal(adapter);
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
-        if (adapter->shell->lock != NULL && !hikaru_lock_allows_locker_spawn(adapter->shell->lock)) {
-            fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
-        } else {
-            hikaru_process_spawn(adapter->processes,
-                adapter->config != NULL ? adapter->config->locker : "hikaru-lock");
+        if (adapter->shell->lock != NULL) {
+            hikaru_lock_request(adapter->shell->lock, "by key");
         }
     }
     if (changes.flags & HIKARU_CHANGE_EXEC) {

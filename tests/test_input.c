@@ -99,6 +99,24 @@ static void lose_devices(struct test_runtime *runtime) {
     }
 }
 
+/* The lock of an idle session counts from here: any key, motion, or button. */
+static void test_input_counts_as_activity(struct test_runtime *runtime) {
+    const int64_t *last = &runtime->core.idle.last_input_ms;
+    hikaru_state_note_input(&runtime->core, 1);
+    press(runtime, KEY_F2, true);
+    assert(*last > 1 && runtime->core.idle.waiting_since_ms == *last);
+    press(runtime, KEY_F2, false);
+    hikaru_state_note_input(&runtime->core, 1);
+    /* No distance: the tests that follow know where the pointer is. */
+    struct wlr_pointer_motion_event motion = {.pointer = &runtime->pointer, .time_msec = 10};
+    wl_signal_emit_mutable(&runtime->pointer.events.motion, &motion);
+    assert(*last > 1);
+    hikaru_state_note_input(&runtime->core, 1);
+    struct wlr_pointer_axis_event axis = {.pointer = &runtime->pointer, .time_msec = 10, .delta = 1};
+    wl_signal_emit_mutable(&runtime->pointer.events.axis, &axis);
+    assert(*last > 1);
+}
+
 /* Ctrl+Alt+F1..F12 asks for a console when there is a seat to ask. Without
  * one (nested, headless) the key is not ours to take. The rest of the test
  * keeps the seat and repeats this under an input method, an inhibitor, and
@@ -496,6 +514,7 @@ int main(int argc, char **argv) {
     test_virtual_terminal_keys(&runtime);
     test_modifiers_leave_with_their_keyboard(&runtime, backend);
     find_pointer(&runtime);
+    test_input_counts_as_activity(&runtime);
     const char *socket = wl_display_add_socket_auto(runtime.display);
     assert(socket != NULL);
     assert(setenv("WAYLAND_DISPLAY", socket, 1) == 0 && unsetenv("WAYLAND_SOCKET") == 0);
