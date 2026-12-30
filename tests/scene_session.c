@@ -1,0 +1,119 @@
+#include "scene_session.h"
+
+#include <assert.h>
+#include "hikaru_evdev.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/interfaces/wlr_pointer.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/pixman.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+
+static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
+static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+
+void session_pump(void *data) {
+    struct session *session = data;
+    wl_display_flush_clients(session->display);
+    assert(wl_event_loop_dispatch(wl_display_get_event_loop(session->display), 2) >= 0);
+    wl_display_flush_clients(session->display);
+}
+
+void session_configure(struct session *session, const char *config) {
+    if (!hikaru_config_parse(&session->config, config)) {
+        fprintf(stderr, "configuration: %s\n", session->config.error);
+        abort();
+    }
+    assert(hikaru_config_apply_state(&session->config, &session->core));
+}
+
+void session_act(struct session *session, enum hikaru_action_type type, int target) {
+    const struct hikaru_action action = { .type = type, .target_id = target };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_apply_action(&session->core, &action, &changes));
+    hikaru_shell_reconcile(&session->shell, &changes);
+}
+
+void session_point(struct session *session, double x, double y) {
+    const double dx = x - session->core.input.pointer_x, dy = y - session->core.input.pointer_y;
+    struct wlr_pointer_motion_event event = {
+        .pointer = &session->pointer, .time_msec = 10,
+        .delta_x = dx, .delta_y = dy, .unaccel_dx = dx, .unaccel_dy = dy
+    };
+    wl_signal_emit_mutable(&session->pointer.events.motion, &event);
+    wl_signal_emit_mutable(&session->pointer.events.frame, &session->pointer);
+}
+
+void session_press(struct session *session, bool pressed) {
+    struct wlr_pointer_button_event event = {
+        .pointer = &session->pointer, .time_msec = 10, .button = BTN_LEFT,
+        .state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED
+    };
+    wl_signal_emit_mutable(&session->pointer.events.button, &event);
+    wl_signal_emit_mutable(&session->pointer.events.frame, &session->pointer);
+}
+
+void session_start(struct session *session, const char *config, int width, int height) {
+    memset(session, 0, sizeof(*session));
+    snprintf(session->directory, sizeof(session->directory), "/tmp/hikaru-scene-XXXXXX");
+    assert(mkdtemp(session->directory) != NULL && setenv("XDG_RUNTIME_DIR", session->directory, 1) == 0);
+    assert(unsetenv("WAYLAND_DISPLAY") == 0 && unsetenv("WAYLAND_SOCKET") == 0);
+    hikaru_state_init(&session->core);
+    session_configure(session, config);
+    session->display = wl_display_create();
+    assert(session->display != NULL);
+    struct wl_event_loop *loop = wl_display_get_event_loop(session->display);
+    assert(hikaru_processes_init(&session->processes, loop));
+    session->backend = wlr_headless_backend_create(loop);
+    session->renderer = wlr_pixman_renderer_create();
+    assert(session->backend != NULL && session->renderer != NULL &&
+        wlr_renderer_init_wl_display(session->renderer, session->display));
+    session->allocator = wlr_allocator_autocreate(session->backend, session->renderer);
+    assert(session->allocator != NULL);
+    assert(hikaru_output_adapter_init(&session->outputs, &session->core, session->display, session->backend,
+        session->allocator, session->renderer));
+    struct wlr_compositor *compositor = wlr_compositor_create(session->display, 6, session->renderer);
+    session->seat = wlr_seat_create(session->display, "seat0");
+    assert(compositor != NULL && session->seat != NULL && wlr_subcompositor_create(session->display) != NULL);
+    assert(hikaru_shell_init(&session->shell, &session->core, session->display, compositor, session->seat,
+        &session->outputs));
+    session->shell.processes = &session->processes;
+    assert(hikaru_lock_init(&session->lock, &session->shell));
+    session->shell.lock = &session->lock;
+    assert(hikaru_input_init(&session->input, &session->shell, session->backend, &session->config,
+        &session->processes));
+    assert(wlr_backend_start(session->backend) &&
+        wlr_headless_add_output(session->backend, (unsigned)width, (unsigned)height) != NULL);
+    wlr_keyboard_init(&session->keyboard, &keyboard_impl, keyboard_impl.name);
+    wl_signal_emit_mutable(&session->backend->events.new_input, &session->keyboard.base);
+    wlr_pointer_init(&session->pointer, &pointer_impl, pointer_impl.name);
+    wl_signal_emit_mutable(&session->backend->events.new_input, &session->pointer.base);
+    session->socket = wl_display_add_socket_auto(session->display);
+    assert(session->socket != NULL);
+}
+
+void session_finish(struct session *session) {
+    wl_display_destroy_clients(session->display);
+    wlr_pointer_finish(&session->pointer);
+    wlr_keyboard_finish(&session->keyboard);
+    hikaru_input_finish(&session->input);
+    hikaru_lock_finish(&session->lock);
+    hikaru_shell_finish(&session->shell);
+    hikaru_processes_finish(&session->processes);
+    assert(session->core.client_count == 0 && session->core.surface_count == 0 && session->core.view_count == 0);
+    wlr_seat_destroy(session->seat);
+    hikaru_output_adapter_finish(&session->outputs);
+    wlr_backend_destroy(session->backend);
+    wlr_allocator_destroy(session->allocator);
+    wlr_renderer_destroy(session->renderer);
+    wl_display_destroy(session->display);
+    hikaru_output_adapter_destroy_scene(&session->outputs);
+    assert(rmdir(session->directory) == 0);
+}

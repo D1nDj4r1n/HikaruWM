@@ -414,6 +414,7 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
     struct wlr_seat *seat = adapter->shell->seat;
     struct wlr_surface *surface = NULL;
     double surface_x = 0, surface_y = 0;
+    hikaru_shell_place_drag_icon(adapter->shell);
     if (core->input.pointer_count > 0 || core->input.touch_count > 0) {
         if (core->focus.output_id >= 0) {
         wlr_cursor_warp_closest(adapter->cursor, NULL, core->input.pointer_x, core->input.pointer_y);
@@ -723,6 +724,12 @@ static void handle_button(struct wl_listener *listener, void *data) {
         begin_edge_resize(adapter)) {
         position_grab_cursor(adapter);
         return;
+    }
+    /* What is under a still pointer may have changed since it last moved: a
+     * window closed and its neighbor grew. */
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED &&
+        adapter->shell->seat->pointer_state.button_count == 0) {
+        reconcile_pointer(adapter, event->time_msec);
     }
     if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
         wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec, event->button, event->state);

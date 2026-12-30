@@ -1,0 +1,44 @@
+/* A whole Hikaru session in the test's own process: one headless output, a
+ * keyboard, and a pointer, driven by the test. Its clients: scene_client.h. */
+#ifndef HIKARU_SCENE_SESSION_H
+#define HIKARU_SCENE_SESSION_H
+
+#include "hikaru_input.h"
+#include "hikaru_lock.h"
+#include "hikaru_process.h"
+
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_pointer.h>
+
+struct session {
+    hikaru_state core;
+    struct wl_display *display;
+    struct wlr_backend *backend;
+    struct wlr_renderer *renderer;
+    struct wlr_allocator *allocator;
+    struct wlr_seat *seat;
+    struct hikaru_config config;
+    struct hikaru_processes processes;
+    struct hikaru_output_adapter outputs;
+    struct hikaru_shell_adapter shell;
+    struct hikaru_lock_adapter lock;
+    struct hikaru_input_adapter input;
+    struct wlr_keyboard keyboard;
+    struct wlr_pointer pointer;
+    /* Private to the test, and its XDG_RUNTIME_DIR. */
+    char directory[64];
+    const char *socket;
+};
+
+void session_start(struct session *session, const char *config, int width, int height);
+void session_finish(struct session *session);
+/* One turn of the event loop. data is the session. */
+void session_pump(void *data);
+void session_configure(struct session *session, const char *config);
+/* A key binding's action, and what follows from it. */
+void session_act(struct session *session, enum hikaru_action_type type, int target);
+/* Moves the pointer there, and presses or releases its left button. */
+void session_point(struct session *session, double x, double y);
+void session_press(struct session *session, bool pressed);
+
+#endif

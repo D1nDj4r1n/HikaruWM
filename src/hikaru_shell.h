@@ -94,6 +94,9 @@ struct hikaru_shell_adapter {
     struct wl_signal published;
     bool applying_selection;
     bool applying_primary;
+    /* The picture of the drag under way, or NULL. */
+    struct wlr_scene_tree *drag_icon;
+    struct wl_listener drag_icon_destroy;
     struct wl_event_source *animation_timer;
     /* Last button press delivered to a client. Interactive move still accepts
      * this serial after a wlroots 0.20 focus change clears seat button state. */
@@ -132,6 +135,8 @@ bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter);
+/* The picture of a drag stays at the pointer. */
+void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter);
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter);
 bool hikaru_shell_is_layer_surface(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 bool hikaru_shell_layer_wants_keyboard(const struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);

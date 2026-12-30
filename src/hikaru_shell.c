@@ -818,6 +818,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     arm_animation(adapter);
     hikaru_shell_raise_stack(adapter);
     hikaru_shell_layers_restack(adapter);
+    hikaru_shell_place_drag_icon(adapter);
     {
         struct wlr_surface *layer_keyboard = hikaru_shell_layer_keyboard(adapter);
         if (layer_keyboard != NULL) {
@@ -1613,11 +1614,33 @@ static void handle_request_drag(struct wl_listener *listener, void *data) {
     }
 }
 
+static void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, drag_icon_destroy);
+    (void)data;
+    remove_listener(&adapter->drag_icon_destroy);
+    adapter->drag_icon = NULL;
+}
+
+/* wlroots draws the picture where its node is and takes no input on it.
+ * Moving it with the pointer, above the windows, is up to the compositor. */
+void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter) {
+    if (adapter->drag_icon != NULL) {
+        wlr_scene_node_set_position(&adapter->drag_icon->node,
+            (int)adapter->core->input.pointer_x, (int)adapter->core->input.pointer_y);
+        wlr_scene_node_raise_to_top(&adapter->drag_icon->node);
+    }
+}
+
 static void handle_start_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, start_drag);
     struct wlr_drag *drag = data;
-    if (drag != NULL && drag->icon != NULL) {
-        wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);
+    if (drag == NULL || drag->icon == NULL) {
+        return;
+    }
+    adapter->drag_icon = wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);
+    if (adapter->drag_icon != NULL) {
+        wl_signal_add(&adapter->drag_icon->node.events.destroy, &adapter->drag_icon_destroy);
+        hikaru_shell_place_drag_icon(adapter);
     }
 }
 
@@ -2212,6 +2235,7 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     adapter->primary_changed.notify = handle_primary_changed;
     adapter->request_drag.notify = handle_request_drag;
     adapter->start_drag.notify = handle_start_drag;
+    adapter->drag_icon_destroy.notify = handle_drag_icon_destroy;
     adapter->new_decoration.notify = handle_new_decoration;
     adapter->request_activate.notify = handle_request_activate;
     adapter->new_inhibitor.notify = handle_new_inhibitor;
@@ -2329,6 +2353,7 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->primary_changed);
     remove_listener(&adapter->request_drag);
     remove_listener(&adapter->start_drag);
+    remove_listener(&adapter->drag_icon_destroy);
     remove_listener(&adapter->new_decoration);
     remove_listener(&adapter->request_activate);
     remove_listener(&adapter->new_inhibitor);
