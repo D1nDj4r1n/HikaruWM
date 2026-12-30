@@ -101,7 +101,7 @@ report() {
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
     libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg \
-    neovim firefox grim waypipe || exit
+    neovim firefox grim || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -261,7 +261,7 @@ place=$home/.local/state/hikaru/jails
 jail_root=/jails/guest
 in_jail() {
     jexec -U nobody guest /usr/bin/env -i HOME=/tmp XDG_RUNTIME_DIR=/tmp TERM=xterm LANG=C.UTF-8 \
-        WAYLAND_DISPLAY=/var/run/hikaru/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
+        WAYLAND_DISPLAY=/hikaru/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
 }
 # view_of JAIL TITLE: such a window is there.
 view_of() { in_session hikaructl views 2>/dev/null | grep " title=$2" | grep -q " jail=$1 "; }
@@ -269,7 +269,7 @@ view_id() { in_session hikaructl views | sed -n "s/^view id=\([0-9]*\) title=$1.
 focus_view() { in_session hikaructl action focus-view "$(view_id "$1")"; }
 has_focus() { in_session hikaructl views | grep " title=$1" | grep -q ' focused=1 '; }
 make_jail() {
-    for dir in bin lib libexec sbin usr dev tmp var/run/hikaru var/run/session; do mkdir -p "/jails/$1/$dir"; done
+    for dir in bin lib libexec sbin usr dev tmp var/run hikaru session; do mkdir -p "/jails/$1/$dir"; done
     chmod 1777 "/jails/$1/tmp"
     cp -Rp /etc "/jails/$1/etc"
     cp -p /var/run/ld-elf.so.hints "/jails/$1/var/run/"
@@ -289,14 +289,14 @@ make_jail() {
     } >> /root/jail.conf
 }
 : > /root/jail.conf
-make_jail guest "$place/guest $jail_root/var/run/hikaru"
+make_jail guest "$place/guest $jail_root/hikaru"
 cat /root/jail.conf
 check "each jail in the configuration has its socket" test -S "$place/guest/wayland-0"
 check "the host's other users do not get there" not su -m nobody -c "ls $place/guest"
 check "the jail starts with it" jail -f /root/jail.conf -c guest
-mount | grep /jails/guest/var
-check "it sees the socket and nothing else" sh -c "[ \"\$(jexec guest ls -A /var/run/hikaru)\" = wayland-0 ]"
-check "and cannot change that, not even as root" not jexec guest rm /var/run/hikaru/wayland-0
+mount | grep /jails/guest/hikaru
+check "it sees the socket and nothing else" sh -c "[ \"\$(jexec guest ls -A /hikaru)\" = wayland-0 ]"
+check "and cannot change that, not even as root" not jexec guest rm /hikaru/wayland-0
 in_jail foot --title jailed sh -c 'sysctl -n security.jail.jailed > /tmp/jailed; id -un > /tmp/who; sleep 900' \
     > /root/jail-foot.log 2>&1 &
 check "foot in the jail opens a window with its frame" within 30 view_of guest jailed
@@ -327,14 +327,14 @@ tail -5 /root/jail-firefox.log
 
 step "a jail that was given more than its socket"
 # The mistake that the guide warns of: all of the runtime directory.
-make_jail leaky "$run /jails/leaky/var/run/session"
+make_jail leaky "$run /jails/leaky/session"
 jail -f /root/jail.conf -c leaky
 as_leaky() {
     jexec -u "$user" leaky /usr/bin/env -i HOME=/tmp XDG_RUNTIME_DIR=/tmp TERM=xterm LANG=C.UTF-8 \
-        WAYLAND_DISPLAY=/var/run/session/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
+        WAYLAND_DISPLAY=/session/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
 }
-check "it reaches the session's sockets" jexec leaky test -S /var/run/session/wayland-0
-control=/var/run/session/hikaru-wayland-0.sock
+check "it reaches the session's sockets" jexec leaky test -S /session/wayland-0
+control=/session/hikaru-wayland-0.sock
 check "but not the control of the session, as the same user" not as_leaky hikaructl --socket $control security
 check "the log says so" logged 'refused the control socket to process'
 as_leaky foot --title hidden sleep 900 > /root/leaky-foot.log 2>&1 &
@@ -349,19 +349,13 @@ check "and agrees with the socket" within 30 view_of guest again
 sysctl security.bsd.see_jail_proc=0
 jail -f /root/jail.conf -r leaky
 
-step "a guest over waypipe"
-in_session env WAYLAND_DISPLAY="$place/machine/wayland-0" waypipe --no-gpu --socket "$home/waypipe" client \
-    > /root/waypipe-client.log 2>&1 &
-within 10 test -S "$home/waypipe"
-in_session env WAYLAND_DISPLAY= waypipe --no-gpu --socket "$home/waypipe" server -- foot --title remote sleep 900 \
-    > /root/waypipe-server.log 2>&1 &
-check "its window has the frame of the guest" within 30 view_of machine remote
-tail -5 /root/waypipe-client.log /root/waypipe-server.log
+step "a terminal for a guest"
+in_session env WAYLAND_DISPLAY="$place/machine/wayland-0" foot --title remote sleep 900 > /root/guest-foot.log 2>&1 &
+check "a program of the host has the frame of the guest it shows" within 30 view_of machine remote
 in_session hikaructl jails
 in_session hikaructl views
 jexec guest pkill foot
 jexec guest pkill firefox
-pkill waypipe
 pkill -u "$user" -f 'title remote'
 check "all of them are gone again" within 20 sh -c \
     "! su -m $user -c '$bin/hikaructl --socket $socket views' | grep -q 'jail=[a-z]'"
