@@ -153,3 +153,39 @@ jobs:
             sh .github/ci/annotate-failure.sh "FreeBSD seat exit $status" freebsd-seat.log 10500
             exit 1
           fi
+
+  linux-drm:
+    # A DRM device without a monitor (vkms) and a keyboard made of software:
+    # the only job where Hikaru drives an output through the kernel.
+    name: Linux DRM session (vkms)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load a virtual GPU and virtual input
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+          ls /dev/dri 2>/dev/null | sort > cards.before || true
+          sudo modprobe vkms
+          sudo modprobe uinput
+          sudo udevadm settle
+          ls /dev/dri | sort > cards.after
+          card=$(comm -13 cards.before cards.after | grep '^card' | head -n 1)
+          test -n "$card"
+          echo "card=/dev/dri/$card" >> "$GITHUB_ENV"
+          uname -r
+          ls -l /dev/dri /dev/uinput /dev/tty0 /dev/tty2 /dev/tty3
+      - name: Run a session on it
+        run: |
+          status=0
+          docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro \
+            -v "$PWD:/src" -w /src archlinux:base sh .github/ci/linux-drm.sh "$card" \
+            > linux-drm.log 2>&1 || status=$?
+          cat linux-drm.log
+          if [ "$status" != 0 ]; then
+            grep '^FAILED' linux-drm.log > failed-checks.log || true
+            sh .github/ci/annotate-failure.sh "Linux DRM: failed checks" failed-checks.log 3500
+            sh .github/ci/annotate-failure.sh "Linux DRM exit $status" linux-drm.log 10500
+            exit 1
+          fi
