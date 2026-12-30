@@ -3,6 +3,7 @@
 #include <assert.h>
 #include "hikaru_evdev.h"
 #include <ftw.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,8 +108,16 @@ void session_type_super(struct session *session, uint32_t keycode) {
     session_key(session, KEY_LEFTMETA, false);
 }
 
+void session_type_super_ctrl(struct session *session, uint32_t keycode) {
+    session_key(session, KEY_LEFTCTRL, true);
+    session_type_super(session, keycode);
+    session_key(session, KEY_LEFTCTRL, false);
+}
+
 void session_start(struct session *session, const char *config, int width, int height) {
     memset(session, 0, sizeof(*session));
+    /* As in hikaru_runtime.c. */
+    signal(SIGPIPE, SIG_IGN);
     snprintf(session->directory, sizeof(session->directory), "/tmp/hikaru-scene-XXXXXX");
     assert(mkdtemp(session->directory) != NULL && setenv("XDG_RUNTIME_DIR", session->directory, 1) == 0);
     assert(setenv("XDG_STATE_HOME", session->directory, 1) == 0);

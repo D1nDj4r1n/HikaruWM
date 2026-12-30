@@ -360,6 +360,8 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_LOCK = 1 << 8,
     HIKARU_CHANGE_MODE = 1 << 9,
     HIKARU_CHANGE_RELOAD = 1 << 10,
+    /* Something about state.carry. */
+    HIKARU_CHANGE_CARRY = 1 << 11,
     HIKARU_CHANGE_LOCKER = 1 << 12,
     HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
     HIKARU_CHANGE_MARKS = 1 << 14,
@@ -388,6 +390,30 @@ struct hikaru_clipboard {
     char jail[HIKARU_NAME_LEN];
     /* A client from there, or one of the above. */
     int owner[HIKARU_SELECTION_COUNT];
+};
+
+/* A text on its way from the clipboard of one place into that of another. It
+ * takes a key at each end, so nothing gets across that the user did not send,
+ * and Hikaru reads it at the first one: what the program copies later is not
+ * in it. The text itself is not in Core. */
+enum hikaru_carry_phase {
+    HIKARU_CARRY_NONE,
+    /* The program that copied it is asked for it. */
+    HIKARU_CARRY_TAKING,
+    HIKARU_CARRY_TAKEN,
+    /* It is in the other clipboard now, and carried no more. */
+    HIKARU_CARRY_GIVEN
+};
+
+struct hikaru_carry {
+    enum hikaru_carry_phase phase;
+    /* Another one with each take. */
+    unsigned number;
+    /* Jails, or empty: this system. */
+    char from[HIKARU_NAME_LEN];
+    char to[HIKARU_NAME_LEN];
+    /* In characters, for the user to compare with what they copied. */
+    int length;
 };
 
 struct hikaru_change_set {
@@ -531,7 +557,10 @@ enum hikaru_action_type {
     HIKARU_ACTION_WORKSPACE_PREVIOUS,
     HIKARU_ACTION_GROUP_NEXT,
     HIKARU_ACTION_GROUP_ONLY,
-    HIKARU_ACTION_GROUP_CONSUME
+    HIKARU_ACTION_GROUP_CONSUME,
+    /* The target is the client that has the keyboard. */
+    HIKARU_ACTION_CLIPBOARD_TAKE,
+    HIKARU_ACTION_CLIPBOARD_GIVE
 };
 
 /* Classified from a completed swipe. Pinch and hold use the later values. */
@@ -641,6 +670,7 @@ typedef struct hikaru_state {
     enum hikaru_blur blur;
     struct hikaru_clipboard clipboards[HIKARU_MAX_CLIENTS];
     int clipboard_count;
+    struct hikaru_carry carry;
     enum hikaru_input_mode mode;
     int mode_target;
     enum hikaru_lock_phase lock;
@@ -754,6 +784,8 @@ bool hikaru_state_keep_selection(struct hikaru_state *state, enum hikaru_selecti
 /* The client whose copy is pasted there, or HIKARU_SELECTION_NONE or _KEPT. */
 int hikaru_state_selection_owner(const struct hikaru_state *state, enum hikaru_selection selection,
     const char *jail);
+/* The text that a take has asked for is this long, or 0: it did not come. */
+bool hikaru_state_carry_taken(struct hikaru_state *state, int length, struct hikaru_change_set *changes);
 /* The jail of the window in focus, or NULL. */
 const char *hikaru_state_focus_jail(const struct hikaru_state *state);
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,

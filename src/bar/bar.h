@@ -57,6 +57,11 @@ struct bar_model {
     char jail[BAR_NAME_LEN];
     uint32_t jail_color;
     int arrange;       /* 0 tiled, 1 floating, 2 maximized, 3 fullscreen */
+    /* A text that the user carries from one clipboard to another: its length,
+     * 0 for none, the jail it is from, empty for this system, and the color. */
+    int carry_length;
+    char carry_from[BAR_NAME_LEN];
+    uint32_t carry_color;
     enum bar_link link;
     char address[64];
     enum bar_zfs_health zfs;

@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "hikaru_evdev.h"
 #include "scene_client.h"
 #include "scene_session.h"
 
@@ -122,6 +123,14 @@ static void wait_for_owner(const struct session *session, enum hikaru_selection 
     }
 }
 
+static void wait_for_carry(const struct session *session, enum hikaru_carry_phase phase) {
+    const time_t deadline = time(NULL) + 10;
+    while (session->core.carry.phase != phase) {
+        assert(time(NULL) < deadline);
+        clients_turn();
+    }
+}
+
 /* The first window to appear after this one. X11 programs also have some that
  * never do. */
 static int wait_for_view(const struct session *session, int last) {
@@ -209,6 +218,20 @@ int main(void) {
     focus(&session, x11_view);
     EXPECT_X11_PASTE("clipboard", "from the editor");
 
+    /* Two keys carry a text between X11 and the jail, both ways. */
+    session_type_super_ctrl(&session, KEY_C);
+    wait_for_carry(&session, HIKARU_CARRY_TAKEN);
+    focus(&session, browser.view);
+    session_type_super_ctrl(&session, KEY_V);
+    assert(client_sync(browser.client));
+    EXPECT_PASTE(browser, COPIED, "from the editor");
+    client_copy(browser.client, COPIED, "browser");
+    session_type_super_ctrl(&session, KEY_C);
+    wait_for_carry(&session, HIKARU_CARRY_TAKEN);
+    focus(&session, x11_view);
+    session_type_super_ctrl(&session, KEY_V);
+    EXPECT_X11_PASTE("clipboard", "browser");
+
     /* A picture is only good as long as no jail gets the keyboard. */
     x11_copy("clipboard", "image/png", "not really");
     wait_for_owner(&session, HIKARU_SELECTION_CLIPBOARD, x11);
@@ -224,14 +247,14 @@ int main(void) {
      * not get there. */
     focus(&session, x11_view);
     hikaru_shell_enter_keyboard(&session.shell, hikaru_shell_view_surface(&session.shell, browser.view));
-    x11_copy("clipboard", "UTF8_STRING", "astray");
-    x11_copy("primary", "UTF8_STRING", "astray");
+    x11_copy("clipboard", "text/astray", "astray");
+    x11_copy("primary", "text/astray", "astray");
     for (int turn = 0; turn < 100; ++turn) {
         clients_turn();
     }
     EXPECT_PASTE(browser, COPIED, "browser");
     EXPECT_PASTE(browser, MARKED, "browser");
-    assert(strstr(client_ever_offered(browser.client), "UTF8_STRING") == NULL && hikaru_state_is_valid(&session.core));
+    assert(strstr(client_ever_offered(browser.client), "text/astray") == NULL && hikaru_state_is_valid(&session.core));
     assert(hikaru_state_selection_owner(&session.core, HIKARU_SELECTION_CLIPBOARD, NULL) == HIKARU_SELECTION_NONE);
 
     /* The X server may go at any time. */

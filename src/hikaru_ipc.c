@@ -160,17 +160,28 @@ static const char *ipc_token(char *buffer, const char *source, size_t source_siz
     return buffer;
 }
 
-/* The jail and the color of its frame at the end of a line; empty for this
- * system. */
-static void jail_fields(char out[HIKARU_NAME_LEN * 3 + 32], const hikaru_state *core, const char *jail, bool redact) {
+/* A jail and the color of its frame at the end of a line, as NAME= and
+ * NAME_color=, or both empty: this system. */
+static void jail_fields(char out[HIKARU_NAME_LEN * 3 + 64], const char *name, const hikaru_state *core,
+        const char *jail, bool redact) {
     char token[HIKARU_NAME_LEN * 3 + 1];
-    if (jail == NULL) {
-        snprintf(out, HIKARU_NAME_LEN * 3 + 32, "jail= jail_color=");
+    if (jail == NULL || jail[0] == '\0') {
+        snprintf(out, HIKARU_NAME_LEN * 3 + 64, "%s= %s_color=", name, name);
         return;
     }
     const struct hikaru_color color = hikaru_state_jail_color(core, jail);
-    snprintf(out, HIKARU_NAME_LEN * 3 + 32, "jail=%s jail_color=%02x%02x%02x",
-        ipc_token(token, jail, HIKARU_NAME_LEN, redact), color.r, color.g, color.b);
+    snprintf(out, HIKARU_NAME_LEN * 3 + 64, "%s=%s %s_color=%02x%02x%02x", name,
+        ipc_token(token, jail, HIKARU_NAME_LEN, redact), name, color.r, color.g, color.b);
+}
+
+static const char *carry_name(enum hikaru_carry_phase phase) {
+    switch (phase) {
+    case HIKARU_CARRY_NONE: return "none";
+    case HIKARU_CARRY_TAKING: return "taking";
+    case HIKARU_CARRY_TAKEN: return "taken";
+    case HIKARU_CARRY_GIVEN: return "given";
+    }
+    return "unknown";
 }
 
 static bool ipc_parse_count(const char *text, int minimum, int maximum, int *value) {
@@ -433,13 +444,18 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("OK subscribed\n");
         return (int)used | HIKARU_IPC_FLAG_SUBSCRIBE;
     } else if (strcmp(command, "state") == 0) {
+        char from[HIKARU_NAME_LEN * 3 + 64];
+        jail_fields(from, "carry_from", core, core->carry.from, redact);
         APPEND("name=Hikaru valid=%d lock=%s mode=%s clients=%d surfaces=%d views=%d "
-            "outputs=%d workspaces=%d sheets=%d groups=%d marks=%d selection=%d primary=%d\nOK\n",
+            "outputs=%d workspaces=%d sheets=%d groups=%d marks=%d selection=%d primary=%d "
+            "carry=%s carry_length=%d %s\nOK\n",
             hikaru_state_is_valid(core), lock_name(core->lock), mode_name(core->mode),
             core->client_count, core->surface_count, core->view_count, core->output_count,
             core->workspace_count, core->sheet_count, core->group_count, core->mark_count,
             hikaru_state_selection_owner(core, HIKARU_SELECTION_CLIPBOARD, hikaru_state_focus_jail(core)),
-            hikaru_state_selection_owner(core, HIKARU_SELECTION_PRIMARY, hikaru_state_focus_jail(core)));
+            hikaru_state_selection_owner(core, HIKARU_SELECTION_PRIMARY, hikaru_state_focus_jail(core)),
+            /* It could be a password: a report for others has no length. */
+            carry_name(core->carry.phase), redact ? 0 : core->carry.length, from);
     } else if (strcmp(command, "outputs") == 0) {
         for (int index = 0; index < core->output_count; ++index) {
             const struct hikaru_output *output = &core->outputs[index];
@@ -506,8 +522,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             else if (view->content_type == 3) content = "game";
             const int scanout_candidate = (view->content_type == 2 || view->content_type == 3) &&
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
-            char jail[HIKARU_NAME_LEN * 3 + 32];
-            jail_fields(jail, core, hikaru_state_view_jail(core, view->id), redact);
+            char jail[HIKARU_NAME_LEN * 3 + 64];
+            jail_fields(jail, "jail", core, hikaru_state_view_jail(core, view->id), redact);
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
                 "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d scratch_member=%d %s\n",
                 view->id, ipc_token(token, view->title, sizeof(view->title), redact),
@@ -558,8 +574,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("OK\n");
     } else if (strcmp(command, "clients") == 0) {
         for (int index = 0; index < core->client_count; ++index) {
-            char jail[HIKARU_NAME_LEN * 3 + 32];
-            jail_fields(jail, core, hikaru_state_client_jail(core, core->clients[index].id), redact);
+            char jail[HIKARU_NAME_LEN * 3 + 64];
+            jail_fields(jail, "jail", core, hikaru_state_client_jail(core, core->clients[index].id), redact);
             APPEND("client id=%d phase=%s %s\n",
                 core->clients[index].id, client_phase_name(core->clients[index].phase), jail);
         }
@@ -568,7 +584,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         for (int index = 0; index < core->jail_count; ++index) {
             const char *name = core->jails[index].name;
             const char *path = hikaru_jails_path(shell != NULL ? shell->jails : NULL, name);
-            char fields[HIKARU_NAME_LEN * 3 + 32];
+            char fields[HIKARU_NAME_LEN * 3 + 64];
             int clients = 0, views = 0;
             for (int other = 0; other < core->client_count; ++other) {
                 const char *jail = hikaru_state_client_jail(core, core->clients[other].id);
@@ -578,7 +594,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                 const char *jail = hikaru_state_view_jail(core, core->views[other].id);
                 views += jail != NULL && strcmp(jail, name) == 0 ? 1 : 0;
             }
-            jail_fields(fields, core, name, redact);
+            jail_fields(fields, "jail", core, name, redact);
             APPEND("%s clients=%d views=%d socket=%s\n", fields, clients, views,
                 path != NULL ? ipc_token(token, path, strlen(path), redact) : "");
         }

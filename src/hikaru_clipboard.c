@@ -1,5 +1,6 @@
-/* The clipboards of this system and of each jail (ADR 0032). Core knows whose
- * copy is pasted where; the copies themselves are here.
+/* The clipboards of this system and of each jail (ADR 0032), and the text that
+ * the user carries from one to another. Core knows whose copy is pasted where;
+ * the copies themselves are here.
  *
  * wlroots has one clipboard and one primary selection, those of the seat, and
  * offers them to the client that has the keyboard. So the seat has the ones of
@@ -95,6 +96,11 @@ struct hikaru_clipboards {
     struct stand_in *stand_ins[HIKARU_SELECTION_COUNT];
     bool setting_seat;
     struct hikaru_text_senders senders;
+    /* The text of Core's carry with this number, or the program that is asked
+     * for it. */
+    struct hikaru_text *carried;
+    struct hikaru_text_receiver *taking;
+    unsigned carry_number;
     struct wl_listener copy_request;
     struct wl_listener mark_request;
     struct wl_listener marked;
@@ -123,8 +129,7 @@ static const char *place_of(struct hikaru_shell_adapter *shell, struct wl_client
 
 /* ---- what the seat has ---- */
 
-static void stand_in_send(struct stand_in *stand_in, const char *type, int fd) {
-    struct copy *copy = stand_in->copy;
+static void copy_send(struct copy *copy, const char *type, int fd) {
     if (copy->text != NULL) {
         hikaru_text_send(&copy->all->senders, copy->text, fd);
     } else {
@@ -141,7 +146,7 @@ static void stand_in_free(struct stand_in *stand_in) {
 
 static void stand_in_copied_send(struct wlr_data_source *source, const char *type, int32_t fd) {
     struct stand_in *stand_in = wl_container_of(source, stand_in, base.copied);
-    stand_in_send(stand_in, type, fd);
+    copy_send(stand_in->copy, type, fd);
 }
 
 static void stand_in_copied_destroy(struct wlr_data_source *source) {
@@ -155,7 +160,7 @@ static const struct wlr_data_source_impl stand_in_copied = {
 
 static void stand_in_marked_send(struct wlr_primary_selection_source *source, const char *type, int fd) {
     struct stand_in *stand_in = wl_container_of(source, stand_in, base.marked);
-    stand_in_send(stand_in, type, fd);
+    copy_send(stand_in->copy, type, fd);
 }
 
 static void stand_in_marked_destroy(struct wlr_primary_selection_source *source) {
@@ -511,6 +516,75 @@ static void handle_marked(struct wl_listener *listener, void *data) {
     }
 }
 
+/* ---- the text that the user carries ---- */
+
+static void handle_text_taken(void *data, struct hikaru_text *text, const char *problem) {
+    struct hikaru_clipboards *all = data;
+    hikaru_state *core = all->shell->core;
+    struct hikaru_change_set changes = {0};
+    const char *from = core->carry.from;
+    fprintf(stderr, "Hikaru: took %s from the clipboard of %s%s%s%s\n", text != NULL ? "a text" : "nothing",
+        from[0] != '\0' ? "jail " : "this system", from, text != NULL ? "" : ": ", text != NULL ? "" : problem);
+    all->taking = NULL;
+    all->carried = text;
+    hikaru_state_carry_taken(core, text != NULL ? hikaru_text_length(text) : 0, &changes);
+    hikaru_shell_reconcile(all->shell, &changes);
+}
+
+/* Asks for the text now. What the program copies later is not carried. */
+static void start_taking(struct hikaru_clipboards *all) {
+    hikaru_state *core = all->shell->core;
+    struct copy *copy = find_copy(all, HIKARU_SELECTION_CLIPBOARD, core->carry.from);
+    const char *type = NULL;
+    int fd;
+    if (copy != NULL && copy->text != NULL) {
+        type = text_types[0];
+    } else if (copy != NULL && source_exists(copy->source)) {
+        type = source_text_type(copy->source);
+    }
+    if (type != NULL) {
+        all->taking = hikaru_text_receive(all->senders.loop, ANSWER_MS, &fd, handle_text_taken, all);
+    }
+    if (all->taking != NULL) {
+        copy_send(copy, type, fd);
+    } else {
+        struct hikaru_change_set changes;
+        fprintf(stderr, "Hikaru: took nothing: what is copied there is not text\n");
+        hikaru_state_carry_taken(core, 0, &changes);
+    }
+}
+
+static void forget_carried(struct hikaru_clipboards *all) {
+    hikaru_text_receive_cancel(all->taking);
+    all->taking = NULL;
+    hikaru_text_let_go(all->carried);
+    all->carried = NULL;
+}
+
+/* Does with the text what Core says about it. */
+static void follow_carry(struct hikaru_clipboards *all) {
+    const struct hikaru_carry *carry = &all->shell->core->carry;
+    if (carry->phase == HIKARU_CARRY_GIVEN && all->carried != NULL) {
+        struct copy *copy = copy_new(all, HIKARU_SELECTION_CLIPBOARD, carry->to,
+            wl_display_get_serial(all->shell->display));
+        if (copy != NULL) {
+            copy->text = hikaru_text_hold(all->carried);
+        } else {
+            hikaru_state_clear_selection(all->shell->core, HIKARU_SELECTION_CLIPBOARD, carry->to);
+        }
+        put_copy(all, HIKARU_SELECTION_CLIPBOARD, carry->to, copy);
+        fprintf(stderr, "Hikaru: gave it to %s%s\n", carry->to[0] != '\0' ? "jail " : "this system", carry->to);
+        forget_carried(all);
+    }
+    if (carry->phase == HIKARU_CARRY_NONE || carry->number != all->carry_number) {
+        forget_carried(all);
+    }
+    if (carry->phase == HIKARU_CARRY_TAKING && carry->number != all->carry_number) {
+        start_taking(all);
+    }
+    all->carry_number = carry->number;
+}
+
 /* ---- the adapter ---- */
 
 void hikaru_clipboards_reconcile(struct hikaru_shell_adapter *adapter) {
@@ -521,6 +595,7 @@ void hikaru_clipboards_reconcile(struct hikaru_shell_adapter *adapter) {
             put_copy(all, copy->selection, copy->jail, NULL);
         }
     }
+    follow_carry(all);
 }
 
 bool hikaru_clipboards_init(struct hikaru_shell_adapter *adapter) {
@@ -553,6 +628,7 @@ void hikaru_clipboards_finish(struct hikaru_shell_adapter *adapter) {
     wl_list_remove(&all->copy_request.link);
     wl_list_remove(&all->mark_request.link);
     wl_list_remove(&all->marked.link);
+    forget_carried(all);
     hikaru_text_senders_finish(&all->senders);
     free(all);
     adapter->clipboards = NULL;

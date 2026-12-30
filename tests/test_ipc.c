@@ -57,6 +57,24 @@ static void test_ipc_commands(void) {
     assert((result & ~HIKARU_IPC_FLAG_MASK) == (int)strlen(reply));
     assert((result & ~HIKARU_IPC_FLAG_MASK) < 64);
     assert(state.lock == HIKARU_LOCK_NORMAL);
+    /* A text that the user carries: from where and how long it is, but not for
+     * others. Only a key moves it, not a program that asks here. */
+    assert(hikaru_ipc_handle_command(&state, NULL, NULL, "state", reply, sizeof(reply)) > 0);
+    assert(strstr(reply, " primary=-1 carry=none carry_length=0 carry_from= carry_from_color=\nOK\n") != NULL);
+    state.jails[0] = (struct hikaru_jail){ .name = "a b", .color = {0x5f, 0x87, 0xaf} };
+    state.jail_count = 1;
+    state.carry = (struct hikaru_carry){ .phase = HIKARU_CARRY_TAKEN, .from = "a b", .length = 42 };
+    assert(hikaru_ipc_handle_command(&state, NULL, NULL, "state", reply, sizeof(reply)) > 0);
+    assert(strstr(reply, " carry=taken carry_length=42 carry_from=a%20b carry_from_color=5f87af\nOK\n") != NULL);
+    assert(hikaru_ipc_handle_command(&state, NULL, NULL, "redacted state", reply, sizeof(reply)) > 0);
+    assert(strstr(reply, " carry=taken carry_length=0 carry_from=[redacted] ") != NULL);
+    const char *const by_key[] = { "action clipboard-take", "action clipboard-give" };
+    for (int index = 0; index < 2; ++index) {
+        result = hikaru_ipc_handle_command(&state, NULL, NULL, by_key[index], reply, sizeof(reply));
+        assert(result > 0 && strstr(reply, "ERR unknown-action") != NULL && state.carry.phase == HIKARU_CARRY_TAKEN);
+    }
+    state.carry = (struct hikaru_carry){0};
+    state.jail_count = 0;
     result = hikaru_ipc_handle_command(&state, NULL, NULL, "not-a-command", reply, sizeof(reply));
     assert(result > 0 && strstr(reply, "ERR") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "state", reply, 4) < 0);

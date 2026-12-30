@@ -441,6 +441,33 @@ static void draw_initial(struct canvas *canvas, struct bar_fonts *fonts, const c
     draw_text(canvas, fonts->bold, letter, cx - w / 2, centred_baseline(fonts->bold, cy), rgb, 0);
 }
 
+/* The name of a jail in its color. Returns its width. */
+static int draw_jail(struct canvas *canvas, struct bar_fonts *fonts, const char *name, uint32_t rgb, int x, int cy) {
+    const int s = canvas->s;
+    const unsigned light = ((rgb >> 16) & 0xff) * 299 + ((rgb >> 8) & 0xff) * 587 + (rgb & 0xff) * 114;
+    const int text = text_width(fonts->small_bold, name, 0, NULL);
+    fill_rounded(canvas, x, cy - 10 * s, text + 14 * s, 20 * s, 5 * s, rgb, 1);
+    draw_text(canvas, fonts->small_bold, name, x + 7 * s, centred_baseline(fonts->small_bold, cy),
+        light > 128000 ? C_INK : C_PAPER, 0);
+    return text + 14 * s;
+}
+
+/* The text that the user carries to another clipboard: where it is from, and
+ * its length, which should be that of what they copied. Returns its width. */
+static int draw_carry(struct canvas *canvas, const struct bar_model *model, struct bar_fonts *fonts, int x0, int cy) {
+    const int s = canvas->s;
+    int x = x0 + 6 * s;
+    draw_icon(canvas, BAR_ICON_CARRY, ICON - 2, x + ICON / 2 * s, cy, C_PAPER, 1);
+    x += ICON * s + 6 * s;
+    if (model->carry_from[0] != '\0') {
+        x += draw_jail(canvas, fonts, model->carry_from, model->carry_color, x, cy) + 7 * s;
+    }
+    char length[16];
+    snprintf(length, sizeof(length), model->carry_length < 10000 ? "%d" : "%dk",
+        model->carry_length < 10000 ? model->carry_length : model->carry_length / 1000);
+    return x + draw_text(canvas, fonts->small, length, x, centred_baseline(fonts->small, cy), C_SILVER, 0) + 4 * s - x0;
+}
+
 /* The left island from x0; returns its width. */
 static int draw_left(struct canvas *canvas, const struct bar_model *model, struct bar_fonts *fonts, int x0) {
     const int s = canvas->s;
@@ -520,20 +547,10 @@ static int draw_left(struct canvas *canvas, const struct bar_model *model, struc
         draw_icon(canvas, mode_icon(model->mode), ICON - 2, x + 19 * s, cy, C_PAPER, 1);
         x += 38 * s;
     }
+    if (model->carry_length > 0) {
+        x += draw_carry(canvas, model, fonts, x, cy);
+    }
     return x + 8 * s - x0;
-}
-
-/* The jail that the window is from, in the color of its frame, before the
- * title: the title is the program's own word. Returns its width. */
-static int draw_jail(struct canvas *canvas, const struct bar_model *model, struct bar_fonts *fonts, int x, int cy) {
-    const int s = canvas->s;
-    const uint32_t rgb = model->jail_color;
-    const unsigned light = ((rgb >> 16) & 0xff) * 299 + ((rgb >> 8) & 0xff) * 587 + (rgb & 0xff) * 114;
-    const int text = text_width(fonts->small_bold, model->jail, 0, NULL);
-    fill_rounded(canvas, x, cy - 10 * s, text + 14 * s, 20 * s, 5 * s, rgb, 1);
-    draw_text(canvas, fonts->small_bold, model->jail, x + 7 * s, centred_baseline(fonts->small_bold, cy),
-        light > 128000 ? C_INK : C_PAPER, 0);
-    return text + 14 * s;
 }
 
 /* The centre island, centred on the output; returns its width. */
@@ -560,7 +577,9 @@ static int draw_centre(struct canvas *canvas, const struct bar_model *model, str
     x += s + 11 * s;
     int room = 820 * s;
     if (model->jail[0] != '\0') {
-        const int label = draw_jail(canvas, model, fonts, x, cy) + 10 * s;
+        /* Where the window is from, before the title: the title is the
+         * program's own word. */
+        const int label = draw_jail(canvas, fonts, model->jail, model->jail_color, x, cy) + 10 * s;
         x += label;
         room -= label;
     }

@@ -60,6 +60,10 @@ static void test_defaults_and_parse(void) {
     assert(config.night_light_temperature == 4000);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
     assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_MOVE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_c, &action));
+    assert(action.type == HIKARU_ACTION_CLIPBOARD_TAKE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_v, &action));
+    assert(action.type == HIKARU_ACTION_CLIPBOARD_GIVE);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));

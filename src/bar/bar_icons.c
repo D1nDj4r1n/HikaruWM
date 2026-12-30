@@ -112,6 +112,14 @@ static const struct shape notes[] = {
     END
 };
 
+/* A clipboard, and an arrow: its text goes elsewhere. */
+static const struct shape carry[] = {
+    FRAME(4.5, 4.5, 15, 17, 2.5),
+    CUT_BOX(7, 1, 10, 6.5, 1.5), BOX(8.5, 2.5, 7, 4, 1.5),
+    LINE(8, 14, 15.5, 14), LINE(12.5, 11, 15.5, 14), LINE(15.5, 14, 12.5, 17),
+    END
+};
+
 static const struct shape ghost[] = {
     DISC(12, 10, 7.5),
     BOX(4.5, 10, 15, 9, 0),
@@ -293,6 +301,7 @@ static const struct shape *const icons[BAR_ICON_COUNT] = {
     [BAR_ICON_GAME] = game,
     [BAR_ICON_NOTES] = notes,
     [BAR_ICON_GHOST] = ghost,
+    [BAR_ICON_CARRY] = carry,
     [BAR_ICON_MOVE] = move,
     [BAR_ICON_RESIZE] = resize,
     [BAR_ICON_MARK] = mark,

@@ -283,6 +283,15 @@ static void warn_command(const char *path, const char *role, const struct hikaru
 /* hikaru --check [FILE]: validate the file the session would read, or FILE,
  * the way startup does, without opening a display or any device. Missing
  * programs are warnings: the session still starts and logs a failed launch. */
+static bool has_key_for(const struct hikaru_config *config, enum hikaru_action_type type) {
+    for (int index = 0; index < config->binding_count; ++index) {
+        if (config->bindings[index].action == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int check_configuration(const char *file) {
     static struct hikaru_config config;
     static hikaru_state core;
@@ -349,6 +358,11 @@ static int check_configuration(const char *file) {
         printf("%s: windows from jail %s have a frame in #%02x%02x%02x; its socket is in %s\n", path, jail->name,
             jail->color.r, jail->color.g, jail->color.b,
             hikaru_jail_directory(jail->name, directory, sizeof(directory)) ? directory : "no directory: HOME is not set");
+    }
+    if (config.jail_count > 0 && !(has_key_for(&config, HIKARU_ACTION_CLIPBOARD_TAKE) &&
+            has_key_for(&config, HIKARU_ACTION_CLIPBOARD_GIVE))) {
+        fprintf(stderr, "%s: warning: each jail has a clipboard of its own, and no keys carry text to the others; "
+            "bind clipboard-take and clipboard-give\n", path);
     }
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;

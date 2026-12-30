@@ -20,6 +20,7 @@ enum bar_icon {
     BAR_ICON_GAME,
     BAR_ICON_NOTES,
     BAR_ICON_GHOST,
+    BAR_ICON_CARRY,
     BAR_ICON_MOVE,
     BAR_ICON_RESIZE,
     BAR_ICON_MARK,

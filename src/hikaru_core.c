@@ -567,6 +567,11 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             }
         }
     }
+    if (state->carry.phase < HIKARU_CARRY_NONE || state->carry.phase > HIKARU_CARRY_GIVEN ||
+        (state->carry.phase == HIKARU_CARRY_TAKEN && state->carry.length <= 0) ||
+        (state->carry.phase != HIKARU_CARRY_NONE && state->lock != HIKARU_LOCK_NORMAL)) {
+        return false;
+    }
     for (int index = 0; index < state->surface_count; ++index) {
         const struct hikaru_surface_node *surface = &state->surfaces[index];
         struct hikaru_surface_tree tree;
@@ -1618,6 +1623,50 @@ bool hikaru_state_keep_selection(struct hikaru_state *state, enum hikaru_selecti
         return false;
     }
     hikaru_clipboard_set_owner(state, selection, jail != NULL ? jail : "", HIKARU_SELECTION_KEPT);
+    return true;
+}
+
+static bool hikaru_carry_take(struct hikaru_state *state, int client_id, struct hikaru_change_set *changes) {
+    const int index = hikaru_state_client_index_from_id(state, client_id);
+    if (index < 0) {
+        return false;
+    }
+    const char *jail = state->clients[index].jail;
+    const bool copied =
+        hikaru_state_selection_owner(state, HIKARU_SELECTION_CLIPBOARD, jail) != HIKARU_SELECTION_NONE;
+    if (!copied && state->carry.phase == HIKARU_CARRY_NONE) {
+        return false;
+    }
+    /* The one before is forgotten even if there is nothing now: to give that
+     * one instead would be a surprise. */
+    state->carry = (struct hikaru_carry){
+        .phase = copied ? HIKARU_CARRY_TAKING : HIKARU_CARRY_NONE, .number = state->carry.number + 1
+    };
+    hikaru_copy_name(state->carry.from, sizeof(state->carry.from), jail);
+    changes->flags = HIKARU_CHANGE_CARRY;
+    return true;
+}
+
+bool hikaru_state_carry_taken(struct hikaru_state *state, int length, struct hikaru_change_set *changes) {
+    if (state == NULL || changes == NULL || state->carry.phase != HIKARU_CARRY_TAKING) {
+        return false;
+    }
+    state->carry.phase = length > 0 ? HIKARU_CARRY_TAKEN : HIKARU_CARRY_NONE;
+    state->carry.length = length;
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_CARRY };
+    return true;
+}
+
+static bool hikaru_carry_give(struct hikaru_state *state, int client_id, struct hikaru_change_set *changes) {
+    const int index = hikaru_state_client_index_from_id(state, client_id);
+    if (index < 0 || state->carry.phase != HIKARU_CARRY_TAKEN ||
+        strcmp(state->clients[index].jail, state->carry.from) == 0) {
+        return false;
+    }
+    state->carry.phase = HIKARU_CARRY_GIVEN;
+    hikaru_copy_name(state->carry.to, sizeof(state->carry.to), state->clients[index].jail);
+    hikaru_clipboard_set_owner(state, HIKARU_SELECTION_CLIPBOARD, state->carry.to, HIKARU_SELECTION_KEPT);
+    changes->flags = HIKARU_CHANGE_CARRY | HIKARU_CHANGE_SELECTION;
     return true;
 }
 
@@ -3377,6 +3426,10 @@ bool hikaru_action_parse(const char *name, struct hikaru_action *action) {
     } else if (strcmp(name, "overview") == 0) {
         action->type = HIKARU_ACTION_MODE;
         action->target_id = HIKARU_MODE_OVERVIEW;
+    } else if (strcmp(name, "clipboard-take") == 0) {
+        action->type = HIKARU_ACTION_CLIPBOARD_TAKE;
+    } else if (strcmp(name, "clipboard-give") == 0) {
+        action->type = HIKARU_ACTION_CLIPBOARD_GIVE;
     } else if (strcmp(name, "scratchpad") == 0) {
         action->type = HIKARU_ACTION_SCRATCHPAD;
     } else if (strcmp(name, "layout-split") == 0) {
@@ -3652,6 +3705,12 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     if (action->type == HIKARU_ACTION_RELOAD) {
         changes->flags = HIKARU_CHANGE_RELOAD;
         return true;
+    }
+    if (action->type == HIKARU_ACTION_CLIPBOARD_TAKE) {
+        return hikaru_carry_take(state, action->target_id, changes);
+    }
+    if (action->type == HIKARU_ACTION_CLIPBOARD_GIVE) {
+        return hikaru_carry_give(state, action->target_id, changes);
     }
     if (action->type == HIKARU_ACTION_LOCK) {
         return hikaru_state_set_lock(state, HIKARU_LOCK_LOCKING, changes);
@@ -5308,6 +5367,7 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
             cancelled_grab = true;
         }
         state->lock = phase;
+        state->carry = (struct hikaru_carry){ .number = state->carry.number };
         state->security.session_contents_exposed = false;
         if (state->focus.view_index >= 0) {
             state->views[state->focus.view_index].focused = false;

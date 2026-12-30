@@ -41,6 +41,25 @@ static const char views_reply[] =
     "OK\n";
 
 /* The label of a window comes from Hikaru, and not from its title. */
+/* A text on its way from one clipboard to another. */
+static void test_carry(void) {
+    struct bar_model model = {0};
+#define CARRY(fields) \
+    bar_model_from_ipc(&model, "name=Hikaru valid=1 lock=normal mode=normal primary=-1 " fields "\nOK\n", "", "", "", "", "")
+    CARRY("carry=taken carry_length=42 carry_from=web%20%25 carry_from_color=5f87af");
+    assert(model.carry_length == 42 && strcmp(model.carry_from, "web %") == 0 && model.carry_color == 0x5f87af);
+    CARRY("carry=taken carry_length=7 carry_from= carry_from_color=");
+    assert(model.carry_length == 7 && model.carry_from[0] == '\0' && model.carry_color == 0);
+    /* Only while there is something to give. */
+    CARRY("carry=given carry_length=42 carry_from=web carry_from_color=5f87af");
+    assert(model.carry_length == 0 && model.carry_from[0] == '\0');
+    CARRY("carry=taking carry_length=0 carry_from=web carry_from_color=5f87af");
+    assert(model.carry_length == 0);
+    CARRY("");
+    assert(model.carry_length == 0);
+#undef CARRY
+}
+
 static void test_jail(void) {
     struct bar_model model;
     memset(&model, 0x5a, sizeof(model));
@@ -126,6 +145,7 @@ static void test_tools(void) {
 int main(void) {
     test_ipc();
     test_jail();
+    test_carry();
     test_tools();
     return 0;
 }

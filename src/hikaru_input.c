@@ -176,9 +176,16 @@ void hikaru_input_launch_terminal(struct hikaru_input_adapter *adapter) {
     spawn_command(adapter, adapter->config != NULL ? &adapter->config->terminal_command : &fallback);
 }
 
-static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
+static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *requested) {
+    struct hikaru_action action = *requested;
     struct hikaru_change_set changes;
-    if (!hikaru_state_apply_action(adapter->shell->core, action, &changes)) {
+    if (action.type == HIKARU_ACTION_CLIPBOARD_TAKE || action.type == HIKARU_ACTION_CLIPBOARD_GIVE) {
+        /* The program that Ctrl+C and Ctrl+V go to, also if that is a menu of
+         * the desktop. */
+        const struct wlr_seat_client *focused = adapter->shell->seat->keyboard_state.focused_client;
+        action.target_id = focused != NULL ? hikaru_shell_client_id(adapter->shell, focused->client) : -1;
+    }
+    if (!hikaru_state_apply_action(adapter->shell->core, &action, &changes)) {
         return false;
     }
     hikaru_shell_reconcile(adapter->shell, &changes);

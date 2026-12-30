@@ -54,7 +54,24 @@ grep -qx "$root/warn.conf: OK" "$root/out"
 grep -q "terminal program 'hikaru-no-such-terminal' is not installed" "$root/err"
 grep -q "exec launcher program 'hikaru-no-such-launcher' is not installed" "$root/err"
 
+# Jails without a way to get text out of them, or into them, are pointed out.
+# Without bind lines the compiled keys apply, and the samples have both.
+printf 'terminal sh\nlocker sh\njail browser #5f87af\n' > "$root/jails.conf"
+check "$root/jails.conf"
+grep -q "windows from jail browser have a frame in #5f87af" "$root/out"
+if grep -q "clipboard" "$root/err"; then echo "--check missed the compiled keys"; exit 1; fi
+printf 'bind Super+Ctrl+c clipboard-take\n' >> "$root/jails.conf"
+check "$root/jails.conf"
+grep -q "bind clipboard-take and clipboard-give" "$root/err"
+printf 'bind Super+Ctrl+v clipboard-give\n' >> "$root/jails.conf"
+check "$root/jails.conf"
+if grep -q "clipboard" "$root/err"; then echo "--check missed the keys"; exit 1; fi
+
 # Both shipped samples pass (their programs may be missing here).
-check "$source_root/data/hikaru.conf"
-check "$source_root/data/hikaru.freebsd.conf"
+for sample in hikaru.conf hikaru.freebsd.conf; do
+    check "$source_root/data/$sample"
+    { cat "$source_root/data/$sample"; echo "jail browser #5f87af"; } > "$root/$sample"
+    check "$root/$sample"
+    if grep -q "clipboard" "$root/err"; then echo "$sample has no keys for the clipboards"; exit 1; fi
+done
 echo "hikaru --check passed"

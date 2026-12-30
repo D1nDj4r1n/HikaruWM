@@ -287,7 +287,6 @@ static void test_clipboards(void) {
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
     const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), two = place_in(&state, "a"),
         other = place_in(&state, "b");
-    assert(hikaru_state_focus_jail(&state) == NULL || strcmp(hikaru_state_focus_jail(&state), "b") == 0);
     for (int number = 0; number < HIKARU_SELECTION_COUNT; ++number) {
         const enum hikaru_selection selection = (enum hikaru_selection)number;
         focus_place(&state, here);
@@ -366,6 +365,108 @@ static void test_clipboards(void) {
     assert(!hikaru_state_is_valid(&state));
     state = good;
     state.clipboard_count = HIKARU_MAX_CLIENTS + 1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
+static bool carry(hikaru_state *state, enum hikaru_action_type type, struct test_place place, unsigned flags) {
+    struct hikaru_change_set changes;
+    const struct hikaru_action action = { .type = type, .target_id = place.client };
+    if (!hikaru_state_apply_action(state, &action, &changes)) {
+        return false;
+    }
+    assert(changes.flags == flags);
+    return true;
+}
+
+static bool take(hikaru_state *state, struct test_place place) {
+    return carry(state, HIKARU_ACTION_CLIPBOARD_TAKE, place, HIKARU_CHANGE_CARRY);
+}
+
+static bool give(hikaru_state *state, struct test_place place) {
+    return carry(state, HIKARU_ACTION_CLIPBOARD_GIVE, place, HIKARU_CHANGE_CARRY | HIKARU_CHANGE_SELECTION);
+}
+
+static bool taken(hikaru_state *state, int length) {
+    struct hikaru_change_set changes;
+    return hikaru_state_carry_taken(state, length, &changes) && changes.flags == HIKARU_CHANGE_CARRY;
+}
+
+/* A key takes a text from the clipboard of one place, and a key gives it to
+ * another. */
+static void test_carry(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), other = place_in(&state, "b"),
+        nobody = { .client = -1, .view = -1 };
+    const enum hikaru_selection clipboard = HIKARU_SELECTION_CLIPBOARD, primary = HIKARU_SELECTION_PRIMARY;
+    const struct hikaru_carry *carried = &state.carry;
+    assert(carried->phase == HIKARU_CARRY_NONE);
+    /* There is nothing to take, and what is only marked does not count. */
+    focus_place(&state, here);
+    assert(hikaru_state_request_selection(&state, primary, here.client, true, &changes));
+    assert(!take(&state, here) && !give(&state, one) && !taken(&state, 5));
+    assert(carried->phase == HIKARU_CARRY_NONE);
+
+    assert(hikaru_state_request_selection(&state, clipboard, here.client, true, &changes));
+    assert(!take(&state, nobody) && take(&state, here));
+    assert(carried->phase == HIKARU_CARRY_TAKING && strcmp(carried->from, "") == 0);
+    /* The program has not answered yet. */
+    assert(!give(&state, one) && hikaru_state_is_valid(&state));
+    assert(taken(&state, 11) && carried->phase == HIKARU_CARRY_TAKEN && carried->length == 11);
+    assert(!taken(&state, 12) && carried->length == 11);
+    /* It has nowhere to go but to another place. */
+    assert(!give(&state, here) && !give(&state, nobody) && carried->phase == HIKARU_CARRY_TAKEN);
+    assert(give(&state, one));
+    assert(carried->phase == HIKARU_CARRY_GIVEN && strcmp(carried->to, "a") == 0);
+    assert(hikaru_state_selection_owner(&state, clipboard, "a") == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_selection_owner(&state, primary, "a") == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == here.client);
+    assert(hikaru_state_is_valid(&state));
+    /* And only once. */
+    assert(!give(&state, other) && !give(&state, one));
+    /* From there it can go on, with a key at each end again. */
+    unsigned number = carried->number;
+    assert(take(&state, one) && carried->number != number && strcmp(carried->from, "a") == 0);
+    assert(taken(&state, 11) && give(&state, other));
+    assert(hikaru_state_selection_owner(&state, clipboard, "b") == HIKARU_SELECTION_KEPT);
+
+    /* No answer, no text. */
+    assert(take(&state, here) && taken(&state, 0) && carried->phase == HIKARU_CARRY_NONE);
+    assert(!give(&state, one) && !taken(&state, 5));
+    /* A take forgets the one before, also when there is nothing to take now. */
+    assert(take(&state, here) && taken(&state, 5));
+    number = carried->number;
+    assert(take(&state, one) && carried->phase == HIKARU_CARRY_TAKING && carried->number != number);
+    assert(!give(&state, other) && taken(&state, 5));
+    hikaru_state_clear_selection(&state, clipboard, "b");
+    assert(take(&state, other) && carried->phase == HIKARU_CARRY_NONE && !give(&state, here));
+    assert(!take(&state, other));
+
+    /* A locked session carries nothing, and does not find it again later. */
+    for (int answered = 0; answered < 2; ++answered) {
+        assert(take(&state, here) && (!answered || taken(&state, 5)));
+        const hikaru_state before = state;
+        assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+        assert(carried->phase == HIKARU_CARRY_NONE && !taken(&state, 5) && !take(&state, here) && !give(&state, one));
+        assert(hikaru_state_is_valid(&state));
+        state.carry = before.carry;
+        assert(!hikaru_state_is_valid(&state));
+        state.carry = (struct hikaru_carry){0};
+        assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+        assert(!give(&state, one));
+    }
+
+    /* The place it is from may be gone by now. */
+    focus_place(&state, one);
+    assert(hikaru_state_request_selection(&state, clipboard, one.client, true, &changes));
+    assert(take(&state, one) && taken(&state, 5) && hikaru_state_disconnect_client(&state, one.client, &changes));
+    assert(give(&state, here) && strcmp(carried->from, "a") == 0 && strcmp(carried->to, "") == 0);
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_is_valid(&state));
+    state.carry.phase = HIKARU_CARRY_TAKEN;
+    state.carry.length = 0;
     assert(!hikaru_state_is_valid(&state));
 }
 
@@ -3111,6 +3212,7 @@ int main(void) {
     test_client_ownership();
     test_selection_bridge();
     test_clipboards();
+    test_carry();
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();

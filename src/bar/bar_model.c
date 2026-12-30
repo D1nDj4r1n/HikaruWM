@@ -89,6 +89,13 @@ static bool starts_with(const char *line, const char *line_end, const char *pref
     return (size_t)(line_end - line) >= length && strncmp(line, prefix, length) == 0;
 }
 
+/* RRGGBB, or black. */
+static uint32_t field_color(const char *line, const char *line_end, const char *key) {
+    char color[8];
+    field_text(line, line_end, key, color, sizeof(color));
+    return (uint32_t)strtoul(color, NULL, 16) & 0xffffffu;
+}
+
 /* Calls each line of text (without its newline) in turn. */
 #define FOR_EACH_LINE(text, line, line_end) \
     for (const char *line = (text), *line_end = NULL; \
@@ -113,10 +120,20 @@ void bar_model_from_ipc(struct bar_model *model, const char *state, const char *
     model->jail[0] = '\0';
     model->jail_color = 0;
     model->arrange = 0;
+    model->carry_length = 0;
+    model->carry_from[0] = '\0';
+    model->carry_color = 0;
 
     FOR_EACH_LINE(state, line, end) {
         if (starts_with(line, end, "name=Hikaru")) {
             field_text(line, end, "mode", model->mode, sizeof(model->mode));
+            char carry[8];
+            field_text(line, end, "carry", carry, sizeof(carry));
+            if (strcmp(carry, "taken") == 0) {
+                model->carry_length = field_int(line, end, "carry_length", 0);
+                field_text(line, end, "carry_from", model->carry_from, sizeof(model->carry_from));
+                model->carry_color = field_color(line, end, "carry_from_color");
+            }
         }
     }
     int focused_sheet_global = -1;
@@ -171,9 +188,7 @@ void bar_model_from_ipc(struct bar_model *model, const char *state, const char *
             field_text(line, end, "title", model->title, sizeof(model->title));
             field_text(line, end, "app", model->app, sizeof(model->app));
             field_text(line, end, "jail", model->jail, sizeof(model->jail));
-            char color[8];
-            field_text(line, end, "jail_color", color, sizeof(color));
-            model->jail_color = (uint32_t)strtoul(color, NULL, 16) & 0xffffffu;
+            model->jail_color = field_color(line, end, "jail_color");
             model->arrange = field_int(line, end, "arrange", 0);
         }
         if (field_int(line, end, "scratch", 0) == 1) {

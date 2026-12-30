@@ -1,14 +1,17 @@
-/* Clipboards (ADR 0032): this system and each jail have one of their own, and
- * a program is never offered what was copied in another place. The clients
- * here run where Hikaru runs; a real jail is in the FreeBSD session test
- * (.github/ci/freebsd-seat.sh). */
+/* Clipboards (ADR 0032): this system and each jail have one of their own, a
+ * program is never offered what was copied in another place, and two keys carry
+ * a text from one place to another. The clients here run where Hikaru runs; a
+ * real jail is in the FreeBSD session test (.github/ci/freebsd-seat.sh). */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "hikaru_evdev.h"
+#include "hikaru_text.h"
 #include "scene_client.h"
 #include "scene_session.h"
 
@@ -344,6 +347,181 @@ static void test_many(struct session *session) {
     assert(session->core.clipboard_count == 0 && hikaru_state_is_valid(&session->core));
 }
 
+/* ---- a text that the user carries ---- */
+
+/* Super+Ctrl+C where the keyboard is, until the program has answered. */
+static enum hikaru_carry_phase take(struct session *session) {
+    session_type_super_ctrl(session, KEY_C);
+    const time_t deadline = time(NULL) + 10;
+    while (session->core.carry.phase == HIKARU_CARRY_TAKING) {
+        assert(time(NULL) < deadline);
+        clients_turn();
+    }
+    return session->core.carry.phase;
+}
+
+static void give(struct session *session, const struct program *program) {
+    focus(session, program);
+    session_type_super_ctrl(session, KEY_V);
+    assert(client_sync(program->client));
+}
+
+static void test_carrying(struct session *session) {
+    struct program editor = start(session, NULL), browser = start(session, "browser"), bank = start(session, "bank");
+    focus(session, &editor);
+    client_copy(editor.client, COPIED, "https://example.org/za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87");
+    const int keys = client_key_events(editor.client);
+    assert(take(session) == HIKARU_CARRY_TAKEN && session->core.carry.length == 26);
+    /* Nothing got to the program but Ctrl and Super themselves. */
+    assert(client_sync(editor.client) && client_key_events(editor.client) == keys + 4);
+    focus(session, &browser);
+    EXPECT_PASTE(browser.client, COPIED, NULL);
+    client_copy(browser.client, COPIED, "browser");
+    give(session, &browser);
+    assert(client_copy_replaced(browser.client, COPIED));
+    assert(strcmp(client_offered(browser.client, COPIED), "text/plain;charset=utf-8\nUTF8_STRING\ntext/plain\n") == 0);
+    for (int again = 0; again < 2; ++again) {
+        EXPECT_PASTE(browser.client, COPIED, "https://example.org/za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87");
+    }
+    EXPECT_PASTE(browser.client, MARKED, NULL);
+    /* Only there, and only once. The program that copied it keeps its copy. */
+    give(session, &bank);
+    EXPECT_PASTE(bank.client, COPIED, NULL);
+    focus(session, &editor);
+    assert(!client_copy_replaced(editor.client, COPIED) && strstr(client_offered(editor.client, COPIED), "UTF8") == NULL);
+
+    /* From a jail to this system. What it copied by the time of the key counts,
+     * without what a terminal would obey. */
+    focus(session, &browser);
+    client_copy(browser.client, COPIED, "echo \x1b[201~\r\nrm -rf ~\x9b\n");
+    assert(take(session) == HIKARU_CARRY_NONE);
+    client_copy(browser.client, COPIED, "echo \x1b[201~\r\nrm -rf ~\xc2\x9b\n");
+    assert(take(session) == HIKARU_CARRY_TAKEN);
+    client_copy(browser.client, COPIED, "something else");
+    /* In its own place there is nothing to give. */
+    session_type_super_ctrl(session, KEY_V);
+    assert(session->core.carry.phase == HIKARU_CARRY_TAKEN && client_sync(browser.client));
+    EXPECT_PASTE(browser.client, COPIED, "something else");
+    give(session, &editor);
+    EXPECT_PASTE(editor.client, COPIED, "echo [201~\nrm -rf ~\n");
+    /* And on into another jail: Hikaru has the text itself now. */
+    assert(take(session) == HIKARU_CARRY_TAKEN);
+    give(session, &bank);
+    EXPECT_PASTE(bank.client, COPIED, "echo [201~\nrm -rf ~\n");
+    /* What the user copies later takes its place. */
+    client_copy(bank.client, COPIED, "bank");
+    EXPECT_PASTE(bank.client, COPIED, "bank");
+    focus(session, &editor);
+    EXPECT_PASTE(editor.client, COPIED, "echo [201~\nrm -rf ~\n");
+
+    /* A program that pastes and closes its end takes nobody down. */
+    char *much = malloc(HIKARU_TEXT_LIMIT + 2);
+    assert(much != NULL);
+    memset(much, 'x', HIKARU_TEXT_LIMIT + 1);
+    much[HIKARU_TEXT_LIMIT + 1] = '\0';
+    focus(session, &browser);
+    client_copy(browser.client, COPIED, much);
+    assert(take(session) == HIKARU_CARRY_NONE);
+    much[HIKARU_TEXT_LIMIT] = '\0';
+    client_copy(browser.client, COPIED, much);
+    assert(take(session) == HIKARU_CARRY_TAKEN && session->core.carry.length == HIKARU_TEXT_LIMIT);
+    give(session, &editor);
+    assert(client_paste_and_leave(editor.client, COPIED));
+    EXPECT_PASTE(editor.client, COPIED, much);
+    free(much);
+
+    /* Pictures stay where they are, also when there was a text before. */
+    focus(session, &editor);
+    client_copy(editor.client, COPIED, "text");
+    assert(take(session) == HIKARU_CARRY_TAKEN);
+    client_copy_bytes(editor.client, COPIED, "image/svg+xml\ntext/html", "<svg/>", 6);
+    assert(take(session) == HIKARU_CARRY_NONE);
+    give(session, &bank);
+    EXPECT_PASTE(bank.client, COPIED, "bank");
+    /* The given text goes with the last program of the place. */
+    focus(session, &editor);
+    client_copy(editor.client, COPIED, "secret");
+    assert(take(session) == HIKARU_CARRY_TAKEN);
+    give(session, &bank);
+    stop(&bank);
+    bank = start(session, "bank");
+    focus(session, &bank);
+    EXPECT_PASTE(bank.client, COPIED, NULL);
+    stop(&editor);
+    stop(&browser);
+    stop(&bank);
+}
+
+/* Programs that do not answer, and things that come in between. */
+static void test_carrying_goes_wrong(struct session *session) {
+    struct program editor = start(session, NULL), browser = start(session, "browser");
+    struct client *desktop = client_connect(session->socket, session_pump, session);
+    assert(desktop != NULL);
+    focus(session, &editor);
+    client_copy(editor.client, COPIED, "here");
+    focus(session, &browser);
+    client_copy(browser.client, COPIED, "browser");
+    client_ignore_pastes(browser.client);
+    /* Nobody waits for it: another take goes first. */
+    session_type_super_ctrl(session, KEY_C);
+    assert(session->core.carry.phase == HIKARU_CARRY_TAKING);
+    session_type_super_ctrl(session, KEY_V);
+    assert(session->core.carry.phase == HIKARU_CARRY_TAKING);
+    focus(session, &editor);
+    assert(take(session) == HIKARU_CARRY_TAKEN && session->core.carry.from[0] == '\0');
+    /* After three seconds there is nothing to carry. */
+    focus(session, &browser);
+    const time_t before = time(NULL);
+    assert(take(session) == HIKARU_CARRY_NONE && time(NULL) - before >= 2);
+    give(session, &editor);
+    EXPECT_PASTE(editor.client, COPIED, "here");
+    /* It quits instead. */
+    focus(session, &browser);
+    session_type_super_ctrl(session, KEY_C);
+    stop(&browser);
+    assert(session->core.carry.phase != HIKARU_CARRY_TAKEN);
+    browser = start(session, "browser");
+
+    /* A menu of the desktop has the keyboard: Ctrl+V would go there. */
+    focus(session, &browser);
+    client_copy(browser.client, COPIED, "browser");
+    assert(take(session) == HIKARU_CARRY_TAKEN);
+    struct window *menu = window_panel(desktop, PANEL_MENU, 40, GREY);
+    assert(client_sync(desktop) && client_has_keyboard(desktop));
+    session_type_super_ctrl(session, KEY_V);
+    assert(client_sync(desktop));
+    EXPECT_PASTE(desktop, COPIED, "browser");
+    assert(take(session) == HIKARU_CARRY_TAKEN && session->core.carry.from[0] == '\0');
+    window_close(menu);
+    assert(client_sync(desktop) && client_sync(browser.client));
+
+    /* The lock forgets it, asked for or there already. */
+    for (int answered = 0; answered < 2; ++answered) {
+        focus(session, &editor);
+        client_copy(editor.client, COPIED, "here");
+        session_type_super_ctrl(session, KEY_C);
+        if (answered) assert(take(session) == HIKARU_CARRY_TAKEN);
+        client_lock(desktop);
+        client_cover(desktop, RED);
+        assert(session->core.carry.phase == HIKARU_CARRY_NONE);
+        session_type_super_ctrl(session, KEY_C);
+        assert(session->core.carry.phase == HIKARU_CARRY_NONE);
+        client_unlock(desktop);
+        give(session, &browser);
+        EXPECT_PASTE(browser.client, COPIED, "browser");
+    }
+
+    /* Nobody has the keyboard. */
+    window_close(editor.window);
+    window_close(browser.window);
+    session_type_super_ctrl(session, KEY_C);
+    session_type_super_ctrl(session, KEY_V);
+    assert(session->core.carry.phase == HIKARU_CARRY_NONE && hikaru_state_is_valid(&session->core));
+    client_disconnect(desktop);
+    stop(&editor);
+    stop(&browser);
+}
+
 int main(void) {
     static struct session session;
     alarm(55);
@@ -354,6 +532,8 @@ int main(void) {
     test_keyboard_elsewhere(&session);
     test_drags(&session);
     test_many(&session);
+    test_carrying(&session);
+    test_carrying_goes_wrong(&session);
     session_finish(&session);
     puts("Every place pasted what was copied there, and nothing else.");
     return 0;
