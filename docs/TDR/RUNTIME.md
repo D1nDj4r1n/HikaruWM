@@ -23,6 +23,10 @@ architecture document; it maps the existing C modules onto the product pipeline.
 Failure uses the same ordered teardown as SIGINT/SIGTERM. Runtime phases are
 STARTING, RUNNING, STOPPING, STOPPED.
 
+SIGPIPE is ignored. The program that pastes chooses the pipe, and when the text
+comes from X11 wlroots writes it: a pipe closed early is an error of that write
+and must not end the session. Programs that Hikaru starts get the default back.
+
 ## Semantic pipeline
 
 ```

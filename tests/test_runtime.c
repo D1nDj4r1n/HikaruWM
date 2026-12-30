@@ -1272,6 +1272,10 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     exercise_surfaces(display, &client, directory);
     exercise_xdg(display, &client, directory, output_count > 0);
     close(silent_ipc);
+    /* What the compositor gets when it writes to a program that has closed its
+     * end of a pipe, such as one that pastes from an X11 clipboard. */
+    assert(kill(child, SIGPIPE) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
     assert(surface != NULL);
     wl_surface_commit(surface);

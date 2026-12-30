@@ -385,6 +385,10 @@ int main(int argc, char **argv) {
     }
     /* Inherited DISPLAY would leak hikaru-spawned clients onto a parent X server. */
     unsetenv("DISPLAY");
+    /* A program that pastes chooses the pipe the text is written to, and can
+     * close it at any moment: that is an error of one write, not the end of
+     * the session. What Hikaru starts gets the default back. */
+    signal(SIGPIPE, SIG_IGN);
 
     wlr_log_init(WLR_INFO, NULL);
     struct hikaru_runtime runtime = { .phase = HIKARU_RUNTIME_STARTING };
