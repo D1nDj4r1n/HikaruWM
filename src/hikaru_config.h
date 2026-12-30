@@ -6,6 +6,8 @@
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
+/* Three hours: a long film with nobody at the keyboard. */
+#define HIKARU_IDLE_LIMIT_DEFAULT 10800
 #define HIKARU_MAX_BINDINGS 160
 #define HIKARU_COMMAND_LEN 128
 #define HIKARU_MAX_COMMANDS 16
@@ -183,6 +185,10 @@ struct hikaru_config {
     int night_light_from;
     int night_light_to;
     int night_light_temperature;
+    /* Seconds without input until the lock, and the most of them a window that
+     * keeps the screen awake may ask for. 0: off, and without end. */
+    int idle_lock;
+    int idle_lock_limit;
     bool allow_tearing;
     enum hikaru_blur blur;
     struct hikaru_input_profile input_profiles[HIKARU_MAX_INPUT_PROFILES];

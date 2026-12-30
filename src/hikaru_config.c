@@ -127,6 +127,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->night_light_from = 20 * 60;
     config->night_light_to = 6 * 60;
     config->night_light_temperature = 4000;
+    config->idle_lock_limit = HIKARU_IDLE_LIMIT_DEFAULT;
     const char *launcher[] = {"hikaru-menu"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
@@ -271,6 +272,15 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
     }
     *value = (int)parsed;
     return true;
+}
+
+/* A time in seconds, or off, which is 0. */
+static bool parse_seconds(const char *text, int *seconds) {
+    if (strcmp(text, "off") == 0) {
+        *seconds = 0;
+        return true;
+    }
+    return parse_number(text, 0, HIKARU_IDLE_MAX_SECONDS, seconds);
 }
 
 /* H:MM or HH:MM, digits only. sscanf("%d") overflowed on long numbers and
@@ -1154,6 +1164,7 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
         return fail_parse(config, "missing configuration text");
     }
     char line[512];
+    bool limit_given = false;
     const char *cursor = text;
     while (*cursor != '\0') {
         size_t length = 0;
@@ -1407,6 +1418,15 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             if (!parse_number(argument, 0, 2000, &config->repeat_delay)) {
                 return fail_parse(config, "repeat-delay out of range");
             }
+        } else if (strcmp(start, "idle-lock") == 0) {
+            if (!parse_seconds(argument, &config->idle_lock)) {
+                return fail_parse(config, "idle-lock must be off or at most 86400 seconds");
+            }
+        } else if (strcmp(start, "idle-lock-limit") == 0) {
+            if (!parse_seconds(argument, &config->idle_lock_limit)) {
+                return fail_parse(config, "idle-lock-limit must be off or at most 86400 seconds");
+            }
+            limit_given = true;
         } else if (strcmp(start, "sheets") == 0) {
             if (!parse_number(argument, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &config->sheets_per_workspace)) {
                 return fail_parse(config, "sheets must be 1-6");
@@ -1474,6 +1494,12 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
         if (!found) {
             return fail_parse(config, "window rule workspace is unknown");
         }
+    }
+    if (config->idle_lock_limit != 0 && config->idle_lock_limit < config->idle_lock) {
+        if (limit_given) {
+            return fail_parse(config, "idle-lock-limit is shorter than idle-lock");
+        }
+        config->idle_lock_limit = config->idle_lock;
     }
     if (config->binding_count == 0) {
         struct hikaru_config defaults;
@@ -1620,6 +1646,8 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     next.night_light_from = config->night_light_from;
     next.night_light_to = config->night_light_to;
     next.night_light_temperature = config->night_light_temperature;
+    next.idle.lock_after = config->idle_lock;
+    next.idle.lock_limit = config->idle_lock_limit;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;

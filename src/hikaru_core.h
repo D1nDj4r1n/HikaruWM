@@ -391,6 +391,23 @@ struct hikaru_seat_pause {
     struct hikaru_paused_output outputs[HIKARU_MAX_OUTPUTS];
 };
 
+#define HIKARU_IDLE_MAX_SECONDS 86400
+
+/* The lock of a session nobody uses (ADR 0029). Times are milliseconds of one
+ * monotonic clock, which the adapters read. */
+struct hikaru_idle_state {
+    /* Seconds without input. 0 switches the lock off. */
+    int lock_after;
+    /* The same while a window in sight asks to keep the screen awake, as for a
+     * film. Never less than lock_after; with 0 such a window holds the lock
+     * off for as long as it likes. */
+    int lock_limit;
+    bool inhibited;
+    int64_t last_input_ms;
+    /* The last input, or the end of the last such request. */
+    int64_t waiting_since_ms;
+};
+
 struct hikaru_mark {
     char name[HIKARU_NAME_LEN];
     int view_id;
@@ -544,6 +561,7 @@ typedef struct hikaru_state {
     int night_light_from;
     int night_light_to;
     int night_light_temperature;
+    struct hikaru_idle_state idle;
     bool allow_tearing;
     enum hikaru_blur blur;
     int selection_client_id;
@@ -684,6 +702,13 @@ bool hikaru_state_clear_mark(struct hikaru_state *state, const char *name);
 int hikaru_state_mark_view(const struct hikaru_state *state, const char *name);
 int hikaru_state_ensure_group(struct hikaru_state *state, const char *name);
 bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int group_id);
+void hikaru_state_note_input(struct hikaru_state *state, int64_t now_ms);
+/* Whether a window in sight asks to keep the screen awake. True when that is
+ * news, which moves the time below. */
+bool hikaru_state_set_idle_inhibited(struct hikaru_state *state, bool inhibited, int64_t now_ms);
+/* Milliseconds until the session is to lock for want of input: 0 when it is
+ * due, -1 when it is off, held off, or locked already. */
+int64_t hikaru_state_idle_lock_delay(const struct hikaru_state *state, int64_t now_ms);
 bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase phase,
     struct hikaru_change_set *changes);
 bool hikaru_state_set_mode(struct hikaru_state *state, enum hikaru_input_mode mode,

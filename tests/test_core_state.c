@@ -1273,6 +1273,58 @@ static void test_seat_pause_keeps_scratchpad_and_lock(void) {
     assert(state.focus.view_index == 2 && state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
 }
 
+/* When a session without input is to lock. Times are milliseconds of a clock
+ * that only goes forward. */
+static void test_idle_lock_delay(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    hikaru_state_note_input(&state, 1000);
+    assert(hikaru_state_idle_lock_delay(&state, 1000) == -1);
+    state.idle.lock_after = 300;
+    state.idle.lock_limit = 3600;
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_idle_lock_delay(&state, 1000) == 300000);
+    assert(hikaru_state_idle_lock_delay(&state, 200000) == 101000);
+    assert(hikaru_state_idle_lock_delay(&state, 301000) == 0);
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == 0);
+    hikaru_state_note_input(&state, 200000);
+    assert(hikaru_state_idle_lock_delay(&state, 301000) == 199000);
+
+    /* A film: a window in sight asks to keep the screen awake. */
+    assert(hikaru_state_set_idle_inhibited(&state, true, 250000));
+    assert(!hikaru_state_set_idle_inhibited(&state, true, 260000));
+    assert(hikaru_state_idle_lock_delay(&state, 600000) == 200000 + 3600000 - 600000);
+    /* It ends, and the wait starts there, not at the last input. */
+    assert(hikaru_state_set_idle_inhibited(&state, false, 2000000));
+    assert(hikaru_state_idle_lock_delay(&state, 2000000) == 300000);
+    /* Nobody was there for the limit: no window stretches it. */
+    assert(hikaru_state_set_idle_inhibited(&state, true, 2100000));
+    assert(hikaru_state_set_idle_inhibited(&state, false, 3700000));
+    assert(hikaru_state_idle_lock_delay(&state, 3700000) == 100000);
+    assert(hikaru_state_set_idle_inhibited(&state, true, 3700001));
+    assert(hikaru_state_idle_lock_delay(&state, 3800000) == 0);
+    /* Without a limit it may hold the lock off for good. */
+    state.idle.lock_limit = 0;
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == -1);
+    assert(hikaru_state_set_idle_inhibited(&state, false, 90000000));
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == 300000);
+
+    /* Locked, or on the way there, it is nothing to wait for. */
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_idle_lock_delay(&state, 99000000) == -1);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(hikaru_state_idle_lock_delay(&state, 99000000) == -1);
+
+    state.idle.lock_limit = 299;
+    assert(!hikaru_state_is_valid(&state));
+    state.idle.lock_limit = 300;
+    assert(hikaru_state_is_valid(&state));
+    state.idle.lock_after = -1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
 /* Plain hotplug while locked: the focused output goes, another takes over,
  * a new one comes. Core must not name a focused window until the unlock. */
 static void test_hotplug_while_locked(void) {
@@ -2636,6 +2688,7 @@ int main(void) {
     test_output_transactions();
     test_output_focus_repair();
     test_hotplug_while_locked();
+    test_idle_lock_delay();
     test_seat_return_restores_outputs();
     test_seat_return_with_late_outputs();
     test_seat_return_without_an_output();

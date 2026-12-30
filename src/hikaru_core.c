@@ -418,6 +418,11 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->night_light_temperature < 1000 || state->night_light_temperature > 25000) {
         return false;
     }
+    if (state->idle.lock_after < 0 || state->idle.lock_after > HIKARU_IDLE_MAX_SECONDS ||
+        state->idle.lock_limit < 0 || state->idle.lock_limit > HIKARU_IDLE_MAX_SECONDS ||
+        (state->idle.lock_limit != 0 && state->idle.lock_limit < state->idle.lock_after)) {
+        return false;
+    }
     if (state->scratchpad_return_id < -1 ||
         (state->scratchpad_return_id >= 0 &&
             hikaru_state_view_index_from_id(state, state->scratchpad_return_id) < 0) ||
@@ -5001,6 +5006,42 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
         hikaru_repair_view_focus(state);
     }
     return true;
+}
+
+void hikaru_state_note_input(struct hikaru_state *state, int64_t now_ms) {
+    if (state != NULL) {
+        state->idle.last_input_ms = now_ms;
+        state->idle.waiting_since_ms = now_ms;
+    }
+}
+
+bool hikaru_state_set_idle_inhibited(struct hikaru_state *state, bool inhibited, int64_t now_ms) {
+    if (state == NULL || state->idle.inhibited == inhibited) {
+        return false;
+    }
+    state->idle.inhibited = inhibited;
+    if (!inhibited) {
+        state->idle.waiting_since_ms = now_ms;
+    }
+    return true;
+}
+
+int64_t hikaru_state_idle_lock_delay(const struct hikaru_state *state, int64_t now_ms) {
+    if (state == NULL || state->idle.lock_after <= 0 || state->lock != HIKARU_LOCK_NORMAL) {
+        return -1;
+    }
+    const struct hikaru_idle_state *idle = &state->idle;
+    if (idle->inhibited && idle->lock_limit == 0) {
+        return -1;
+    }
+    int64_t due = idle->waiting_since_ms + (int64_t)idle->lock_after * 1000;
+    if (idle->lock_limit > 0) {
+        const int64_t latest = idle->last_input_ms + (int64_t)idle->lock_limit * 1000;
+        if (idle->inhibited || latest < due) {
+            due = latest;
+        }
+    }
+    return due > now_ms ? due - now_ms : 0;
 }
 
 bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase phase,

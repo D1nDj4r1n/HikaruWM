@@ -612,6 +612,8 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
+    /* Stasis locks there, and it hears of films that Hikaru does not. */
+    assert(config.idle_lock == 0);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
@@ -834,6 +836,32 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    /* Lock without input: off unless asked for. */
+    assert(hikaru_config_parse(&config, "") && config.idle_lock == 0 && config.idle_lock_limit == 10800);
+    assert(hikaru_config_parse(&config, "idle-lock 300\n") && config.idle_lock == 300);
+    assert(config.idle_lock_limit == 10800);
+    assert(hikaru_config_parse(&config, "idle-lock off\n") && config.idle_lock == 0);
+    assert(hikaru_config_parse(&config, "idle-lock 0\n") && config.idle_lock == 0);
+    /* The limit follows a longer wait, and must not be shorter when given. */
+    assert(hikaru_config_parse(&config, "idle-lock 20000\n") && config.idle_lock_limit == 20000);
+    assert(hikaru_config_parse(&config, "idle-lock-limit 300\nidle-lock 300\n") && config.idle_lock_limit == 300);
+    assert(hikaru_config_parse(&config, "idle-lock 300\nidle-lock-limit off\n") && config.idle_lock_limit == 0);
+    assert(!hikaru_config_parse(&config, "idle-lock 300\nidle-lock-limit 299\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock -1\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock 5m\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock 86401\n"));
+    {
+        hikaru_state idle_state;
+        hikaru_state_init(&idle_state);
+        hikaru_state_note_input(&idle_state, 5000);
+        assert(hikaru_config_parse(&config, "idle-lock 60\nidle-lock-limit 120\n"));
+        assert(hikaru_config_apply_state(&config, &idle_state));
+        assert(idle_state.idle.lock_after == 60 && idle_state.idle.lock_limit == 120);
+        /* A reload does not count as input. */
+        assert(idle_state.idle.last_input_ms == 5000);
+        config.idle_lock_limit = 30;
+        assert(!hikaru_config_apply_state(&config, &idle_state));
+    }
     assert(!hikaru_config_parse(&config, "night-light-from 25:00\n"));
     /* Clock values are H:MM or HH:MM digits; no signs, blanks, or overflow. */
     assert(hikaru_config_parse(&config, "night-light-from 7:30\n") && config.night_light_from == 7 * 60 + 30);
@@ -983,6 +1011,7 @@ static void test_freebsd_configuration(const char *linux_path) {
     assert(strcmp(config.terminal, "foot") == 0);
     assert(strcmp(config.xkb_layout, "us") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
+    assert(config.idle_lock == 300 && config.idle_lock_limit == 10800);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(config.command_count == 9);
     assert(strcmp(config.commands[3].argv[0], "backlight") == 0);
