@@ -46,8 +46,8 @@ and libinput, plus Meson and Ninja. Arch's package name follows that
 distribution's soname split.
 
 FreeBSD uses the same pkg-config names and seatd instead of logind. The
-runbook is [docs/RUN/FREEBSD.md](../RUN/FREEBSD.md). It is not a FreeBSD
-boot record.
+runbook is [docs/RUN/FREEBSD.md](../RUN/FREEBSD.md);
+`scripts/hikaru-freebsd-check` compares a machine with it and changes nothing.
 
 Session programs, installed by the user and not by `meson install`:
 

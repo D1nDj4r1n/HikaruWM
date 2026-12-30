@@ -226,10 +226,12 @@ may be used to find wakeup sources; do not apply its "tunables" as policy.
 
 ## FreeBSD
 
-CI builds and tests FreeBSD in a VM without a GPU, seat, or battery. On a
-FreeBSD machine, follow [FREEBSD.md](FREEBSD.md) for drm-kmod and seatd, then:
+CI runs a whole FreeBSD session in a VM, with seatd, keys, waylock, and
+consoles, but without a GPU, a real suspend, or a battery. On a FreeBSD
+machine, follow [FREEBSD.md](FREEBSD.md), then:
 
-- [ ] `seatd-launch hikaru` (or seatd as a service and plain `hikaru`) opens the panel, keyboard, and touchpad
+- [ ] `sh scripts/hikaru-freebsd-check` reports nothing MISSING; keep its output with this record
+- [ ] `dbus-run-session hikaru` from `ttyv1`, with seatd as a service, opens the monitor, keyboard, and touchpad
 - [ ] foot, Neovim, and Firefox map and take the keyboard; workspace and sheet changes behave as on Linux
 - [ ] `backlight` brightness keys and `mixer` volume keys from the FreeBSD sample work
 - [ ] waylock locks and unlocks; killing it does not reveal the desktop

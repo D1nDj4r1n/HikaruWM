@@ -105,16 +105,19 @@ Three more tools, for later:
    `keyboard layout does not build`, that layout is not installed on your
    system: change the line `xkb-layout eu` to `xkb-layout us` (or `pl`, ...).
 
-5. FreeBSD only: start seatd once and put yourself in the `video` group,
-   then log out and in again:
+5. FreeBSD only: as root, start seatd once and put yourself in the `video`
+   group (your login name instead of `YOU`), then log out and in again:
 
    ```sh
    sysrc seatd_enable=YES
    service seatd start
-   pw groupmod video -m "$USER"
+   pw groupmod video -m YOU
    ```
 
-   On Linux, logind (systemd) does this job and nothing is needed.
+   The graphics driver, the lock before suspend, and more are in
+   [FREEBSD.md](FREEBSD.md). `sh scripts/hikaru-freebsd-check` prints what is
+   still missing. On Linux, logind (systemd) does this job and nothing is
+   needed.
 
 ### 3.2 Start it
 
@@ -123,11 +126,12 @@ type the line below. Remember which console it is: Ctrl+Alt+F1 to F12 switch
 between consoles inside Hikaru too, and the same keys bring you back.
 
 ```sh
-hikaru 2> ~/hikaru.log          # FreeBSD, or Linux without D-Bus session
-dbus-run-session hikaru 2> ~/hikaru.log   # Linux, recommended
+dbus-run-session hikaru 2> ~/hikaru.log
 ```
 
-`2> ~/hikaru.log` keeps Hikaru's messages in a file. If something goes
+`dbus-run-session` gives the notifications (mako) the message bus they need.
+Without it, or without D-Bus installed, plain `hikaru 2> ~/hikaru.log` works
+too. `2> ~/hikaru.log` keeps Hikaru's messages in a file. If something goes
 wrong, that file says why. Read it later with `less ~/hikaru.log`.
 
 A display manager such as Ly can start Hikaru too: the session is called
@@ -136,8 +140,9 @@ A display manager such as Ly can start Hikaru too: the session is called
 ### 3.3 What you see
 
 The wallpaper (or a plain dark background when neither `wbg` nor `swaybg` is
-installed: run `hikaru-wallpaper` in a terminal to see why). There is
-no bar and no menu. That is normal. Press **Super+Return**: a terminal
+installed: run `hikaru-wallpaper` in a terminal to see why). The bar shows
+only on the monitor DP-1 or one with 2560x1080 pixels, and there are no icons
+and no start button. That is normal. Press **Super+Return**: a terminal
 opens. Press **Super+d**: the program menu appears at the top (if `wmenu` is
 installed). Type `firefox` and press Return.
 

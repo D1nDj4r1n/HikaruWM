@@ -317,19 +317,20 @@ sh scripts/hikaru-install --dry-run --ly
 sh scripts/hikaru-install --user-config --ly
 ```
 
-The script requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
+[FREEBSD.md](FREEBSD.md) has the whole setup, and
+`sh scripts/hikaru-freebsd-check` prints what is still missing. The script
+requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
 seatd disabled. Start seatd yourself before DRM. `--user-config` copies
 `data/hikaru.freebsd.conf` (terminal `foot`, `xkb-layout us`, `backlight`,
 `mixer`) and `data/stasis.freebsd.rune`. To lock before every suspend, enable
 the installed service: `sysrc hikaru_lock_enable=YES`. Restart ly yourself
 after `--ly`.
-Seat notes are in [FREEBSD.md](FREEBSD.md).
 
 ### Once Hikaru is running
 
-1. First runs stay on a spare TTY: `dbus-run-session hikaru` on Linux. On
-   FreeBSD, start `hikaru` only after seatd is running and `XDG_RUNTIME_DIR`
-   is a private directory. Nested evaluation under another compositor is
+1. First runs stay on a spare TTY: `dbus-run-session hikaru`. On FreeBSD,
+   seatd has to run before, and the login on a console has made
+   `XDG_RUNTIME_DIR`. Nested evaluation under another compositor is
    later in this file. Leave the known-good session installed.
 2. Confirm `xkb-layout` matches an installed layout. For a rotated external
    monitor, set the connector name from `hikaructl outputs` on an `output`

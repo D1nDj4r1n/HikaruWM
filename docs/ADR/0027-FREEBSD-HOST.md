@@ -54,7 +54,20 @@ them never worked. Read against the FreeBSD sources of 14.3, 15.0, and main:
   (`hikaru_lock_sockets`). A socket without a process is what a crash left
   behind, and does not count.
 
-What this does not do, so that nobody relies on it:
+### Setting up a machine
+
+- `scripts/hikaru-freebsd-check` compares a machine with what a session
+  needs, in that order, and prints the command for each gap. It changes
+  nothing, chooses no GPU driver, and names no user, host, or serial number,
+  so that its output can go into a report. It is not installed: whoever needs
+  it has the checkout.
+- The session starts from `ttyv1` with `exec dbus-run-session hikaru`. With
+  `exec`, a crash while locked ends the login and leaves no open shell. A
+  session on `ttyv0` would not be told of a suspend: vt(4) asks the owner of
+  the console to give it up only when it switches, and it switches to
+  `ttyv0`. mako's sd-bus needs a session bus, which a FreeBSD login has not.
+
+What the lock before suspend does not do, so that nobody relies on it:
 
 - It locks the screen. The GELI keys and everything else in memory stay there
   while the machine sleeps (S3). Against somebody who takes the sleeping
@@ -80,5 +93,9 @@ What this does not do, so that nobody relies on it:
   `/etc/rc.suspend` should restore the system's file and enable the service.
 - `service hikaru_lock suspend` locks the screen by hand, which is the way to
   try it.
-- Tested with stand-ins for `su`, `rc.subr`, and `acpiconf`, and once with
-  real users and compositors on Linux. A real suspend needs the hardware.
+- Tested in the suite with stand-ins for `su`, `rc.subr`, and `acpiconf`. CI
+  runs the whole on FreeBSD 14 and 15 (`.github/ci/freebsd-seat.sh`): a login
+  on `ttyv1`, seatd, waylock with a typed password, a jail and another user
+  with a process called `waylock`, and the system's own `/etc/rc.suspend`
+  with the service off, on, and without a locker. The machine does not sleep
+  there; a real suspend needs the hardware.

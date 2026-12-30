@@ -27,7 +27,11 @@ left it in pieces:
   15.0, and main).
 - **One refused frame ended the session.** A DRM commit can fail for reasons
   that pass: the kernel still has a frame in flight, a GPU wakes up, a link
-  is retrained. Hikaru stopped then, and every program with it.
+  is retrained. Hikaru stopped then, and every program with it. A console
+  switch is such a reason: the right to the screen is gone a moment before
+  Hikaru hears of it. In the first run on a DRM device (vkms, wlroots
+  0.20.2) the kernel refused a frame, `Permission denied`, in 8 of 12
+  switches.
 - **A lock without an output never completed.** Many DisplayPort monitors
   disconnect when they are switched off. Locking then waited in LOCKING for a
   frame on an output that did not exist: the locker got no `locked`,
@@ -73,6 +77,18 @@ left it in pieces:
 - They are not configurable. A binding that shadows them would take away the
   way out that is needed when the configuration is the problem.
 
+- Clients keep their keyboard and pointer through the switch
+  (`offer_capabilities`). wlroots 0.20 resumes libinput without reading its
+  queue, so the devices that went, those that came, and the first key arrive
+  together, when that key wakes it. Taking the keyboard off the seat for that
+  instant lost the key: on the lock screen the first letter of the password,
+  at every return. What is gone stays on offer for 250 ms, and until the
+  devices are back when the seat went or came meanwhile.
+- What the keyboards held when they went is up when they return
+  (`settle_modifiers`). wlroots leaves it in the xkb state of its keyboard
+  group: Ctrl and Alt, held to leave, would stay down until the next modifier
+  key. Caps Lock stays.
+
 ### A refused frame
 
 - The output keeps what it could not show, logs once, and tries again after
@@ -112,6 +128,9 @@ left it in pieces:
   screens already handle that for hotplug.
 - An output whose driver refuses every frame stays dark while the session
   goes on; the log names it. `hikaructl` and the other outputs still work.
-- Tested headless with a stand-in for the seat that takes and returns
-  outputs the way the DRM backend does, and with injected refusals. No GPU
-  has run this yet: HARDWARE.md has the steps.
+- Tested in the suite with a stand-in for the seat that takes and returns
+  outputs the way the DRM backend does, and with injected refusals; in CI on
+  a DRM device without a monitor (vkms, `.github/ci/linux-drm.sh`, with ASan
+  and UBSan); and through seatd and vt(4) on FreeBSD, with a headless output
+  (`.github/ci/freebsd-seat.sh`). No GPU with a monitor has run this yet:
+  HARDWARE.md has the steps.

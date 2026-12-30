@@ -60,6 +60,8 @@ modifiers_are() { in_session hikaructl input 2>/dev/null | grep -q " modifiers=$
 has_keyboard() { in_session hikaructl input 2>/dev/null | grep -q 'keyboards=[1-9]'; }
 marks() { wc -l < "$home/marks" | tr -d ' '; }
 marks_are() { [ "$(marks)" = "$1" ]; }
+logins_are() { [ "$(grep -c "login on ttyv1 as $user" /var/log/auth.log)" = "$1" ]; }
+running() { pgrep -u "$user" -x "$1" >/dev/null; }
 console_is() { [ "$(vidcontrol -i active < /dev/ttyv0)" = "$1" ]; }
 
 # Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 59 F1,
@@ -69,8 +71,7 @@ press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
 press_console_1() { play +29 +56 +59 -59 -56 -29; }
 type_password() { play "=$1" +28 -28; }
-# Back to Hikaru's console. libinput then drops its old devices and finds them
-# again, and keys pressed in that moment are lost. Nobody types that fast.
+# Back to Hikaru's console, and a moment before the next key, as with a person.
 return_to_session() {
     vidcontrol -s 2 < /dev/ttyv0
     sleep 1
@@ -114,13 +115,13 @@ mkdir -p "$home/.config/hikaru"
 printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
 chmod 755 "$bin/hikaru-seat-mark"
 : > "$home/marks"
-# One start only: getty would log the user in again and again.
+# As docs/RUN/FREEBSD.md has it, but for the headless output, a log that keeps
+# every session, and an end: getty logs the user in again and again.
 cat > "$home/.profile" <<'EOF'
-if [ "$(tty)" = /dev/ttyv1 ] && [ ! -e "$HOME/started" ]; then
-    : > "$HOME/started"
+if [ "$(tty)" = /dev/ttyv1 ] && [ ! -e "$HOME/stop" ]; then
     env > "$HOME/environment"
     exec env WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman \
-        dbus-run-session hikaru > "$HOME/hikaru.out" 2> "$HOME/hikaru.log"
+        dbus-run-session hikaru > "$HOME/hikaru.out" 2>> "$HOME/hikaru.log"
 fi
 EOF
 chown -R "$user" "$home"
@@ -147,6 +148,9 @@ check "login made the runtime directory" grep -qx "XDG_RUNTIME_DIR=$run" "$home/
 check "Hikaru is ready" within 10 logged 'runtime ready'
 check "the seat brought the keyboard" within 10 has_keyboard
 check "the session is not locked" unlocked
+
+check "mako has its message bus" within 10 running mako
+check "the wallpaper is up" within 10 running swaybg
 
 step "the control socket serves its user alone"
 check "root is refused" not hikaructl --socket "$socket" security
@@ -231,11 +235,29 @@ check "nothing blocks the next suspend" not test -e /var/run/rc.suspend.pid
 mv "$bin/waylock.away" "$bin/waylock"
 cat /root/suspend0.log /root/suspend1.log /root/suspend2.log
 
-step "leave"
+step "suspend as the user, by the devfs rule of docs/RUN/FREEBSD.md"
+may_suspend() { in_session test -w /dev/acpi; }
+check "not without the rule" not may_suspend
+printf '[localrules=10]\nadd path acpi mode 0664 group video\n' >> /etc/devfs.rules
+sysrc devfs_system_ruleset=localrules
+service devfs restart
+check "with it, the group video may" may_suspend
+
+step "leave, and come again"
+check "one login so far" logins_are 1
 play +125 +42 +1 -1 -42 -125
-check "Super+Shift+Escape ends the session" within 10 not pgrep -u "$user" -x hikaru
-# getty logs the user in again at once, which makes a new, empty directory.
-check "its sockets are gone" within 10 not test -e "$socket"
+check "Super+Shift+Escape ends the session" within 10 logged_times 'output 0 removed' 1
+check "and the login with it" within 10 logins_are 2
+check "the next login starts Hikaru" within 20 logged_times 'runtime ready' 2
+sleep 1
+press_lock
+check "it locks" within 10 locked
+
+step "a crash while locked"
+: > "$home/stop"
+pkill -9 -u "$user" -x hikaru
+check "ends the login: no shell is left behind the lock" within 10 logins_are 3
+check "and Hikaru is gone" not running hikaru
 
 report
 exec 3>&-

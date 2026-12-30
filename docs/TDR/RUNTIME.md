@@ -55,7 +55,9 @@ new ones afterwards. The output adapter follows `wlr_session.active`: before
 the first loss Core remembers all outputs (`seat_pause`), an output that is
 announced again takes back its place, workspace, and, with the same serial,
 its configuration, and when the backend is done the focus returns to where it
-was. Core has no focused output meanwhile. See
+was. Core has no focused output meanwhile. Input devices go and come with the
+seat as well; the seat's capabilities do not follow them then, so clients keep
+their `wl_keyboard`. See
 [ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md).
 
 View presentation is derived from the active sheet, group hide, minimize,

@@ -217,7 +217,8 @@ session_packages() {
         freebsd)
             # Brightness and volume are base backlight(8) and mixer(8).
             # wbg is not in ports; swaybg (x11/swaybg) is.
-            echo foot tmux wmenu mako waylock swaybg grim slurp \
+            # dbus has dbus-run-session: a FreeBSD login has no bus for mako.
+            echo foot tmux wmenu mako dbus waylock swaybg grim slurp \
                 nerd-fonts-jetbrainsmono jetbrains-mono dejavu neovim wl-clipboard libnotify firefox
             ;;
         *)
@@ -466,4 +467,7 @@ if [ "$update" -eq 1 ]; then
     echo "Hikaru install: log out and back in to run the new compositor."
 fi
 echo "Hikaru install: finished. No display manager, seatd, or sleep hook was enabled."
+if [ "$family" = freebsd ]; then
+    echo "Hikaru install: sh scripts/hikaru-freebsd-check shows what this machine still lacks."
+fi
 echo "Hikaru install: status remains NOT READY until a real seat is checked."

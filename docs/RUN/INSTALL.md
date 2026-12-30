@@ -62,6 +62,7 @@ repositories. A `-` means the system does not package it.
 | Neovim | `neovim` | `neovim` | `neovim` | `neovim` |
 | wl-clipboard | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` |
 | notify-send | `libnotify` | `libnotify-bin` | `libnotify` | `libnotify` |
+| dbus-run-session (mako needs a bus) | with `dbus` | with `dbus-daemon` | with `dbus` | `dbus` |
 | Firefox | `firefox` | `firefox-esr` (Debian; Ubuntu uses a snap) | `firefox` | `firefox` |
 | Xwayland | `xorg-xwayland` | `xwayland` | `xorg-server-xwayland` | `xwayland` |
 
@@ -85,8 +86,8 @@ Not in the repositories checked here:
   used first when both are installed.
 
 On Void without elogind, enable `seatd` and add yourself to the `_seatd`
-group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and
-`XDG_RUNTIME_DIR`.
+group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for the graphics driver, seatd,
+and the lock before suspend.
 
 ## 3. Installing
 
@@ -124,7 +125,9 @@ group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and
    of each problem.
 
 6. Start Hikaru: pick "Hikaru" in your login screen, or on a text console
-   run `dbus-run-session hikaru` (Linux) or `hikaru` (FreeBSD, after seatd).
+   run `dbus-run-session hikaru`. On FreeBSD, run
+   `sh scripts/hikaru-freebsd-check` first; [FREEBSD.md](FREEBSD.md) has the
+   whole setup.
    [GUIDE.md](GUIDE.md) section 3 describes the first start and what to do if
    nothing appears.
 
