@@ -111,13 +111,14 @@ programs have windows, too, on the same screen, and two things were missing.
 
 A window in a jail still can:
 
-- **read the clipboard while it has the focus,** and put something there. That
-  is how Wayland works for every window.
+- **read the clipboard while it has the focus,** and put something there. It can
+  also read what is dragged across it, before it is dropped. That is how
+  Wayland works for every window.
 - see your monitors with model and serial number, in the names of the outputs;
 - hold off the lock of an idle session while it is in sight, up to
   `idle-lock-limit`;
 - ask for attention, and make Hikaru slow. Only counts are limited, not
-  memory or time;
+  memory, open files, or time;
 - find a mistake in Hikaru, wlroots, or Mesa. What a client says is parsed by
   the compositor, with your rights. **For a jail that is meant to hold somebody
   hostile, this socket is the widest opening in it.** Give it to jails that

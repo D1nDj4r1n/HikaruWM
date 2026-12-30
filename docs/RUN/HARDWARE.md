@@ -99,6 +99,7 @@ the greeter default.
 - [ ] Second lock request does not start a second waylock
 - [ ] Killing waylock while locked does not show the desktop
 - [ ] Hikaru starts another waylock by itself, and that one can unlock
+- [ ] With a menu open in Firefox, Super+Shift+m locks, the menu closes, and the password unlocks
 - [ ] With waylock renamed, Super+Shift+m does not lock and the log says why
 - [ ] Print saves a picture of the screen; `grim` in a terminal is refused and the log names its process
 - [ ] Lock with two monitors; neither shows desktop content
@@ -161,6 +162,8 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
 - [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
 - [ ] Every window has the same border width; only the focused one has the focused color
+- [ ] The bar is not over a fullscreen film, and a maximized Firefox has its tabs below the bar
+- [ ] A window from a jail with a socket of its own has its frame on the GPU, also fullscreen, and so have its menus
 - [ ] Super+r paints the focused border with the urgent color and Escape clears it
 - [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
 - [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view

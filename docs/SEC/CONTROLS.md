@@ -154,7 +154,7 @@ What a program gets that has only the socket of its jail:
 | --- | --- |
 | open windows and menus, inside their frames | draw anywhere else: no layer-shell, no large cursor, no picture with a drag |
 | have the keys and the pointer while the user has its window in focus | take the focus from another window, see keys as an input method, turn off Hikaru's keys, or hold the pointer after the focus has moved on |
-| read and set the clipboard while in focus | copy the screen, whatever `capture` says |
+| read and set the clipboard while in focus, and read what is dragged across its window, also without a drop | copy the screen, whatever `capture` says |
 | see the outputs, with the model and serial number of each monitor | change them, turn them off, or set their colors |
 | hold off the idle lock while in sight, up to `idle-lock-limit` | lock the session, unlock it, or learn that nobody is there |
 | fill half of Hikaru's tables | keep the locker from connecting |
@@ -164,7 +164,9 @@ What this does not hold off:
 - **A mistake in the compositor.** Hikaru, wlroots, and Mesa read what the client
   sends, with the rights of the user. A jail for somebody hostile is better
   off without the socket. `/dev/dri` in the jail adds the GPU driver.
-- Memory and time: only numbers of clients, surfaces, and windows are limited.
+- Memory, open files, and time: only numbers of clients, surfaces, and windows
+  are limited. A session that a jail has worn out this way is left through
+  another console.
 - A person who does not look at the frame.
 
 On FreeBSD the kernel's word on where a process runs counts before the socket

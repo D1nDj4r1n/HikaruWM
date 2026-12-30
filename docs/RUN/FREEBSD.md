@@ -201,14 +201,17 @@ The same keys return, and each monitor shows what it showed before.
 
 ### Windows from a jail
 
-1. Name the jail and pick a color, in `~/.config/hikaru/hikaru.conf`:
+1. Name the jail as `jls name` does, and pick a color, in
+   `~/.config/hikaru/hikaru.conf`:
 
    ```text
    jail browser #5f87af
    ```
 
    Then `hikaructl reload` and `hikaructl jails`. The second shows the socket,
-   which is alone in `~/.local/state/hikaru/jails/browser/`.
+   which is alone in `~/.local/state/hikaru/jails/browser/`. (Where the kernel
+   names the jail of a process, that name counts. With another one here the
+   frame is red.)
 
 2. Give the jail this directory, read-only. In its `jail.conf`, with the paths
    of your home and your jail:
@@ -246,8 +249,8 @@ What to leave alone:
   the GPU driver in the kernel. Without it they draw in software.
 
 A window from a jail can still read the clipboard while it has the focus,
-and put something there. So copy a password only when you are about to paste
-it. The rest of what is left open is in
+and put something there, and it sees what you drag across it. So copy a
+password only when you are about to paste it. The rest of what is left open is in
 [CONTROLS.md](../SEC/CONTROLS.md#windows-from-jails).
 
 ### Windows from a bhyve guest
