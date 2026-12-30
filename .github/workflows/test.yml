@@ -164,17 +164,23 @@ jobs:
       - uses: actions/checkout@v5
       - name: Load a virtual GPU and virtual input
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+          uname -r
           ls /dev/dri 2>/dev/null | sort > cards.before || true
-          sudo modprobe vkms
-          sudo modprobe uinput
+          # Newer runner kernels ship both modules; older ones keep them in a
+          # package of their own.
+          if ! sudo modprobe vkms || ! sudo modprobe uinput; then
+            find "/lib/modules/$(uname -r)" -name 'vkms*' -o -name 'uinput*'
+            sudo apt-get update -q
+            apt-cache search "modules.*$(uname -r)"
+            sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+            sudo modprobe vkms
+            sudo modprobe uinput
+          fi
           sudo udevadm settle
           ls /dev/dri | sort > cards.after
           card=$(comm -13 cards.before cards.after | grep '^card' | head -n 1)
           test -n "$card"
           echo "card=/dev/dri/$card" >> "$GITHUB_ENV"
-          uname -r
           ls -l /dev/dri /dev/uinput /dev/tty0 /dev/tty2 /dev/tty3
       - name: Run a session on it
         run: |
