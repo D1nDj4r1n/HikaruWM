@@ -95,8 +95,9 @@ void client_lock(struct client *client);
 void client_cover(struct client *client, uint32_t color);
 void client_unlock(struct client *client);
 
-/* The whole output. Free it with picture_free. */
+/* The whole first output, or another. Free it with picture_free. */
 struct picture client_capture(struct client *client);
+struct picture client_capture_output(struct client *client, int output);
 uint32_t picture_at(const struct picture *picture, int x, int y);
 void picture_free(struct picture *picture);
 

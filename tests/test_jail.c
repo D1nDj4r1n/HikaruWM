@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <wlr/backend/headless.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
@@ -212,15 +213,20 @@ static void test_window_frames(struct session *session) {
 }
 
 /* The frame around what is to be seen of a menu; the menu is inside. */
-static void expect_menu(struct client *watcher, int x, int y, int width, int height, uint32_t frame, uint32_t content) {
+static void expect_menu_on(struct client *watcher, int output, int x, int y, int width, int height, uint32_t frame,
+        uint32_t content) {
     const struct hikaru_box box = {
         .x = x - HIKARU_JAIL_FRAME_PX, .y = y - HIKARU_JAIL_FRAME_PX,
         .width = width + HIKARU_JAIL_FRAME_PX * 2, .height = height + HIKARU_JAIL_FRAME_PX * 2
     };
-    struct picture picture = client_capture(watcher);
+    struct picture picture = client_capture_output(watcher, output);
     assert(ring_is(&picture, box, HIKARU_JAIL_FRAME_PX, frame));
     assert(ring_is(&picture, shrink(box, HIKARU_JAIL_FRAME_PX), 1, content));
     picture_free(&picture);
+}
+
+static void expect_menu(struct client *watcher, int x, int y, int width, int height, uint32_t frame, uint32_t content) {
+    expect_menu_on(watcher, 0, x, y, width, height, frame, content);
 }
 
 static void test_menu_frames(struct session *session) {
@@ -286,6 +292,31 @@ static void test_menu_frames(struct session *session) {
     picture = client_capture(host);
     assert(ring_is(&picture, (struct hikaru_box){ .x = 52, .y = 62, .width = 100, .height = 80 }, 1, YELLOW));
     assert(!contains(&picture, BLUE));
+    picture_free(&picture);
+    window_close(menu);
+    window_close(window);
+    client_disconnect(jailed);
+    client_disconnect(host);
+}
+
+/* The same on a second monitor, which is somewhere else in the layout, and
+ * nothing of it on the first. */
+static void test_second_output(struct session *session) {
+    struct client *host = connect_to(session, NULL), *jailed = connect_to(session, "browser");
+    assert(wlr_headless_add_output(session->backend, WIDTH, HEIGHT) != NULL);
+    assert(client_sync(host) && client_sync(jailed) && session->core.output_count == 2);
+    struct hikaru_box second;
+    assert(hikaru_state_output_geometry(&session->core, session->core.outputs[1].id, &second) && second.x == WIDTH);
+    session_act(session, HIKARU_ACTION_FOCUS_OUTPUT, session->core.outputs[1].id);
+    struct window *window = window_open(jailed, "jailed", GREY);
+    assert(shown(session, newest_view(session)).geometry.x == WIDTH);
+    struct window *menu = window_popup(window, 700, 50, 100, 80, YELLOW, false);
+    expect_menu_on(host, 1, 706, 56, WIDTH - 4 - 706, 80, BLUE, YELLOW);
+    window_close(menu);
+    menu = window_popup(window, -100, 50, 200, 80, YELLOW, false);
+    expect_menu_on(host, 1, 4, 56, 102, 80, BLUE, YELLOW);
+    struct picture picture = client_capture(host);
+    assert(!contains(&picture, YELLOW) && !contains(&picture, BLUE));
     picture_free(&picture);
     window_close(menu);
     window_close(window);
@@ -511,6 +542,7 @@ int main(void) {
     test_focus(&session);
     test_sockets(&session);
     test_connections(&session);
+    test_second_output(&session);
     session_finish(&session);
     puts("Every window and menu from a jail had its frame.");
     return 0;

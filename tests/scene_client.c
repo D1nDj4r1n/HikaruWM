@@ -20,6 +20,7 @@
 
 #define MAX_GLOBALS 96
 #define MAX_OFFERS 32
+#define MAX_OUTPUTS 4
 
 struct buffer {
     struct wl_buffer *proxy;
@@ -53,7 +54,8 @@ struct client {
     bool has_keyboard;
     int key_events;
     uint32_t button_serial;
-    struct wl_output *output;
+    struct wl_output *outputs[MAX_OUTPUTS];
+    int output_count;
     struct xdg_wm_base *wm_base;
     struct wl_data_device_manager *data_manager;
     struct wl_data_device *data_device;
@@ -277,7 +279,7 @@ static const struct zwlr_layer_surface_v1_listener layer_listener = {
 
 struct window *window_panel(struct client *client, enum panel_kind kind, int height, uint32_t color) {
     struct window *window = new_surface(client, color);
-    window->layer = zwlr_layer_shell_v1_get_layer_surface(client->layer_shell, window->surface, client->output,
+    window->layer = zwlr_layer_shell_v1_get_layer_surface(client->layer_shell, window->surface, client->outputs[0],
         kind == PANEL_NOTIFICATION ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "test");
     assert(zwlr_layer_surface_v1_add_listener(window->layer, &layer_listener, window) == 0);
     zwlr_layer_surface_v1_set_size(window->layer, 0, (uint32_t)height);
@@ -812,7 +814,7 @@ void client_lock(struct client *client) {
 void client_cover(struct client *client, uint32_t color) {
     client->cover_color = color;
     client->cover = wl_compositor_create_surface(client->compositor);
-    client->lock_surface = ext_session_lock_v1_get_lock_surface(client->lock, client->cover, client->output);
+    client->lock_surface = ext_session_lock_v1_get_lock_surface(client->lock, client->cover, client->outputs[0]);
     assert(ext_session_lock_surface_v1_add_listener(client->lock_surface, &cover_listener, client) == 0);
     /* Once every output shows it. Unlocking before that is an error. */
     const int64_t deadline = now_ms() + 5000;
@@ -877,10 +879,14 @@ static const struct zwlr_screencopy_frame_v1_listener frame_listener = {
 };
 
 struct picture client_capture(struct client *client) {
+    return client_capture_output(client, 0);
+}
+
+struct picture client_capture_output(struct client *client, int output) {
     struct copy copy = {0};
-    assert(client->screencopy != NULL && client->output != NULL && client_sync(client));
+    assert(client->screencopy != NULL && client_sync(client) && output < client->output_count);
     struct zwlr_screencopy_frame_v1 *frame =
-        zwlr_screencopy_manager_v1_capture_output(client->screencopy, 0, client->output);
+        zwlr_screencopy_manager_v1_capture_output(client->screencopy, 0, client->outputs[output]);
     assert(zwlr_screencopy_frame_v1_add_listener(frame, &frame_listener, &copy) == 0);
     assert(client_sync(client) && copy.described);
     assert(copy.format == WL_SHM_FORMAT_XRGB8888 || copy.format == WL_SHM_FORMAT_ARGB8888);
@@ -937,8 +943,8 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0) {
         client->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
-    } else if (strcmp(interface, wl_output_interface.name) == 0 && client->output == NULL) {
-        client->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
+    } else if (strcmp(interface, wl_output_interface.name) == 0 && client->output_count < MAX_OUTPUTS) {
+        client->outputs[client->output_count++] = wl_registry_bind(registry, name, &wl_output_interface, 1);
     } else if (strcmp(interface, xdg_wm_base_interface.name) == 0) {
         client->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
         assert(xdg_wm_base_add_listener(client->wm_base, &wm_listener, NULL) == 0);
@@ -1023,7 +1029,9 @@ void client_disconnect(struct client *client) {
     if (client->keyboard != NULL) wl_keyboard_destroy(client->keyboard);
     if (client->pointer != NULL) wl_pointer_destroy(client->pointer);
     if (client->seat != NULL) wl_seat_destroy(client->seat);
-    if (client->output != NULL) wl_output_destroy(client->output);
+    for (int index = 0; index < client->output_count; ++index) {
+        wl_output_destroy(client->outputs[index]);
+    }
     if (client->shm != NULL) wl_shm_destroy(client->shm);
     if (client->compositor != NULL) wl_compositor_destroy(client->compositor);
     wl_registry_destroy(client->registry);
