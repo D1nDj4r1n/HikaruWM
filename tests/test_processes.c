@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hikaru_test_pdeath.h"
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -39,6 +40,13 @@ static void probe_child(void) {
         assert(sigismember(&mask, signals[index]) == 0);
         assert(sigaction(signals[index], NULL, &action) == 0 && action.sa_handler == SIG_DFL);
     }
+    const char *connection = getenv("WAYLAND_SOCKET");
+    if (connection != NULL) {
+        /* The locker: it says so on its connection and stays until that ends. */
+        char byte;
+        assert(strcmp(connection, "3") == 0 && write(3, "c", 1) == 1 && read(3, &byte, 1) == 0);
+        _exit(0);
+    }
     const int ready = atoi(getenv("HIKARU_TEST_READY_FD"));
     const int release = atoi(getenv("HIKARU_TEST_RELEASE_FD"));
     assert(write(ready, "r", 1) == 1);
@@ -47,6 +55,36 @@ static void probe_child(void) {
         assert(read(release, &byte, 1) == 1);
     }
     _exit(0);
+}
+
+static void test_available(void) {
+    assert(hikaru_process_available("hikaru-process-probe") && hikaru_process_available("sh"));
+    assert(hikaru_process_available("/bin/sh") && !hikaru_process_available("/bin"));
+    assert(!hikaru_process_available("hikaru-test-command-does-not-exist"));
+    assert(!hikaru_process_available("/hikaru-test-command-does-not-exist"));
+    assert(!hikaru_process_available("") && !hikaru_process_available(NULL));
+}
+
+/* A locked session needs its locker however many programs still run. */
+static void test_locker_finds_room(struct hikaru_processes *processes) {
+    int ends[2];
+    char byte;
+    assert(processes->count == HIKARU_MAX_CHILDREN);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, ends) == 0);
+    assert(fcntl(ends[0], F_SETFD, FD_CLOEXEC) == 0 && fcntl(ends[1], F_SETFD, FD_CLOEXEC) == 0);
+    const pid_t locker = hikaru_process_start(processes, "hikaru-process-probe", ends[1]);
+    assert(locker > 0 && close(ends[1]) == 0);
+    assert(read(ends[0], &byte, 1) == 1 && byte == 'c');
+    assert(hikaru_process_running(processes, locker) && !hikaru_process_running(processes, -1));
+    assert(!hikaru_process_spawn(processes, "hikaru-process-probe"));
+    assert(close(ends[0]) == 0);
+    const int64_t deadline = now_ms() + 5000;
+    while (hikaru_process_running(processes, locker)) {
+        assert(now_ms() < deadline);
+        const struct timespec pause = {.tv_nsec = 5000000};
+        nanosleep(&pause, NULL);
+    }
+    assert(processes->count == HIKARU_MAX_CHILDREN);
 }
 
 int main(int argc, char **argv) {
@@ -77,6 +115,7 @@ int main(int argc, char **argv) {
     assert(snprintf(descriptor, sizeof(descriptor), "%ld", (long)getpid()) > 0);
     assert(setenv("HIKARU_TEST_PARENT", descriptor, 1) == 0);
     assert(setenv("HIKARU_TEST_CHILD", "yes", 1) == 0 && setenv("HIKARU_TEST_HOLD", "no", 1) == 0);
+    test_available();
     struct wl_event_loop *loop = wl_event_loop_create();
     struct hikaru_processes processes;
     assert(loop != NULL && hikaru_processes_init(&processes, loop));
@@ -142,6 +181,7 @@ int main(int argc, char **argv) {
         else assert(size < 0 && (errno == EAGAIN || errno == EINTR));
         assert(wl_event_loop_dispatch(loop, 2) >= 0);
     }
+    test_locker_finds_room(&processes);
     char releases[HIKARU_MAX_CHILDREN];
     memset(releases, 'x', sizeof(releases));
     assert(write(release[1], releases, sizeof(releases)) == sizeof(releases));
