@@ -101,7 +101,7 @@ report() {
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
     libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg \
-    neovim firefox grim || exit
+    neovim firefox grim waypipe || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -126,6 +126,8 @@ mkdir -p "$home/.config/hikaru"
     echo 'bind Super+F9 exec mark'
     echo 'exec web hikaru-seat-web'
     echo 'bind Super+F8 exec web'
+    echo 'jail guest #5f87af'
+    echo 'jail machine #af875f'
 } > "$home/.config/hikaru/hikaru.conf"
 printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
 chmod 755 "$bin/hikaru-seat-mark"
@@ -251,6 +253,120 @@ play +99 -99
 check "the Print key saves a screenshot" within 15 screenshot_saved
 check "the log has that, too" logged 'process [0-9]*) copied the screen'
 
+step "windows from a jail"
+# As docs/RUN/FREEBSD.md has it: a jail with a network stack of its own, and
+# the directory with its socket mounted read-only. Its programs are those of
+# the host here, and run as nobody, a user that is not the session's.
+place=$home/.local/state/hikaru/jails
+jail_root=/jails/guest
+in_jail() {
+    jexec -U nobody guest /usr/bin/env -i HOME=/tmp XDG_RUNTIME_DIR=/tmp TERM=xterm LANG=C.UTF-8 \
+        WAYLAND_DISPLAY=/var/run/hikaru/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
+}
+# view_of JAIL TITLE: such a window is there.
+view_of() { in_session hikaructl views 2>/dev/null | grep " title=$2" | grep -q " jail=$1 "; }
+view_id() { in_session hikaructl views | sed -n "s/^view id=\([0-9]*\) title=$1.*/\1/p" | head -n 1; }
+focus_view() { in_session hikaructl action focus-view "$(view_id "$1")"; }
+has_focus() { in_session hikaructl views | grep " title=$1" | grep -q ' focused=1 '; }
+make_jail() {
+    for dir in bin lib libexec sbin usr dev tmp var/run/hikaru var/run/session; do mkdir -p "/jails/$1/$dir"; done
+    chmod 1777 "/jails/$1/tmp"
+    cp -Rp /etc "/jails/$1/etc"
+    cp -p /var/run/ld-elf.so.hints "/jails/$1/var/run/"
+    {
+        echo "$1 {"
+        echo "    path = \"/jails/$1\";"
+        echo "    host.hostname = \"$1\";"
+        echo "    vnet;"
+        echo "    persist;"
+        echo "    mount.devfs;"
+        echo "    devfs_ruleset = 5;"
+        for dir in bin lib libexec sbin usr; do
+            echo "    mount += \"/$dir /jails/$1/$dir nullfs ro 0 0\";"
+        done
+        echo "    mount += \"$2 nullfs ro 0 0\";"
+        echo "}"
+    } >> /root/jail.conf
+}
+: > /root/jail.conf
+make_jail guest "$place/guest $jail_root/var/run/hikaru"
+cat /root/jail.conf
+check "each jail in the configuration has its socket" test -S "$place/guest/wayland-0"
+check "the host's other users do not get there" not su -m nobody -c "ls $place/guest"
+check "the jail starts with it" jail -f /root/jail.conf -c guest
+mount | grep /jails/guest/var
+check "it sees the socket and nothing else" sh -c "[ \"\$(jexec guest ls -A /var/run/hikaru)\" = wayland-0 ]"
+check "and cannot change that, not even as root" not jexec guest rm /var/run/hikaru/wayland-0
+in_jail foot --title jailed sh -c 'sysctl -n security.jail.jailed > /tmp/jailed; id -un > /tmp/who; sleep 900' \
+    > /root/jail-foot.log 2>&1 &
+check "foot in the jail opens a window with its frame" within 30 view_of guest jailed
+check "it does run in the jail" within 5 holds "$jail_root/tmp/jailed" 1
+check "as somebody else" holds "$jail_root/tmp/who" nobody
+check "the log says where it is from" logged 'connected from jail guest'
+check "and the window has the color of the jail" \
+    sh -c "su -m $user -c '$bin/hikaructl --socket $socket views' | grep -q 'jail=guest jail_color=5f87af\$'"
+cp /usr/local/bin/grim "$jail_root/tmp/grim"
+check "a jail copies no screen" not in_jail /tmp/grim /tmp/stolen.png
+check "and gets no picture" not test -s "$jail_root/tmp/stolen.png"
+in_jail waylock > /root/jail-waylock.log 2>&1
+cat /root/jail-waylock.log
+check "nor does it lock the session" unlocked
+cp "$home/page.html" "$jail_root/tmp/page.html"
+mkdir -p "$jail_root/tmp/firefox"
+cp "$home/firefox/user.js" "$jail_root/tmp/firefox/"
+sed -i '' 's/ready/jailpage/g' "$jail_root/tmp/page.html"
+chown -R nobody "$jail_root/tmp/firefox" "$jail_root/tmp/page.html"
+in_jail firefox --profile /tmp/firefox file:///tmp/page.html > /root/jail-firefox.log 2>&1 &
+check "Firefox in the jail opens the page" within 120 view_of guest jailpage
+check "which does not take the focus by itself" not has_focus jailpage
+focus_view jailpage
+sleep 1
+play '=word1'
+check "with the focus it gets them" within 10 view_of guest word1
+tail -5 /root/jail-firefox.log
+
+step "a jail that was given more than its socket"
+# The mistake that the guide warns of: all of the runtime directory.
+make_jail leaky "$run /jails/leaky/var/run/session"
+jail -f /root/jail.conf -c leaky
+as_leaky() {
+    jexec -u "$user" leaky /usr/bin/env -i HOME=/tmp XDG_RUNTIME_DIR=/tmp TERM=xterm LANG=C.UTF-8 \
+        WAYLAND_DISPLAY=/var/run/session/wayland-0 PATH=/bin:/usr/bin:/usr/local/bin "$@"
+}
+check "it reaches the session's sockets" jexec leaky test -S /var/run/session/wayland-0
+control=/var/run/session/hikaru-wayland-0.sock
+check "but not the control of the session, as the same user" not as_leaky hikaructl --socket $control security
+check "the log says so" logged 'refused the control socket to process'
+as_leaky foot --title hidden sleep 900 > /root/leaky-foot.log 2>&1 &
+check "its window is marked, though the kernel hides its process" within 30 view_of unknown hidden
+check "it copies no screen there either" not as_leaky grim /tmp/stolen.png
+sysctl security.bsd.see_jail_proc=1
+check "nor with the kernel's word" not as_leaky hikaructl --socket $control security
+as_leaky foot --title named sleep 900 > /root/leaky-foot2.log 2>&1 &
+check "which names the jail" within 30 view_of leaky named
+in_jail foot --title again sleep 900 > /root/jail-foot2.log 2>&1 &
+check "and agrees with the socket" within 30 view_of guest again
+sysctl security.bsd.see_jail_proc=0
+jail -f /root/jail.conf -r leaky
+
+step "a guest over waypipe"
+in_session env WAYLAND_DISPLAY="$place/machine/wayland-0" waypipe --no-gpu --socket "$home/waypipe" client \
+    > /root/waypipe-client.log 2>&1 &
+within 10 test -S "$home/waypipe"
+in_session env WAYLAND_DISPLAY= waypipe --no-gpu --socket "$home/waypipe" server -- foot --title remote sleep 900 \
+    > /root/waypipe-server.log 2>&1 &
+check "its window has the frame of the guest" within 30 view_of machine remote
+tail -5 /root/waypipe-client.log /root/waypipe-server.log
+in_session hikaructl jails
+in_session hikaructl views
+jexec guest pkill foot
+jexec guest pkill firefox
+pkill waypipe
+pkill -u "$user" -f 'title remote'
+check "all of them are gone again" within 20 sh -c \
+    "! su -m $user -c '$bin/hikaructl --socket $socket views' | grep -q 'jail=[a-z]'"
+focus_view word1
+
 step "the host check, as the session's user"
 cp scripts/hikaru-freebsd-check /tmp/hikaru-freebsd-check
 in_session sh /tmp/hikaru-freebsd-check > /root/host-check.log 2>&1
@@ -347,6 +463,9 @@ play +125 +42 +1 -1 -42 -125
 check "Super+Shift+Escape ends the session" within 10 logged_times 'output 0 removed' 1
 check "and the login with it" within 10 logins_are 2
 check "the next login starts Hikaru" within 20 logged_times 'runtime ready' 2
+# The socket is a new one, in the directory that the jail has had all along.
+in_jail foot --title later sleep 900 > /root/jail-foot3.log 2>&1 &
+check "the jail reaches the new session" within 30 view_of guest later
 sleep 1
 press_lock
 check "it locks" within 10 locked
