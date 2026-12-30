@@ -17,6 +17,8 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_seat.h>
 
 _Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPLY_CAPACITY,
     "view snapshots must fit the IPC wire bound");
@@ -549,7 +551,7 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         }
         APPEND("OK\n");
     } else if (strcmp(command, "input") == 0) {
-        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d shortcut_inhibit=%d ime=%d ime_grab=%d\nOK\n",
+        APPEND("keyboards=%d pointers=%d touches=%d pointer=%d,%d surface=%d keys=%zu mode=%s grab=%d shortcut_inhibit=%d ime=%d ime_grab=%d",
             core->input.keyboard_count, core->input.pointer_count, core->input.touch_count,
             (int)core->input.pointer_x,
             (int)core->input.pointer_y, core->input.pointer_surface_id, core->input.pressed_key_count,
@@ -557,6 +559,13 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             hikaru_shell_shortcuts_inhibited(shell),
             hikaru_shell_input_method_bound(shell),
             hikaru_shell_im_keyboard_grab(shell) != NULL);
+        /* Added at the end so readers of the fields above keep working. */
+        struct wlr_keyboard *keyboard = shell != NULL ? wlr_seat_get_keyboard(shell->seat) : NULL;
+        const uint32_t held = keyboard != NULL ? wlr_keyboard_get_modifiers(keyboard) : 0;
+        APPEND(" modifiers=%s%s%s%s%s\nOK\n", held & WLR_MODIFIER_LOGO ? "+Super" : "",
+            held & WLR_MODIFIER_CTRL ? "+Ctrl" : "", held & WLR_MODIFIER_ALT ? "+Alt" : "",
+            held & WLR_MODIFIER_SHIFT ? "+Shift" : "",
+            (held & (WLR_MODIFIER_LOGO | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_SHIFT)) == 0 ? "none" : "");
     } else if (strcmp(command, "renderer") == 0 || strcmp(command, "damage") == 0) {
         uint64_t submitted = 0, presented = 0, scanout = 0;
         if (outputs != NULL) {

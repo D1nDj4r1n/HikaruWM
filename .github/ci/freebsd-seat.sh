@@ -56,6 +56,7 @@ locked_alone() { security_has 'lock=locked locker=0 '; }
 unlocked() { security_has 'lock=normal '; }
 logged() { grep -q -e "$1" "$home/hikaru.log"; }
 logged_times() { [ "$(grep -c -e "$1" "$home/hikaru.log")" -ge "$2" ]; }
+modifiers_are() { in_session hikaructl input 2>/dev/null | grep -q " modifiers=$1\$"; }
 has_keyboard() { in_session hikaructl input 2>/dev/null | grep -q 'keyboards=[1-9]'; }
 marks() { wc -l < "$home/marks" | tr -d ' '; }
 marks_are() { [ "$(marks)" = "$1" ]; }
@@ -86,7 +87,7 @@ report() {
 [ -c /dev/uinput ] || { echo "this kernel has no uinput"; exit 21; }
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
-    libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux mako swaybg || exit
+    libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -127,7 +128,8 @@ mkfifo /root/keys
 /root/uinput-keyboard < /root/keys > /root/keyboard.out 2>&1 &
 exec 3> /root/keys
 check "the test keyboard exists" within 5 grep -q ready /root/keyboard.out
-service seatd onestart || exit 25
+sysrc seatd_enable=YES
+service seatd start || exit 25
 
 step "login on ttyv1"
 printf '%s:\\\n\t:al=%s:tc=Pc:\n' "$user" "$user" >> /etc/gettytab
@@ -207,8 +209,11 @@ check "the console keys work while locked" within 5 console_is 1
 return_to_session
 check "back again" within 5 logged_times 'the seat is back' 2
 check "still locked" locked
+in_session hikaructl input
+check "no modifier is stuck" modifiers_are none
 type_password "$password"
 check "the password unlocks after the return" within 10 unlocked
+in_session hikaructl input
 
 step "suspend locks first (/etc/rc.suspend of the base system)"
 /etc/rc.suspend acpi 3 > /root/suspend0.log 2>&1

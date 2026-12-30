@@ -123,7 +123,8 @@ check "one monitor is on" within 10 outputs_are 1
 in_session hikaructl outputs
 
 step "work that must still be there later"
-in_session wlr-randr --output Virtual-1 --mode 1280x720 --scale 1.25
+connector=$(in_session hikaructl outputs | sed -n 's/^output .* name=\([^ ]*\) .*/\1/p')
+in_session wlr-randr --output "$connector" --mode 1280x720 --scale 1.25
 in_session hikaructl action workspace 2
 in_session hikaructl action sheet 3
 in_session foot -e sleep 900 > /root/foot1.log 2>&1 &
