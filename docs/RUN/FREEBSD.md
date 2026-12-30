@@ -45,7 +45,7 @@ Try it by hand before it is loaded at every start: a wrong module can hang the
 console, and from `rc.conf` it would do so each time.
 
 ```sh
-kldload i915kms                        # your module; the console font changes
+kldload i915kms                        # your module
 ls /dev/dri                            # card0 is there
 sysrc kld_list+=i915kms
 ```
@@ -229,7 +229,7 @@ XDG_RUNTIME_DIR="$runtime_dir" \
 | --- | --- | --- |
 | Back at the login prompt at once | `~/hikaru.log` | `failed creating backend`: seatd is not running, or you are not in `video` in this login yet |
 | `XDG_RUNTIME_DIR must be an absolute, private directory` | `echo $XDG_RUNTIME_DIR` | you came by `su` or ssh; log in on the console, where `pam_xdg` makes it |
-| A picture, but no key works | `hikaructl input` over ssh | no evdev in a kernel of your own, or seatd started before the devices: `service seatd restart` |
+| A picture, but no key works | `ls /dev/input`; over ssh, `hikaructl --socket /var/run/xdg/$USER/hikaru-wayland-0.sock input` counts the keyboards | a kernel of your own without `device evdev` |
 | The lock screen takes no password | `sh scripts/hikaru-freebsd-check` from another console | the setuid helper is missing or on a `nosuid` file system |
 | It does not suspend | `grep hikaru_lock /var/log/messages` | a session did not lock in time |
 | No notifications | `pgrep -x mako` | the session was started without `dbus-run-session` |
