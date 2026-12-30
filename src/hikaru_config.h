@@ -199,6 +199,8 @@ struct hikaru_config {
     struct hikaru_window_rule window_rules[HIKARU_MAX_WINDOW_RULES];
     int window_rule_count;
     struct hikaru_appearance appearance;
+    struct hikaru_jail jails[HIKARU_MAX_JAILS];
+    int jail_count;
     struct hikaru_exec commands[HIKARU_MAX_COMMANDS];
     int command_count;
     char workspaces[HIKARU_MAX_WORKSPACES][HIKARU_NAME_LEN];

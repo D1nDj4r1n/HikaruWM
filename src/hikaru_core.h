@@ -23,6 +23,19 @@
 #define HIKARU_GRID_WIDE_NUM 16
 #define HIKARU_GRID_WIDE_DEN 9
 
+/* The tables are everybody's. The clients of jails together may fill half of
+ * each, and nobody but the locker the last places: whatever the others open,
+ * a locked session can be unlocked. */
+#define HIKARU_LOCKER_CLIENTS 4
+#define HIKARU_LOCKER_SURFACES 32
+#define HIKARU_MAX_JAILS 16
+/* Width of the frame that marks a window from a jail, inside its border, and
+ * the menus of such a window. */
+#define HIKARU_JAIL_FRAME_PX 4
+/* The largest cursor that a client from a jail may set, in logical pixels.
+ * It is drawn over everything and has no frame. */
+#define HIKARU_JAIL_CURSOR_MAX 128
+
 #define HIKARU_NAME_LEN 32
 #define HIKARU_TITLE_LEN 256
 /* EDID serials are short. Longer strings are truncated on both sides of a match. */
@@ -153,9 +166,35 @@ enum hikaru_surface_phase {
     HIKARU_SURFACE_UNMAPPED
 };
 
+/* The label of a client that is not from here, and nobody can say from where.
+ * No jail in the configuration may be called that. */
+#define HIKARU_JAIL_UNKNOWN "unknown"
+
+/* A jail, a guest, or a container whose windows are marked (ADR 0031). */
+struct hikaru_jail {
+    char name[HIKARU_NAME_LEN];
+    struct hikaru_color color;
+};
+
+/* What the kernel says about the process at the other end of a socket. */
+enum hikaru_peer_place {
+    /* It runs where Hikaru runs. */
+    HIKARU_PEER_HERE = 0,
+    /* It runs in a jail of this system. */
+    HIKARU_PEER_JAILED,
+    /* It is not shown to us: in a jail (security.bsd.see_jail_proc=0),
+     * somebody else's, or gone already. */
+    HIKARU_PEER_HIDDEN
+};
+
 struct hikaru_client {
     int id;
     enum hikaru_client_phase phase;
+    /* The jail it is from, or empty for this system. Decided when it connects,
+     * by hikaru_jail_label. This says where a window comes from, for the
+     * person in front of it. It is a hint and NOT a trust boundary. */
+    char jail[HIKARU_NAME_LEN];
+    bool locker;
     /* Set on the client that connects after terminal/exec. Cleared on its first map. */
     bool focus_on_map;
     /* Belongs to a program that the user started to copy the screen. */
@@ -516,7 +555,8 @@ struct hikaru_input_state {
 
 /* Who may copy the screen while the session is not locked (ADR 0030). */
 enum hikaru_capture_policy {
-    /* Every client that can bind the protocol; sandboxed ones cannot. */
+    /* Every client that can bind the protocol; sandboxed ones and those from
+     * jails cannot. */
     HIKARU_CAPTURE_ANY = 0,
     /* Clients with a grant: commands the configuration names, started by
      * their key. */
@@ -575,6 +615,8 @@ typedef struct hikaru_state {
     int night_light_to;
     int night_light_temperature;
     struct hikaru_idle_state idle;
+    struct hikaru_jail jails[HIKARU_MAX_JAILS];
+    int jail_count;
     bool allow_tearing;
     enum hikaru_blur blur;
     int selection_client_id;
@@ -597,6 +639,26 @@ int hikaru_state_group_index_from_id(const struct hikaru_state *state, int group
 int hikaru_state_first_sheet(const struct hikaru_state *state, int workspace_index);
 int hikaru_state_sheet_ordinal(const struct hikaru_state *state, int workspace_index, int ordinal);
 int hikaru_state_connect_client(struct hikaru_state *state);
+/* A client from the jail of this name (see hikaru_jail_label), and the
+ * program that asks for the password of a locked session. */
+int hikaru_state_connect_jailed(struct hikaru_state *state, const char *jail);
+int hikaru_state_connect_locker(struct hikaru_state *state);
+/* Where a client is from: empty for this system. socket_jail is the jail whose
+ * socket it came through, or NULL for the session's own. The kernel's word
+ * counts first; a process it does not show is taken for a jailed one. */
+void hikaru_jail_label(char label[HIKARU_NAME_LEN], const char *socket_jail, enum hikaru_peer_place place,
+    const char *kernel_jail);
+/* The jail of a client or of a view's client, or NULL. */
+const char *hikaru_state_client_jail(const struct hikaru_state *state, int client_id);
+const char *hikaru_state_view_jail(const struct hikaru_state *state, int view_id);
+/* Whether a view gets the focus because its program asks for it (activation,
+ * fullscreen, maximize). One from a jail does only while the focus is in that
+ * jail already, or nowhere, and never while the session is locked: what the
+ * user types is for the window they chose. */
+bool hikaru_state_view_may_take_focus(const struct hikaru_state *state, int view_id);
+/* The color of its frame. A jail within a jail has the outer one's unless it
+ * has one of its own. */
+struct hikaru_color hikaru_state_jail_color(const struct hikaru_state *state, const char *jail);
 int hikaru_state_create_surface(struct hikaru_state *state, int client_id);
 bool hikaru_state_surface_tree(const struct hikaru_state *state, int surface_id,
     struct hikaru_surface_tree *tree);
@@ -613,6 +675,8 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
 bool hikaru_state_parent_view(struct hikaru_state *state, int view_id, int parent_view_id);
 /* border_px for every view, or 0 when the box is too small for it. */
 int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int outer_height);
+/* From a view's edge to its content: the border, and the frame of a jail. */
+int hikaru_state_view_inset(const struct hikaru_state *state, int view_id, int outer_width, int outer_height);
 /* Edges of an inside margin. A window smaller than twice the margin returns none. */
 uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry,
     double x, double y, int margin);
@@ -715,7 +779,8 @@ bool hikaru_state_clear_mark(struct hikaru_state *state, const char *name);
 int hikaru_state_mark_view(const struct hikaru_state *state, const char *name);
 int hikaru_state_ensure_group(struct hikaru_state *state, const char *name);
 bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int group_id);
-/* Lasts until the client disconnects. False for an unknown client. */
+/* Lasts until the client disconnects. False for an unknown client and for one
+ * from a jail, which may never. */
 bool hikaru_state_grant_capture(struct hikaru_state *state, int client_id);
 /* Whether this client may copy the screen now. */
 bool hikaru_state_may_capture(const struct hikaru_state *state, int client_id);

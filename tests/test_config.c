@@ -838,6 +838,36 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    /* Jails, guests, and containers, each with the color of its frame. */
+    assert(hikaru_config_parse(&config, "") && config.jail_count == 0);
+    assert(hikaru_config_parse(&config, "jail browser #5f87af\njail bank.2 #AF875F\n") && config.jail_count == 2);
+    assert(strcmp(config.jails[0].name, "browser") == 0 && config.jails[0].color.g == 0x87);
+    assert(strcmp(config.jails[1].name, "bank.2") == 0 && config.jails[1].color.r == 0xaf);
+    /* The last line for a name counts. */
+    assert(hikaru_config_parse(&config, "jail browser #5f87af\njail browser #000001\n"));
+    assert(config.jail_count == 1 && config.jails[0].color.b == 1);
+    /* The name is also that of a directory. */
+    const char *bad_jails[] = { "jail\n", "jail browser\n", "jail browser blue\n", "jail browser #5f87af 4\n",
+        "jail ../up #5f87af\n", "jail a/b #5f87af\n", "jail .hidden #5f87af\n", "jail -x #5f87af\n",
+        "jail unknown #5f87af\n", "jail a-name-of-thirty-two-characters- #5f87af\n" };
+    for (size_t index = 0; index < sizeof(bad_jails) / sizeof(bad_jails[0]); ++index) {
+        assert(!hikaru_config_parse(&config, bad_jails[index]));
+    }
+    {
+        char many[HIKARU_MAX_JAILS * 24 + 32] = "";
+        for (int index = 0; index < HIKARU_MAX_JAILS; ++index) {
+            snprintf(many + strlen(many), sizeof(many) - strlen(many), "jail j%d #010203\n", index);
+        }
+        assert(hikaru_config_parse(&config, many) && config.jail_count == HIKARU_MAX_JAILS);
+        hikaru_state jail_state;
+        hikaru_state_init(&jail_state);
+        assert(hikaru_config_apply_state(&config, &jail_state) && jail_state.jail_count == HIKARU_MAX_JAILS);
+        assert(strcmp(jail_state.jails[3].name, "j3") == 0 && jail_state.jails[3].color.g == 2);
+        strcat(many, "jail more #010203\n");
+        assert(!hikaru_config_parse(&config, many));
+        assert(hikaru_config_parse(&config, "") && hikaru_config_apply_state(&config, &jail_state));
+        assert(jail_state.jail_count == 0);
+    }
     /* Who may copy the screen: every program unless said otherwise. */
     assert(hikaru_config_parse(&config, "") && config.capture == HIKARU_CAPTURE_ANY);
     assert(hikaru_config_parse(&config, "capture off\n") && config.capture == HIKARU_CAPTURE_OFF);

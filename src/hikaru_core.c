@@ -452,6 +452,19 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             return false;
         }
     }
+    if (state->jail_count < 0 || state->jail_count > HIKARU_MAX_JAILS) {
+        return false;
+    }
+    for (int index = 0; index < state->jail_count; ++index) {
+        for (int other = 0; other < index; ++other) {
+            if (strcmp(state->jails[index].name, state->jails[other].name) == 0) {
+                return false;
+            }
+        }
+        if (state->jails[index].name[0] == '\0') {
+            return false;
+        }
+    }
     if (state->security.capture_advertised || state->security.capture < HIKARU_CAPTURE_ANY ||
         state->security.capture > HIKARU_CAPTURE_OFF) {
         return false;
@@ -679,26 +692,131 @@ int hikaru_state_surface_index_from_id(const struct hikaru_state *state, int sur
     return -1;
 }
 
-int hikaru_state_connect_client(struct hikaru_state *state) {
+/* Who takes a place in a shared table, for the limits below. */
+struct hikaru_table_use {
+    int jailed;
+    int locker;
+    int all;
+};
+
+/* Whether one more entry of this client fits. */
+static bool hikaru_table_has_room(const struct hikaru_table_use *use, const struct hikaru_client *client,
+        int size, int reserved) {
+    if (client->locker) {
+        return use->all < size;
+    }
+    return use->all - use->locker < size - reserved && use->all < size &&
+        (client->jail[0] == '\0' || use->jailed < size / 2);
+}
+
+static void hikaru_table_count(struct hikaru_table_use *use, const struct hikaru_client *client) {
+    use->all += 1;
+    use->jailed += client != NULL && client->jail[0] != '\0' ? 1 : 0;
+    use->locker += client != NULL && client->locker ? 1 : 0;
+}
+
+static int hikaru_connect(struct hikaru_state *state, const char *jail, bool locker) {
     if (state == NULL || state->client_count < 0 || state->client_count >= HIKARU_MAX_CLIENTS ||
         state->next_client_id < 0 || state->next_client_id == INT_MAX) {
         return -1;
     }
-    const int client_id = state->next_client_id++;
-    state->clients[state->client_count].id = client_id;
-    state->clients[state->client_count].phase = HIKARU_CLIENT_CONNECTING;
-    state->clients[state->client_count].focus_on_map = false;
-    if (state->launch_focus > 0) {
-        state->launch_focus -= 1;
-        state->clients[state->client_count].focus_on_map = true;
+    struct hikaru_client client = { .phase = HIKARU_CLIENT_CONNECTING, .locker = locker };
+    hikaru_copy_name(client.jail, sizeof(client.jail), jail);
+    struct hikaru_table_use use = {0};
+    for (int index = 0; index < state->client_count; ++index) {
+        hikaru_table_count(&use, &state->clients[index]);
     }
-    state->client_count += 1;
-    return client_id;
+    if (!hikaru_table_has_room(&use, &client, HIKARU_MAX_CLIENTS, HIKARU_LOCKER_CLIENTS)) {
+        return -1;
+    }
+    client.id = state->next_client_id++;
+    /* The user starts programs on this system, not in a jail. One that happens
+     * to connect just then must not get the keyboard for it. */
+    if (client.jail[0] == '\0' && !locker && state->launch_focus > 0) {
+        state->launch_focus -= 1;
+        client.focus_on_map = true;
+    }
+    state->clients[state->client_count++] = client;
+    return client.id;
+}
+
+int hikaru_state_connect_client(struct hikaru_state *state) {
+    return hikaru_connect(state, "", false);
+}
+
+int hikaru_state_connect_jailed(struct hikaru_state *state, const char *jail) {
+    return jail != NULL && jail[0] != '\0' ? hikaru_connect(state, jail, false) : -1;
+}
+
+int hikaru_state_connect_locker(struct hikaru_state *state) {
+    return hikaru_connect(state, "", true);
+}
+
+void hikaru_jail_label(char label[HIKARU_NAME_LEN], const char *socket_jail, enum hikaru_peer_place place,
+        const char *kernel_jail) {
+    const char *name = socket_jail != NULL ? socket_jail : place == HIKARU_PEER_HERE ? "" : HIKARU_JAIL_UNKNOWN;
+    if (place == HIKARU_PEER_JAILED && kernel_jail != NULL && kernel_jail[0] != '\0') {
+        name = kernel_jail;
+    }
+    hikaru_copy_name(label, HIKARU_NAME_LEN, name);
+}
+
+const char *hikaru_state_client_jail(const struct hikaru_state *state, int client_id) {
+    const int index = hikaru_state_client_index_from_id(state, client_id);
+    return index >= 0 && state->clients[index].jail[0] != '\0' ? state->clients[index].jail : NULL;
+}
+
+const char *hikaru_state_view_jail(const struct hikaru_state *state, int view_id) {
+    const int view = hikaru_state_view_index_from_id(state, view_id);
+    const int surface = view >= 0 ? hikaru_state_surface_index_from_id(state, state->views[view].surface_id) : -1;
+    return surface >= 0 ? hikaru_state_client_jail(state, state->surfaces[surface].client_id) : NULL;
+}
+
+bool hikaru_state_view_may_take_focus(const struct hikaru_state *state, int view_id) {
+    if (hikaru_state_view_index_from_id(state, view_id) < 0) {
+        return false;
+    }
+    const char *jail = hikaru_state_view_jail(state, view_id);
+    if (jail == NULL) {
+        return true;
+    }
+    /* Nor behind a lock: the first thing after it could be a false one. */
+    if (state->lock != HIKARU_LOCK_NORMAL) {
+        return false;
+    }
+    if (state->focus.view_index < 0) {
+        return true;
+    }
+    const char *focused = hikaru_state_view_jail(state, state->views[state->focus.view_index].id);
+    return focused != NULL && strcmp(jail, focused) == 0;
+}
+
+struct hikaru_color hikaru_state_jail_color(const struct hikaru_state *state, const char *jail) {
+    struct hikaru_color color = state->appearance.urgent;
+    size_t longest = 0;
+    for (int index = 0; index < state->jail_count; ++index) {
+        const size_t length = strlen(state->jails[index].name);
+        if (length > longest && strncmp(state->jails[index].name, jail, length) == 0 &&
+            (jail[length] == '\0' || jail[length] == '.')) {
+            longest = length;
+            color = state->jails[index].color;
+        }
+    }
+    return color;
 }
 
 int hikaru_state_create_surface(struct hikaru_state *state, int client_id) {
-    if (hikaru_state_client_index_from_id(state, client_id) < 0 || state->surface_count < 0 ||
+    const int owner = hikaru_state_client_index_from_id(state, client_id);
+    if (owner < 0 || state->surface_count < 0 ||
         state->surface_count >= HIKARU_MAX_SURFACES || state->next_surface_id < 0 || state->next_surface_id == INT_MAX) {
+        return -1;
+    }
+    struct hikaru_table_use use = {0};
+    for (int index = 0; index < state->surface_count; ++index) {
+        const int other = hikaru_state_client_index_from_id(state, state->surfaces[index].client_id);
+        hikaru_table_count(&use, other >= 0 ? &state->clients[other] : NULL);
+    }
+    if (!hikaru_table_has_room(&use, &state->clients[owner], HIKARU_MAX_SURFACES, HIKARU_LOCKER_SURFACES)) {
         return -1;
     }
     const int surface_id = state->next_surface_id++;
@@ -829,6 +947,16 @@ int hikaru_state_manage_view(struct hikaru_state *state, int surface_id,
         if (state->views[view_index].surface_id == surface_id) {
             return -1;
         }
+    }
+    const int owner = hikaru_state_client_index_from_id(state, state->surfaces[index].client_id);
+    struct hikaru_table_use use = {0};
+    for (int view_index = 0; view_index < state->view_count; ++view_index) {
+        const char *jail = hikaru_state_view_jail(state, state->views[view_index].id);
+        use.all += 1;
+        use.jailed += jail != NULL ? 1 : 0;
+    }
+    if (owner < 0 || !hikaru_table_has_room(&use, &state->clients[owner], HIKARU_MAX_VIEWS, 0)) {
+        return -1;
     }
     if (!hikaru_state_add_view(state, "untitled", state->focus.workspace_index, state->focus.sheet_index)) {
         return -1;
@@ -1019,6 +1147,21 @@ int hikaru_border_inset(const struct hikaru_state *state, int outer_width, int o
         return 0;
     }
     return border;
+}
+
+/* The border, and inside it the frame of a window from a jail. */
+static int hikaru_view_ring(const struct hikaru_state *state, int view_id) {
+    const int border = state->appearance.border_px > 0 && state->appearance.border_px <= 32 ?
+        state->appearance.border_px : 0;
+    return border + (hikaru_state_view_jail(state, view_id) != NULL ? HIKARU_JAIL_FRAME_PX : 0);
+}
+
+int hikaru_state_view_inset(const struct hikaru_state *state, int view_id, int outer_width, int outer_height) {
+    if (state == NULL || outer_width <= 0 || outer_height <= 0) {
+        return 0;
+    }
+    const int ring = hikaru_view_ring(state, view_id);
+    return ring * 2 < outer_width && ring * 2 < outer_height ? ring : 0;
 }
 
 uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry, double x, double y, int margin) {
@@ -1244,8 +1387,7 @@ bool hikaru_state_view_commit_content(struct hikaru_state *state, int view_id,
     if (!floating) {
         return true;
     }
-    const int border = state->appearance.border_px > 0 && state->appearance.border_px <= 32 ?
-        state->appearance.border_px : 0;
+    const int border = hikaru_view_ring(state, view_id);
     if (!view->floating_valid) {
         int outer_w = width;
         int outer_h = height;
@@ -1268,7 +1410,7 @@ bool hikaru_state_view_commit_content(struct hikaru_state *state, int view_id,
     }
     int outer_w = view->width > 0 ? view->width : width;
     int outer_h = view->height > 0 ? view->height : height;
-    const int inset = hikaru_border_inset(state, outer_w, outer_h);
+    const int inset = hikaru_state_view_inset(state, view_id, outer_w, outer_h);
     const int content_w = outer_w - inset * 2;
     const int content_h = outer_h - inset * 2;
     bool grown = false;
@@ -2142,6 +2284,10 @@ bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_i
      * border and the resize edges are the compositor's (ADR 0018). */
     if (presentation->visible) {
         presentation->tiled_edges = HIKARU_EDGE_TOP | HIKARU_EDGE_BOTTOM | HIKARU_EDGE_LEFT | HIKARU_EDGE_RIGHT;
+    }
+    /* A window from a jail draws inside its frame and nowhere else. */
+    if (hikaru_state_view_jail(state, view_id) != NULL) {
+        presentation->clip_content = true;
     }
     return true;
 }
@@ -5011,7 +5157,7 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
 
 bool hikaru_state_grant_capture(struct hikaru_state *state, int client_id) {
     const int index = state != NULL ? hikaru_state_client_index_from_id(state, client_id) : -1;
-    if (index < 0) {
+    if (index < 0 || state->clients[index].jail[0] != '\0') {
         return false;
     }
     state->clients[index].capture_granted = true;
@@ -5020,7 +5166,7 @@ bool hikaru_state_grant_capture(struct hikaru_state *state, int client_id) {
 
 bool hikaru_state_may_capture(const struct hikaru_state *state, int client_id) {
     const int index = state != NULL ? hikaru_state_client_index_from_id(state, client_id) : -1;
-    if (index < 0 || state->lock != HIKARU_LOCK_NORMAL) {
+    if (index < 0 || state->lock != HIKARU_LOCK_NORMAL || state->clients[index].jail[0] != '\0') {
         return false;
     }
     return state->security.capture == HIKARU_CAPTURE_ANY ||

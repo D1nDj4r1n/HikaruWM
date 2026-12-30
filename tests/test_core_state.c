@@ -611,7 +611,7 @@ static void test_capacity_exhaustion(void) {
     hikaru_state state;
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
-    while (state.client_count < HIKARU_MAX_CLIENTS) {
+    while (state.client_count < HIKARU_MAX_CLIENTS - HIKARU_LOCKER_CLIENTS) {
         assert(hikaru_state_connect_client(&state) >= 0);
     }
     hikaru_state snapshot = state;
@@ -622,7 +622,7 @@ static void test_capacity_exhaustion(void) {
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
     const int client = hikaru_state_connect_client(&state);
-    while (state.surface_count < HIKARU_MAX_SURFACES) {
+    while (state.surface_count < HIKARU_MAX_SURFACES - HIKARU_LOCKER_SURFACES) {
         assert(hikaru_state_create_surface(&state, client) >= 0);
     }
     snapshot = state;
@@ -1271,6 +1271,216 @@ static void test_seat_pause_keeps_scratchpad_and_lock(void) {
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
     assert(state.focus.view_index == 2 && state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
+}
+
+static bool labelled(const char *socket_jail, enum hikaru_peer_place place, const char *kernel_jail,
+        const char *expected) {
+    char label[HIKARU_NAME_LEN];
+    memset(label, 'x', sizeof(label));
+    hikaru_jail_label(label, socket_jail, place, kernel_jail);
+    return strcmp(label, expected) == 0;
+}
+
+/* Where a client is from. The kernel's word counts before the socket, and a
+ * process that the kernel does not show is not taken for one of ours. */
+static void test_jail_label(void) {
+    assert(labelled(NULL, HIKARU_PEER_HERE, "", ""));
+    assert(labelled("guest", HIKARU_PEER_HERE, "", "guest"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("browser", HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("mail", HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("mail", HIKARU_PEER_HIDDEN, "", "mail"));
+    assert(labelled(NULL, HIKARU_PEER_HIDDEN, "", "unknown"));
+    assert(labelled("mail", HIKARU_PEER_JAILED, "", "mail"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "", "unknown"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "a-jail-whose-name-is-longer-than-a-label-can-be",
+        "a-jail-whose-name-is-longer-tha"));
+}
+
+/* A window from a jail has a frame in the jail's color inside its border,
+ * whatever its arrangement, and is always cut to its content. */
+static void test_jail_views(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation shown;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    state.appearance.border_px = 2;
+    state.jails[0] = (struct hikaru_jail){ .name = "browser", .color = {0x5f, 0x87, 0xaf} };
+    state.jail_count = 1;
+    assert(hikaru_state_is_valid(&state));
+    const int host = hikaru_state_connect_client(&state);
+    const int jailed = hikaru_state_connect_jailed(&state, "browser");
+    const int nested = hikaru_state_connect_jailed(&state, "browser.sub");
+    const int other = hikaru_state_connect_jailed(&state, "unknown");
+    assert(host >= 0 && jailed >= 0 && nested >= 0 && other >= 0);
+    assert(hikaru_state_client_jail(&state, host) == NULL && hikaru_state_client_jail(&state, 999) == NULL);
+    assert(strcmp(hikaru_state_client_jail(&state, jailed), "browser") == 0);
+    const struct hikaru_color blue = hikaru_state_jail_color(&state, "browser");
+    assert(blue.r == 0x5f && blue.g == 0x87 && blue.b == 0xaf);
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 0xaf);
+    /* Unless it has a line of its own, wherever that is. */
+    state.jails[1] = (struct hikaru_jail){ .name = "browser.sub", .color = {1, 2, 3} };
+    state.jail_count = 2;
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 3 && hikaru_state_jail_color(&state, "browser").b == 0xaf);
+    state.jails[1] = state.jails[0];
+    state.jails[0] = (struct hikaru_jail){ .name = "browser.sub", .color = {1, 2, 3} };
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 3 && hikaru_state_jail_color(&state, "browser").b == 0xaf);
+    state.jails[0] = state.jails[1];
+    state.jail_count = 1;
+    /* No line for it in the configuration: red, which asks to be looked at. */
+    const struct hikaru_color red = hikaru_state_jail_color(&state, "browserish");
+    assert(red.r == state.appearance.urgent.r && red.g == state.appearance.urgent.g &&
+        red.b == state.appearance.urgent.b);
+
+    int views[2];
+    const int clients[2] = { host, jailed };
+    for (int index = 0; index < 2; ++index) {
+        const int surface = hikaru_state_create_surface(&state, clients[index]);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surface, &changes);
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surface, true, &changes));
+    }
+    assert(hikaru_state_view_jail(&state, views[0]) == NULL && hikaru_state_view_jail(&state, 999) == NULL);
+    assert(strcmp(hikaru_state_view_jail(&state, views[1]), "browser") == 0);
+    assert(hikaru_state_view_inset(&state, views[0], 800, 600) == 2);
+    assert(hikaru_state_view_inset(&state, views[1], 800, 600) == 2 + HIKARU_JAIL_FRAME_PX);
+    assert(hikaru_state_view_inset(&state, views[1], 12, 600) == 0);
+    state.appearance.border_px = 0;
+    assert(hikaru_state_view_inset(&state, views[0], 800, 600) == 0);
+    assert(hikaru_state_view_inset(&state, views[1], 800, 600) == HIKARU_JAIL_FRAME_PX);
+    state.appearance.border_px = 2;
+
+    /* Floating: sized around the content with border and frame, and cut. */
+    for (int index = 0; index < 2; ++index) {
+        assert(hikaru_state_view_float(&state, views[index], 50, 60, 300, 200, &changes));
+        assert(hikaru_state_view_presentation(&state, views[index], &shown) && shown.visible);
+        assert(shown.clip_content == (index == 1));
+    }
+    const int dialog_surface = hikaru_state_create_surface(&state, jailed);
+    assert(hikaru_state_surface_role(&state, dialog_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int dialog = hikaru_state_manage_view(&state, dialog_surface, &changes);
+    assert(hikaru_state_parent_view(&state, dialog, views[1]));
+    assert(hikaru_state_surface_map(&state, dialog_surface, true, &changes));
+    assert(hikaru_state_view_commit_content(&state, dialog, 200, 100, 0, 0, 0, 0, &changes));
+    assert(hikaru_state_view_presentation(&state, dialog, &shown));
+    assert(shown.geometry.width == 200 + 2 * (2 + HIKARU_JAIL_FRAME_PX));
+    assert(shown.geometry.height == 100 + 2 * (2 + HIKARU_JAIL_FRAME_PX));
+    assert(shown.clip_content && strcmp(hikaru_state_view_jail(&state, dialog), "browser") == 0);
+    assert(hikaru_state_is_valid(&state));
+
+    state.jails[1] = state.jails[0];
+    state.jail_count = 2;
+    assert(!hikaru_state_is_valid(&state));
+    state.jail_count = HIKARU_MAX_JAILS + 1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
+/* A window from a jail does not pull the focus out of another one, or away
+ * from a window of this system. The user moves it. */
+static void test_jail_focus(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const char *jails[4] = { NULL, "a", "a", "b" };
+    int views[4];
+    for (int index = 0; index < 4; ++index) {
+        const int client = jails[index] == NULL ? hikaru_state_connect_client(&state) :
+            hikaru_state_connect_jailed(&state, jails[index]);
+        const int surface = hikaru_state_create_surface(&state, client);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surface, &changes);
+        /* Nobody has the focus yet. */
+        assert(index > 0 || hikaru_state_view_may_take_focus(&state, views[index]));
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surface, true, &changes));
+    }
+    static const bool expected[4][4] = {
+        { true, false, false, false }, { true, true, true, false },
+        { true, true, true, false }, { true, false, false, true }
+    };
+    for (int focused = 0; focused < 4; ++focused) {
+        const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = views[focused] };
+        assert(hikaru_state_apply_action(&state, &focus, &changes));
+        for (int index = 0; index < 4; ++index) {
+            assert(hikaru_state_view_may_take_focus(&state, views[index]) == expected[focused][index]);
+        }
+    }
+    assert(!hikaru_state_view_may_take_focus(&state, 999));
+    /* An empty desktop is anybody's, as for a window that opens there. */
+    const struct hikaru_action away = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 1 };
+    assert(state.workspace_count == 1 && hikaru_state_add_workspace(&state, "empty"));
+    assert(hikaru_state_ensure_sheets(&state, 1, 1) && hikaru_state_apply_action(&state, &away, &changes));
+    assert(state.focus.view_index < 0 && hikaru_state_view_may_take_focus(&state, views[1]));
+    /* A locked session names no window in focus, and is nobody's. */
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(!hikaru_state_view_may_take_focus(&state, views[1]) && hikaru_state_view_may_take_focus(&state, views[0]));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(hikaru_state_view_may_take_focus(&state, views[1]));
+
+    /* Copying the screen is nothing for a jail, whatever the setting. */
+    const int jailed = state.surfaces[hikaru_state_surface_index_from_id(&state,
+        state.views[hikaru_state_view_index_from_id(&state, views[1])].surface_id)].client_id;
+    state.security.capture = HIKARU_CAPTURE_ANY;
+    assert(!hikaru_state_may_capture(&state, jailed));
+    assert(!hikaru_state_grant_capture(&state, jailed));
+}
+
+/* Clients of jails may fill half of each table, whichever jail they are from,
+ * and nobody but the locker the last places. A launch gives them no focus. */
+static void test_client_limits(void) {
+    static hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    int jailed = -1, count = 0;
+    for (int next; (next = hikaru_state_connect_jailed(&state, count % 2 ? "a" : "b")) >= 0; ++count) jailed = next;
+    assert(count == HIKARU_MAX_CLIENTS / 2);
+    int surfaces = 0;
+    while (hikaru_state_create_surface(&state, jailed) >= 0) surfaces += 1;
+    assert(surfaces == HIKARU_MAX_SURFACES / 2);
+    int host = -1;
+    for (int next; (next = hikaru_state_connect_client(&state)) >= 0; ++count) host = next;
+    assert(count == HIKARU_MAX_CLIENTS - HIKARU_LOCKER_CLIENTS && host >= 0);
+    while (hikaru_state_create_surface(&state, host) >= 0) surfaces += 1;
+    assert(surfaces == HIKARU_MAX_SURFACES - HIKARU_LOCKER_SURFACES);
+    const int locker = hikaru_state_connect_locker(&state);
+    assert(locker >= 0 && hikaru_state_client_jail(&state, locker) == NULL);
+    for (int index = 0; index < HIKARU_LOCKER_SURFACES; ++index) {
+        assert(hikaru_state_create_surface(&state, locker) >= 0);
+    }
+    assert(hikaru_state_create_surface(&state, locker) < 0 && hikaru_state_is_valid(&state));
+    /* What a jail gives back it may use again. */
+    assert(hikaru_state_disconnect_client(&state, jailed, &changes));
+    jailed = hikaru_state_connect_jailed(&state, "a");
+    assert(jailed >= 0 && hikaru_state_connect_jailed(&state, "a") < 0);
+    assert(hikaru_state_create_surface(&state, jailed) >= 0);
+
+    hikaru_state_init(&state);
+    state.launch_focus = 1;
+    jailed = hikaru_state_connect_jailed(&state, "a");
+    assert(jailed >= 0 && state.launch_focus == 1 &&
+        !state.clients[hikaru_state_client_index_from_id(&state, jailed)].focus_on_map);
+    host = hikaru_state_connect_client(&state);
+    assert(state.launch_focus == 0 && state.clients[hikaru_state_client_index_from_id(&state, host)].focus_on_map);
+}
+
+/* Half of the windows is the most that jails may open, too. */
+static void test_jail_view_limit(void) {
+    static hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    const int jailed = hikaru_state_connect_jailed(&state, "a");
+    const int host = hikaru_state_connect_client(&state);
+    int views = 0;
+    for (;; ++views) {
+        const int surface = hikaru_state_create_surface(&state, jailed);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        if (hikaru_state_manage_view(&state, surface, &changes) < 0) break;
+    }
+    assert(views == HIKARU_MAX_VIEWS / 2);
+    const int surface = hikaru_state_create_surface(&state, host);
+    assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_manage_view(&state, surface, &changes) >= 0);
 }
 
 /* Who may copy the screen: everybody, the clients that were granted it, or
@@ -2731,6 +2941,11 @@ int main(void) {
     test_hotplug_while_locked();
     test_idle_lock_delay();
     test_capture_policy();
+    test_jail_label();
+    test_jail_views();
+    test_jail_focus();
+    test_client_limits();
+    test_jail_view_limit();
     test_seat_return_restores_outputs();
     test_seat_return_with_late_outputs();
     test_seat_return_without_an_output();

@@ -231,7 +231,8 @@ static void test_complete_safe_diagnostics(void) {
         memset(view->title, '\033', sizeof(view->title) - 1);
         memset(view->app_id, '%', sizeof(view->app_id) - 1);
     }
-    const int client = hikaru_state_connect_client(&state);
+    /* Only the locker may fill the last places. */
+    const int client = hikaru_state_connect_locker(&state);
     while (state.surface_count < HIKARU_MAX_SURFACES) {
         assert(hikaru_state_create_surface(&state, client) >= 0);
     }

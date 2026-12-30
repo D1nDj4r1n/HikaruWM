@@ -1154,6 +1154,37 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
     return true;
 }
 
+/* NAME #rrggbb. The name is that of a jail and of a directory. */
+static bool parse_jail(struct hikaru_config *config, char *argument) {
+    char *rest = NULL;
+    const char *name = strtok_r(argument, " \t", &rest);
+    const char *color = strtok_r(NULL, " \t", &rest);
+    struct hikaru_jail jail = {0};
+    if (name == NULL || color == NULL || strtok_r(NULL, " \t", &rest) != NULL ||
+        !parse_color(color, &jail.color)) {
+        return fail_parse(config, "jail needs a name and a color such as #5f87af");
+    }
+    bool ok = isalnum((unsigned char)name[0]) && strlen(name) < sizeof(jail.name) &&
+        strcmp(name, HIKARU_JAIL_UNKNOWN) != 0;
+    for (const char *letter = name; ok && *letter != '\0'; ++letter) {
+        ok = isalnum((unsigned char)*letter) || strchr("._-", *letter) != NULL;
+    }
+    if (!ok) {
+        return fail_parse(config, "invalid jail name");
+    }
+    hikaru_copy(jail.name, sizeof(jail.name), name);
+    int index = 0;
+    while (index < config->jail_count && strcmp(config->jails[index].name, name) != 0) {
+        index += 1;
+    }
+    if (index == HIKARU_MAX_JAILS) {
+        return fail_parse(config, "too many jails");
+    }
+    config->jails[index] = jail;
+    config->jail_count += index == config->jail_count ? 1 : 0;
+    return true;
+}
+
 /* any, off, or the exec commands that may copy the screen. */
 static bool resolve_capture(struct hikaru_config *config, char *names) {
     if (strcmp(names, "any") == 0) {
@@ -1264,6 +1295,10 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             }
             hikaru_copy(command.name, sizeof(command.name), name);
             config->commands[index] = command;
+        } else if (strcmp(start, "jail") == 0) {
+            if (!parse_jail(config, argument)) {
+                return false;
+            }
         } else if (strcmp(start, "capture") == 0) {
             /* Names are looked up at the end: exec lines may follow. */
             if (argument[0] == '\0' || strlen(argument) >= sizeof(capture)) {
@@ -1683,6 +1718,8 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     next.idle.lock_after = config->idle_lock;
     next.idle.lock_limit = config->idle_lock_limit;
     next.security.capture = config->capture;
+    memcpy(next.jails, config->jails, sizeof(next.jails));
+    next.jail_count = config->jail_count;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;
