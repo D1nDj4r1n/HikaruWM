@@ -70,7 +70,17 @@ same_as_before() {
 }
 same_screen() { screen | cmp -s - /root/screen.before; }
 
-# Evdev codes: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 61 F3, 1 Escape.
+logged() { grep -q -e "$1" "$home/hikaru.log"; }
+# A whole PNG among the screenshots that the Print key takes.
+screenshot_saved() {
+    for file in "$home/Pictures/Screenshots/"*.png; do
+        [ -f "$file" ] && [ "$(tail -c 8 "$file" | head -c 4)" = IEND ] && return 0
+    done
+    return 1
+}
+
+# Evdev codes: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 61 F3, 1 Escape,
+# 99 Print.
 play() { for token; do echo "$token" >&3; done; }
 press_console_3() { play +29 +56 +61 -61 -56 -29; }
 type_password() { play "=$1" +28 -28; }
@@ -82,7 +92,7 @@ report() {
 
 step "packages"
 pacman -Syu --noconfirm --needed base-devel meson ninja pkgconf wayland wlroots0.20 pixman libxkbcommon \
-    libinput wayland-protocols fcft tllist foot ttf-dejavu seatd waylock wlr-randr dbus kbd procps-ng \
+    libinput wayland-protocols fcft tllist foot ttf-dejavu seatd waylock wlr-randr grim dbus kbd procps-ng \
     diffutils > pacman.log 2>&1 || { tail -40 pacman.log; exit 10; }
 
 step "build with sanitizers and install"
@@ -138,6 +148,18 @@ focus > /root/focus.before
 cat /root/screen.before /root/focus.before
 check "the mode was taken" grep -q '1280x720 scale=1.25 workspace=1 ' /root/screen.before
 check "a window has the focus" grep -q 'view=[0-9]' /root/focus.before
+
+step "who may copy the screen"
+check "the installed configuration leaves it to a key" security_has ' capture=commands'
+check "grim from a shell gets no copy" not in_session grim "$home/by-hand.png"
+check "and leaves no picture" not test -s "$home/by-hand.png"
+check "the log names the process" logged 'process [0-9]*) may not copy the screen'
+in_session hikaru-screenshot > /root/screenshot.log 2>&1
+check "hikaru-screenshot from a shell says why" grep -q 'press Print' /root/screenshot.log
+check "and leaves no picture either" not screenshot_saved
+play +99 -99
+check "the Print key saves a screenshot" within 15 screenshot_saved
+check "the log has that, too" logged 'process [0-9]*) copied the screen'
 
 step "another console and back"
 press_console_3

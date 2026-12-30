@@ -66,8 +66,16 @@ logins_are() { [ "$(grep -c "login on ttyv1 as $user" /var/log/auth.log)" = "$1"
 running() { pgrep -u "$user" -x "$1" >/dev/null; }
 console_is() { [ "$(vidcontrol -i active < /dev/ttyv0)" = "$1" ]; }
 
+# A whole PNG among the screenshots that the Print key takes.
+screenshot_saved() {
+    for file in "$home/Pictures/Screenshots/"*.png; do
+        [ -f "$file" ] && [ "$(tail -c 8 "$file" | head -c 4)" = IEND ] && return 0
+    done
+    return 1
+}
+
 # Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 57 Space,
-# 59 F1, 66 F8, 67 F9, 50 M, 39 semicolon, 1 Escape.
+# 59 F1, 66 F8, 67 F9, 50 M, 39 semicolon, 1 Escape, 99 Print.
 play() { for token; do echo "$token" >&3; done; }
 press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
@@ -93,7 +101,7 @@ report() {
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
     libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg \
-    neovim firefox || exit
+    neovim firefox grim || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -219,17 +227,29 @@ lock_after() {
 }
 check "the installed configuration locks after five minutes" security_has ' idle_lock=300 idle_lock_limit=10800 '
 play '=9'
-check "Firefox keeps the screen awake" within 10 security_has ' idle_inhibited=1$'
+check "Firefox keeps the screen awake" within 10 security_has ' idle_inhibited=1 '
 lock_after 5
 sleep 8
 check "and the session open" unlocked
 play '=0'
-check "Firefox lets go" within 10 security_has ' idle_inhibited=0$'
+check "Firefox lets go" within 10 security_has ' idle_inhibited=0 '
 check "then the session locks by itself" within 15 locked
 check "the log says why" logged 'locking (no input for [0-9]* s)'
 type_password "$password"
 check "the password unlocks" within 10 unlocked
 lock_after 300
+
+step "who may copy the screen"
+check "the installed configuration leaves it to a key" security_has ' capture=commands'
+check "grim from a shell gets no copy" not in_session grim "$home/by-hand.png"
+check "and leaves no picture" not test -s "$home/by-hand.png"
+check "the log names the process" logged 'process [0-9]*) may not copy the screen'
+in_session hikaru-screenshot > /root/screenshot.log 2>&1
+check "hikaru-screenshot from a shell says why" grep -q 'press Print' /root/screenshot.log
+check "and leaves no picture either" not screenshot_saved
+play +99 -99
+check "the Print key saves a screenshot" within 15 screenshot_saved
+check "the log has that, too" logged 'process [0-9]*) copied the screen'
 
 step "the host check, as the session's user"
 cp scripts/hikaru-freebsd-check /tmp/hikaru-freebsd-check
