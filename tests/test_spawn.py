@@ -18,11 +18,12 @@ def main():
         helper.write_text(
             f"#!{sys.executable}\n"
             "import json, os\n"
+            "os.environ['OWN_SESSION'] = str(os.getsid(0) == os.getpid())\n"
             "from pathlib import Path\n"
             "target = Path(os.environ['HIKARU_TEST_RECORD'])\n"
             "keys = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', "
             "'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', "
-            "'XDG_ACTIVATION_TOKEN', 'DESKTOP_STARTUP_ID']\n"
+            "'XDG_ACTIVATION_TOKEN', 'DESKTOP_STARTUP_ID', 'HIKARU_LOCKER', 'OWN_SESSION']\n"
             "temporary = target.with_suffix('.tmp')\n"
             "temporary.write_text(json.dumps({k: os.environ.get(k) for k in keys}))\n"
             "temporary.replace(target)\n"
@@ -66,8 +67,12 @@ def main():
                     actual = json.loads(record.read_text())
                     assert actual["DISPLAY"] != ":424242", actual
                     assert actual["WAYLAND_DISPLAY"] == child_display, actual
-                    # Only the locker gets a connection made for it.
-                    assert actual["WAYLAND_SOCKET"] == ("3" if command == ["lock"] else None), actual
+                    # Not for the locker either: waylock 1.7 cannot unlock with it (ADR 0029).
+                    assert actual["WAYLAND_SOCKET"] is None, actual
+                    # The locker is known by a process session of its own.
+                    is_locker = command == ["lock"]
+                    assert actual["OWN_SESSION"] == str(is_locker), actual
+                    assert actual["HIKARU_LOCKER"] == ("1" if is_locker else None), actual
                     assert actual["XDG_CURRENT_DESKTOP"] == "Hikaru", actual
                     assert actual["XDG_SESSION_TYPE"] == "wayland", actual
                     token = actual["XDG_ACTIVATION_TOKEN"]

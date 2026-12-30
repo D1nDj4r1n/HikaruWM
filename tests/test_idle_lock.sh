@@ -37,6 +37,12 @@ echo $$ >> "$HIKARU_TEST_ROOT/starts"
 case $(cat "$HIKARU_TEST_ROOT/locker") in
     crashes) exit 1 ;;
     hangs) exec sleep 60 ;;
+    wraps)
+        "$HIKARU_TEST_LOCK" --presentation-client 9 9<> "$HIKARU_TEST_ROOT/unlock" > /dev/null 2>&1 &
+        echo $! >> "$HIKARU_TEST_ROOT/starts"
+        wait
+        exit
+        ;;
     lingers)
         "$HIKARU_TEST_LOCK" --presentation-client 9 9<> "$HIKARU_TEST_ROOT/unlock" > /dev/null 2>&1
         exec sleep 60
@@ -169,11 +175,13 @@ lifecycle)
 takeover)
     # The protocol lets any program take over a locked session whose locker is
     # gone, and unlock it without a password. Only the one Hikaru started may.
+    # Nor does it help to look like it, or to have its name.
     configure 'locker test-locker'
     start
     echo crashes > "$root/locker"
     "$hikaructl" lock > /dev/null
     within 5 session_is "$without_one" || fail "the lock waited for its locker"
+    export HIKARU_LOCKER=1
     mkfifo "$root/foreign"
     exec 8<> "$root/foreign"
     printf x >&8
@@ -182,12 +190,22 @@ takeover)
     fi
     session_is "$without_one" || fail "a program of the user took the lock"
     grep -q 'refused the lock to a program' "$root/log" || fail "the log does not name the attempt"
+    unset HIKARU_LOCKER
+    # A wrapper that starts its locker as a child is the locker all the same.
+    echo wraps > "$root/locker"
+    "$hikaructl" lock > /dev/null
+    locked_until 20 session_is "$with_a_locker" || fail "a locker behind a wrapper was refused"
+    echo crashes > "$root/locker"
+    kill_locker
+    locked_until 20 session_is "$without_one" || fail "the locker is gone and still attached"
     # Nor by a detour: the next locker is not the attacker's choice.
     configure 'locker sh'
     if "$hikaructl" reload > "$root/reply" 2>&1; then fail "a locked session took a new configuration"; fi
     grep -q 'ERR reload-locked' "$root/reply" || fail "the reply does not say why"
+    # The pauses between starts are long by now. Asking again ends the wait.
     echo works > "$root/locker"
-    locked_until 60 session_is "$with_a_locker" || fail "the right locker was not started"
+    "$hikaructl" lock > /dev/null
+    locked_until 20 session_is "$with_a_locker" || fail "the right locker was not started"
     unlock
     within 20 session_is 'lock=normal ' || fail "the right locker could not unlock"
     configure 'locker test-locker'

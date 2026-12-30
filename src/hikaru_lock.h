@@ -34,10 +34,12 @@ struct hikaru_lock_adapter {
      * process table (tests) only clients that come by themselves lock. */
     struct hikaru_processes *processes;
     const char *locker;
+    /* Also the id of the process session it runs in, alone. */
     pid_t locker_pid;
-    /* The connection it was started with. While the session is locked nobody
-     * else may take the lock: whoever has it can unlock. */
+    /* The last client that connected from there. While the session is locked
+     * nobody else may take the lock: whoever has it can unlock. */
     struct wl_client *locker_client;
+    struct wl_listener client_created;
     struct wl_listener locker_client_destroy;
     /* Starts since one last stayed, which space out the next, and when the
      * last one was started or had the lock. */

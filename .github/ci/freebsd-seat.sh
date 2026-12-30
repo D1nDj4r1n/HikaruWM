@@ -259,9 +259,10 @@ check "the right password unlocks" within 10 unlocked
 step "the locker dies"
 press_lock
 check "locked again" within 10 locked
-old_locker=$(pgrep -u "$user" -x waylock)
-another_locker() { locked && [ "$(pgrep -u "$user" -x waylock)" != "$old_locker" ]; }
-kill -9 "$old_locker"
+# Two processes: one shows the lock, the other checks the password.
+old_locker=$(pgrep -o -u "$user" -x waylock)
+another_locker() { locked && ! kill -0 "$old_locker" 2>/dev/null; }
+pkill -9 -u "$user" -x waylock
 check "the session stays locked" security_has 'lock=locked '
 check "Hikaru starts another" within 10 another_locker
 type_password "$password"

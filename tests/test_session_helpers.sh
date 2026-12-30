@@ -117,7 +117,7 @@ export HOME=$root
 export XDG_CONFIG_HOME=$root/config
 export HIKARU_WAYLOCK_OUT=$root/waylock-out
 export HIKARU_LOCK_LOG=$root/lock-log
-unset WAYLAND_SOCKET
+unset HIKARU_LOCKER
 test "$(command -v pgrep)" = "$root/bin/pgrep"
 test "$(command -v waylock)" = "$root/bin/waylock"
 test "$(command -v wbg)" = "$root/bin/wbg"
@@ -138,8 +138,7 @@ unset HIKARU_PGREP_MATCH
 
 # The compositor says whether this session has a locker. One that has is left
 # alone. A locked session without one accepts only the locker that Hikaru
-# starts, which finds its connection in WAYLAND_SOCKET; any other start asks
-# Hikaru for it.
+# starts, with HIKARU_LOCKER set; any other start asks Hikaru for it.
 rm -f "$root/waylock-out"
 HIKARU_TEST_SECURITY='lock=locked locker=1 contents_exposed=0' "$lock_helper" 2>"$root/lock-skip"
 grep -q 'this session already has a locker' "$root/lock-skip"
@@ -150,7 +149,7 @@ for phase in locking locked; do
     test ! -e "$root/waylock-out"
     test "$(cat "$root/lock-log")" = asked
     rm -f "$root/lock-log"
-    WAYLAND_SOCKET=3 HIKARU_TEST_SECURITY="lock=$phase locker=0 contents_exposed=0" "$lock_helper"
+    HIKARU_LOCKER=1 HIKARU_TEST_SECURITY="lock=$phase locker=0 contents_exposed=0" "$lock_helper"
     test ! -e "$root/lock-log"
     rm "$root/waylock-out"
 done

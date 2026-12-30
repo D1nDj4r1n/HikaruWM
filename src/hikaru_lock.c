@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 #include <wlr/types/wlr_compositor.h>
@@ -85,28 +84,24 @@ static void handle_locker_client_destroy(struct wl_listener *listener, void *dat
     forget_locker_client(adapter);
 }
 
-static pid_t start_connected(struct hikaru_lock_adapter *adapter) {
-    int ends[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, ends) != 0) {
-        fprintf(stderr, "Hikaru: no connection for %s\n", adapter->locker);
-        return -1;
-    }
-    struct wl_client *client = wl_client_create(adapter->shell->display, ends[0]);
-    if (client == NULL) {
-        close(ends[0]);
-        close(ends[1]);
-        return -1;
+/* No process can enter the locker's session from outside, so the session of
+ * the process that connects says whether this is the locker, or a program it
+ * started. It is asked now and not when the client wants the lock: that
+ * process may be gone by then, and its pid another's. Giving the locker a
+ * connection of its own (WAYLAND_SOCKET) would be simpler, but waylock 1.6
+ * and 1.7 crash with it before they unlock (ADR 0029). */
+static void handle_client_created(struct wl_listener *listener, void *data) {
+    struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, client_created);
+    struct wl_client *client = data;
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    if (adapter->locker_pid <= 0 || pid <= 0 || getsid(pid) != adapter->locker_pid) {
+        return;
     }
     forget_locker_client(adapter);
     adapter->locker_client = client;
     adapter->locker_client_destroy.notify = handle_locker_client_destroy;
     wl_client_add_destroy_listener(client, &adapter->locker_client_destroy);
-    const pid_t pid = hikaru_process_start(adapter->processes, adapter->locker, ends[1]);
-    close(ends[1]);
-    if (pid < 0) {
-        wl_client_destroy(client);
-    }
-    return pid;
 }
 
 /* Runs while the session is locked and has no lock client. */
@@ -120,6 +115,7 @@ static void start_locker(struct hikaru_lock_adapter *adapter) {
         fprintf(stderr, "Hikaru: %s still does not take the lock; trying on every %d s\n",
             adapter->locker, HIKARU_LOCKER_PAUSE_MS / 1000);
     }
+    forget_locker_client(adapter);
     const char *missing = hikaru_locker_missing(adapter->locker);
     if (missing != NULL) {
         if (adapter->locker_starts < 8) {
@@ -130,7 +126,7 @@ static void start_locker(struct hikaru_lock_adapter *adapter) {
         if (adapter->locker_starts > 1 && adapter->locker_starts < 8) {
             fprintf(stderr, "Hikaru: starting %s again\n", adapter->locker);
         }
-        adapter->locker_pid = start_connected(adapter);
+        adapter->locker_pid = hikaru_process_start(adapter->processes, adapter->locker);
     }
     adapter->locker_changed_ms = monotonic_ms();
     wl_event_source_timer_update(adapter->locker_timer, locker_pause(adapter));
@@ -148,7 +144,8 @@ static int handle_locker_timer(void *data) {
             return 0;
         }
         fprintf(stderr, "Hikaru: %s runs and does not ask for the lock; ending it\n", adapter->locker);
-        kill(adapter->locker_pid, SIGKILL);
+        /* With what it started: the group, whose id it still holds. */
+        kill(-adapter->locker_pid, SIGKILL);
     }
     start_locker(adapter);
     return 0;
@@ -494,6 +491,7 @@ bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_a
     wl_list_init(&adapter->lock_unlock.link);
     wl_list_init(&adapter->lock_destroy.link);
     wl_list_init(&adapter->output_presented.link);
+    wl_list_init(&adapter->client_created.link);
     wl_list_init(&adapter->locker_client_destroy.link);
     adapter->tree = wlr_scene_tree_create(&shell->outputs->scene->tree);
     adapter->manager = wlr_session_lock_manager_v1_create(shell->display);
@@ -512,6 +510,8 @@ bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_a
     adapter->manager_destroy.notify = handle_manager_destroy;
     wl_signal_add(&adapter->manager->events.new_lock, &adapter->new_lock);
     wl_signal_add(&adapter->manager->events.destroy, &adapter->manager_destroy);
+    adapter->client_created.notify = handle_client_created;
+    wl_display_add_client_created_listener(shell->display, &adapter->client_created);
     return true;
 }
 
@@ -589,6 +589,7 @@ void hikaru_lock_finish(struct hikaru_lock_adapter *adapter) {
     }
     hikaru_logind_finish(&adapter->logind);
     forget_locker_client(adapter);
+    reset_listener(&adapter->client_created);
     reset_listener(&adapter->new_lock);
     reset_listener(&adapter->manager_destroy);
     if (adapter->tree != NULL) {

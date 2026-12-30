@@ -26,10 +26,10 @@ bool hikaru_processes_init(struct hikaru_processes *processes, struct wl_event_l
  * XDG_ACTIVATION_TOKEN and DESKTOP_STARTUP_ID so its window may take the
  * keyboard. Neither passes on a token the compositor itself inherited. */
 bool hikaru_process_spawn(struct hikaru_processes *processes, const char *command);
-/* As spawn, for a caller that wants to know what becomes of it: the pid, or
- * -1. The child gets wayland_fd as its connection to Hikaru (WAYLAND_SOCKET),
- * which tells it from every other client. The caller closes its own copy. */
-pid_t hikaru_process_start(struct hikaru_processes *processes, const char *command, int wayland_fd);
+/* The locker. As spawn, but in a session of its own (setsid), which no other
+ * process can enter: getsid() of it and of what it starts is the pid returned
+ * here. -1 when it cannot be started. It finds HIKARU_LOCKER=1. */
+pid_t hikaru_process_start(struct hikaru_processes *processes, const char *command);
 /* Whether a child started here still runs. Its pid is not reused until then. */
 bool hikaru_process_running(struct hikaru_processes *processes, pid_t pid);
 /* Whether command is a program: a name on PATH, or an absolute path. */

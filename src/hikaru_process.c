@@ -60,16 +60,11 @@ static bool is_activation_variable(const char *entry) {
     return strncmp(entry, "XDG_ACTIVATION_TOKEN=", 21) == 0 || strncmp(entry, "DESKTOP_STARTUP_ID=", 19) == 0;
 }
 
-/* Where a child finds a connection made for it. */
-#define HIKARU_CHILD_WAYLAND_FD 3
-#define HIKARU_STRING_(value) #value
-#define HIKARU_STRING(value) HIKARU_STRING_(value)
-
 /* The compositor's environment, minus any activation token it inherited, plus
- * the launch token when there is one, and the connection when there is one. A
- * stale token must never reach a child: it would let that child take the
- * keyboard. Free the result with free(). */
-static char **child_environment(const char *activation_token, bool connected, char *activation, char *startup,
+ * the launch token when there is one, and the mark of the locker. A stale
+ * token must never reach a child: it would let that child take the keyboard.
+ * Free the result with free(). */
+static char **child_environment(const char *activation_token, bool locker, char *activation, char *startup,
         size_t size) {
     size_t count = 0;
     while (environ[count] != NULL) {
@@ -95,62 +90,120 @@ static char **child_environment(const char *activation_token, bool connected, ch
         envp[used++] = activation;
         envp[used++] = startup;
     }
-    if (connected) {
-        static char connection[] = "WAYLAND_SOCKET=" HIKARU_STRING(HIKARU_CHILD_WAYLAND_FD);
-        envp[used++] = connection;
+    if (locker) {
+        static char mark[] = "HIKARU_LOCKER=1";
+        envp[used++] = mark;
     }
     envp[used] = NULL;
     return envp;
 }
 
+static bool is_program(const char *path) {
+    struct stat metadata;
+    return stat(path, &metadata) == 0 && S_ISREG(metadata.st_mode) && access(path, X_OK) == 0;
+}
+
+/* The program that command names, on PATH or by an absolute path. */
+static bool find_program(const char *command, char *path, size_t size) {
+    if (command == NULL || command[0] == '\0') {
+        return false;
+    }
+    if (command[0] == '/') {
+        const int written = snprintf(path, size, "%s", command);
+        return written > 0 && (size_t)written < size && is_program(path);
+    }
+    const char *search = getenv("PATH");
+    if (search == NULL || search[0] == '\0') {
+        search = "/bin:/usr/bin";
+    }
+    for (;;) {
+        const char *end = strchr(search, ':');
+        const size_t length = end != NULL ? (size_t)(end - search) : strlen(search);
+        if (length > 0 && length < size) {
+            const int written = snprintf(path, size, "%.*s/%s", (int)length, search, command);
+            if (written > 0 && (size_t)written < size && is_program(path)) {
+                return true;
+            }
+        }
+        if (end == NULL) {
+            return false;
+        }
+        search = end + 1;
+    }
+}
+
+/* What a child must not inherit from the compositor's signal handling. */
+static const int child_signals[] = {SIGINT, SIGTERM, SIGHUP, SIGPIPE, SIGCHLD};
+
+static int spawn_in_our_session(pid_t *child, const char *file, char *const argv[], char *const envp[],
+        bool search_path) {
+    posix_spawnattr_t attributes;
+    int result = posix_spawnattr_init(&attributes);
+    if (result != 0) {
+        return result;
+    }
+    sigset_t empty, defaults;
+    sigemptyset(&empty);
+    sigemptyset(&defaults);
+    for (size_t index = 0; index < sizeof(child_signals) / sizeof(child_signals[0]); ++index) {
+        sigaddset(&defaults, child_signals[index]);
+    }
+    result = posix_spawnattr_setsigmask(&attributes, &empty);
+    if (result == 0) result = posix_spawnattr_setsigdefault(&attributes, &defaults);
+    if (result == 0) result = posix_spawnattr_setflags(&attributes,
+        POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    if (result == 0) {
+        result = search_path ? posix_spawnp(child, file, NULL, &attributes, argv, envp) :
+            posix_spawn(child, file, NULL, &attributes, argv, envp);
+    }
+    posix_spawnattr_destroy(&attributes);
+    return result;
+}
+
+/* The same in a new session. Not every posix_spawn can do that: FreeBSD's has
+ * no POSIX_SPAWN_SETSID. After fork the child, a copy of a program that may
+ * have threads, makes only calls that are async-signal-safe. */
+static int spawn_in_new_session(pid_t *child, const char *file, char *const argv[], char *const envp[]) {
+    char path[1024];
+    if (!find_program(file, path, sizeof(path))) {
+        return ENOENT;
+    }
+    *child = fork();
+    if (*child < 0) {
+        return errno;
+    }
+    if (*child == 0) {
+        struct sigaction action = {.sa_handler = SIG_DFL};
+        sigemptyset(&action.sa_mask);
+        for (size_t index = 0; index < sizeof(child_signals) / sizeof(child_signals[0]); ++index) {
+            sigaction(child_signals[index], &action, NULL);
+        }
+        sigprocmask(SIG_SETMASK, &action.sa_mask, NULL);
+        if (setsid() >= 0) {
+            execve(path, argv, envp);
+        }
+        _exit(127);
+    }
+    return 0;
+}
+
 static bool spawn_recorded(struct hikaru_processes *processes, const char *file, char *const argv[],
-        bool search_path, const char *activation_token, int wayland_fd) {
+        bool search_path, const char *activation_token, bool locker) {
     reap_owned(SIGCHLD, processes);
-    if (processes->count >= HIKARU_MAX_CHILDREN + (wayland_fd >= 0 ? HIKARU_RESERVED_CHILDREN : 0)) {
+    if (processes->count >= HIKARU_MAX_CHILDREN + (locker ? HIKARU_RESERVED_CHILDREN : 0)) {
         fprintf(stderr, "Hikaru: child process capacity reached\n");
         return false;
     }
     char activation[160];
     char startup[160];
-    char **envp = child_environment(activation_token, wayland_fd >= 0, activation, startup, sizeof(activation));
+    char **envp = child_environment(activation_token, locker, activation, startup, sizeof(activation));
     if (envp == NULL) {
         fprintf(stderr, "Hikaru: cannot prepare the environment for %s\n", file);
         return false;
     }
-    posix_spawnattr_t attributes;
-    int result = posix_spawnattr_init(&attributes);
-    if (result != 0) {
-        free(envp);
-        return false;
-    }
-    posix_spawn_file_actions_t files;
-    result = posix_spawn_file_actions_init(&files);
-    if (result != 0) {
-        posix_spawnattr_destroy(&attributes);
-        free(envp);
-        return false;
-    }
-    if (wayland_fd >= 0) {
-        result = posix_spawn_file_actions_adddup2(&files, wayland_fd, HIKARU_CHILD_WAYLAND_FD);
-    }
-    sigset_t empty, defaults;
-    sigemptyset(&empty);
-    sigemptyset(&defaults);
-    const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGPIPE, SIGCHLD};
-    for (size_t index = 0; index < sizeof(signals) / sizeof(signals[0]); ++index) {
-        sigaddset(&defaults, signals[index]);
-    }
-    if (result == 0) result = posix_spawnattr_setsigmask(&attributes, &empty);
-    if (result == 0) result = posix_spawnattr_setsigdefault(&attributes, &defaults);
-    if (result == 0) result = posix_spawnattr_setflags(&attributes,
-        POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     pid_t child = -1;
-    if (result == 0) {
-        result = search_path ? posix_spawnp(&child, file, &files, &attributes, argv, envp) :
-            posix_spawn(&child, file, &files, &attributes, argv, envp);
-    }
-    posix_spawn_file_actions_destroy(&files);
-    posix_spawnattr_destroy(&attributes);
+    const int result = locker ? spawn_in_new_session(&child, file, argv, envp) :
+        spawn_in_our_session(&child, file, argv, envp, search_path);
     free(envp);
     if (result != 0) {
         fprintf(stderr, "Hikaru: cannot launch %s (%s)\n", file, strerror(result));
@@ -161,7 +214,7 @@ static bool spawn_recorded(struct hikaru_processes *processes, const char *file,
 }
 
 static bool launch_command(struct hikaru_processes *processes, const char *command,
-        const char *activation_token, int wayland_fd) {
+        const char *activation_token, bool locker) {
     if (processes == NULL || processes->sigchld == NULL || !token_is_basename(command)) {
         if (command != NULL && command[0] != '\0') {
             fprintf(stderr, "Hikaru: refused to launch an invalid command name\n");
@@ -169,20 +222,20 @@ static bool launch_command(struct hikaru_processes *processes, const char *comma
         return false;
     }
     char *arguments[] = {(char *)command, NULL};
-    return spawn_recorded(processes, command, arguments, true, activation_token, wayland_fd);
+    return spawn_recorded(processes, command, arguments, true, activation_token, locker);
 }
 
 bool hikaru_process_launch(struct hikaru_processes *processes, const char *command,
         const char *activation_token) {
-    return launch_command(processes, command, activation_token, -1);
+    return launch_command(processes, command, activation_token, false);
 }
 
 bool hikaru_process_spawn(struct hikaru_processes *processes, const char *command) {
     return hikaru_process_launch(processes, command, NULL);
 }
 
-pid_t hikaru_process_start(struct hikaru_processes *processes, const char *command, int wayland_fd) {
-    return launch_command(processes, command, NULL, wayland_fd) ? processes->children[processes->count - 1] : -1;
+pid_t hikaru_process_start(struct hikaru_processes *processes, const char *command) {
+    return launch_command(processes, command, NULL, true) ? processes->children[processes->count - 1] : -1;
 }
 
 bool hikaru_process_running(struct hikaru_processes *processes, pid_t pid) {
@@ -198,37 +251,9 @@ bool hikaru_process_running(struct hikaru_processes *processes, pid_t pid) {
     return false;
 }
 
-static bool is_program(const char *path) {
-    struct stat metadata;
-    return stat(path, &metadata) == 0 && S_ISREG(metadata.st_mode) && access(path, X_OK) == 0;
-}
-
 bool hikaru_process_available(const char *command) {
-    if (command == NULL || command[0] == '\0') {
-        return false;
-    }
-    if (command[0] == '/') {
-        return is_program(command);
-    }
-    const char *search = getenv("PATH");
-    if (search == NULL || search[0] == '\0') {
-        search = "/bin:/usr/bin";
-    }
-    for (;;) {
-        const char *end = strchr(search, ':');
-        const size_t length = end != NULL ? (size_t)(end - search) : strlen(search);
-        char candidate[1024];
-        if (length > 0 && length < 512) {
-            const int written = snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, search, command);
-            if (written > 0 && (size_t)written < sizeof(candidate) && is_program(candidate)) {
-                return true;
-            }
-        }
-        if (end == NULL) {
-            return false;
-        }
-        search = end + 1;
-    }
+    char path[1024];
+    return find_program(command, path, sizeof(path));
 }
 
 bool hikaru_process_spawn_argv(struct hikaru_processes *processes, char *const argv[]) {
@@ -251,7 +276,7 @@ bool hikaru_process_launch_argv(struct hikaru_processes *processes, char *const 
     if (argc < 1) {
         return false;
     }
-    return spawn_recorded(processes, argv[0], argv, true, activation_token, -1);
+    return spawn_recorded(processes, argv[0], argv, true, activation_token, false);
 }
 
 static bool path_is_absolute_executable(const char *path) {
@@ -279,7 +304,7 @@ bool hikaru_process_spawn_path(struct hikaru_processes *processes, const char *p
         return false;
     }
     char *arguments[] = {(char *)path, NULL};
-    return spawn_recorded(processes, path, arguments, false, NULL, -1);
+    return spawn_recorded(processes, path, arguments, false, NULL, false);
 }
 
 void hikaru_processes_finish(struct hikaru_processes *processes) {
