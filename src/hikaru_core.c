@@ -3886,6 +3886,11 @@ static bool hikaru_apply_action(struct hikaru_state *state, const struct hikaru_
         if (!state->focus_follows_mouse || state->mode != HIKARU_MODE_NORMAL) {
             return false;
         }
+        /* It is done in a moment, and a mouse on the move would come first. */
+        if (state->focus.view_index >= 0 &&
+            hikaru_view_only_wants_clipboard(&state->views[state->focus.view_index])) {
+            return false;
+        }
         view_index = hikaru_state_view_index_from_id(state, action->target_id);
         return hikaru_focus_view_follow(state, view_index, changes);
     }

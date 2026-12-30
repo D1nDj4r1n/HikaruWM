@@ -471,6 +471,15 @@ static void test_clipboard_tools(void) {
     focus_place(&state, other);
     assert(hikaru_state_apply_action(&state, &back, &changes) && has_focus(&state, here));
     assert(hikaru_state_disconnect_client(&state, slow.client, &changes) && hikaru_state_is_valid(&state));
+    /* A mouse on the move does not take the keyboard from it. */
+    state.focus_follows_mouse = true;
+    const struct hikaru_action hover = { .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = other.view };
+    const struct test_place moving = clipboard_tool(&state, NULL, name);
+    assert(!hikaru_state_apply_action(&state, &hover, &changes) && has_focus(&state, moving));
+    assert(hikaru_state_disconnect_client(&state, moving.client, &changes) && has_focus(&state, here));
+    assert(hikaru_state_apply_action(&state, &hover, &changes) && has_focus(&state, other));
+    state.focus_follows_mouse = false;
+    focus_place(&state, here);
     /* Two at once take turns. */
     const struct test_place first = clipboard_tool(&state, NULL, name), second = clipboard_tool(&state, NULL, name);
     assert(has_focus(&state, first) && hikaru_state_disconnect_client(&state, first.client, &changes));
