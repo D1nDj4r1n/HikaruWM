@@ -1154,8 +1154,6 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
     return true;
 }
 
-/* *line_number is the file line being parsed, or 0 once the line loop ends,
- * so the caller can tell a line error from a whole-file one. */
 /* any, off, or the exec commands that may copy the screen. */
 static bool resolve_capture(struct hikaru_config *config, char *names) {
     if (strcmp(names, "any") == 0) {
@@ -1180,6 +1178,8 @@ static bool resolve_capture(struct hikaru_config *config, char *names) {
     return true;
 }
 
+/* *line_number is the file line being parsed, or 0 once the line loop ends,
+ * so the caller can tell a line error from a whole-file one. */
 static bool parse_text(struct hikaru_config *config, const char *text, int *line_number) {
     hikaru_config_defaults(config);
     config->binding_count = 0;

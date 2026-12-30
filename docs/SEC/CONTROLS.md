@@ -17,7 +17,7 @@ exposure.
 | Runtime directory | `XDG_RUNTIME_DIR` must be absolute, owned by the user, mode `0700` | Rejects startup; does not sandbox clients |
 | Control socket | `hikaru-$WAYLAND_DISPLAY.sock` mode 0600 plus a peer uid match (`SO_PEERCRED` on Linux, `getpeereid` on the BSDs); inspect, allowlisted Core actions, and typed output enable/disable by ID | Same-user local process only; no shell; mutations refused while locked |
 | Configuration | Data-only keys; commands must be unqualified PATH names; present invalid files are not skipped | Invalid reload keeps the session |
-| Spawned commands | `posix_spawnp` / `posix_spawn` for unqualified argv or one absolute path, `fork` and `execve` for the locker, which gets a session of its own; Hikaru tracks only those PIDs and reaps them with `waitpid` on that PID | No shell, no `system()`, no command substitution. IPC cannot run `exec`. A missing executable is reported and is not replaced with another launcher |
+| Spawned commands | `posix_spawnp` / `posix_spawn` for unqualified argv or one absolute path, `fork` and `execve` for the locker and for commands that may copy the screen, which get a session of their own; Hikaru tracks only those PIDs and reaps them with `waitpid` on that PID | No shell, no `system()`, no command substitution. IPC cannot run `exec`. A missing executable is reported and is not replaced with another launcher |
 | Session DISPLAY | Inherited `DISPLAY` is unset; XWayland publishes its reserved display only after create | Nested-from-X11 GTK clients must not attach to a parent X server |
 | Session lock | Hikaru locks before its locker runs, by key, `hikaructl lock`, before suspend, and without input; contents unexposed while not NORMAL; only an unlock ends it ([ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)) | Not without an installed locker: nobody could unlock, so the session stays open and the log says so. Hardware/suspend unvalidated |
 | Dead or hung locker | The session stays locked and Hikaru starts the locker again, after at most 30 s; one that runs 10 s without asking for the lock is killed | One that has the lock and hangs is not noticed: kill it from another console |
@@ -28,7 +28,7 @@ exposure.
 | Lock with nothing shown | With no monitor, all of them off, or the seat given to another console, `locked` is sent at once: nothing of the session is visible, and an output that comes later starts protected | LOCKING would be the weaker state to wait in, since the locker's death unlocks there. Tested headless with `WLR_HEADLESS_OUTPUTS=0` and with every output removed while locking |
 | Console keys while locked | Ctrl+Alt+F1..F12 ask the seat manager for another console also while locked | The other console has its own login; the session stays locked and drives no output meanwhile. It is the way to a session whose locker does not work |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
-| Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; `capture_advertised` stays false; sandboxed clients cannot bind it | Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
+| Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; with `capture` naming commands, for everybody but these, started by their key ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)); `capture_advertised` stays false; sandboxed clients cannot bind it | `any` without the line; the samples name `screenshot`. Not a wall against programs of the same user, see below. Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
@@ -105,6 +105,20 @@ What this does not hold off are programs that run as this user outside jails:
 - They can change the configuration or put a program called `waylock` earlier in
   `PATH` for the next session.
 
+## Who may copy the screen
+
+Status: 2026-12-30 ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)).
+Screencopy is the one way to the pixels that Hikaru offers. With `capture`
+naming commands, as in both samples, a program gets them only when a key
+started it for that, and only while it runs. The log names every process that
+copied the screen or was refused.
+
+For a program that has the Wayland socket and nothing else, such as one in a
+jail that was given it, this is the end of it. A program that runs as this user
+outside jails still has other ways: the saved pictures, a `grim` of its own
+earlier in `PATH`, `hikaru.conf` and a reload, and debugging the program that
+may.
+
 ## Lock acknowledgement release blocker
 
 Status: the reviewed acknowledgement/ordinary-scene defect is fixed on this
@@ -174,7 +188,8 @@ same-user clients are not isolated by this filter. Locker replacement has its
 rule ("Who may unlock", above); IME
 access needs a documented privileged-client policy; PATH command names and app
 IDs are not trustworthy process identities. The owned screencopy global fails
-copies while lock is not NORMAL and is hidden from security-context clients.
+copies while lock is not NORMAL, follows the `capture` policy, and is hidden
+from security-context clients.
 It does not authorize Firefox screen sharing and it is not a portal. Review activation token
 provenance/serial policy with the pinned wlroots implementation before claiming
 complete focus-stealing prevention.

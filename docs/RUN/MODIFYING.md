@@ -60,6 +60,7 @@ Every setting, with recipes and error messages, is in
 | my own wallpaper | nothing: run `hikaru-wallpaper ~/Pictures/beach.jpg` | 7.11 |
 | another lock screen | `locker NAME` (one program, no arguments) | 7.12 |
 | lock after five minutes without input | `idle-lock 300` | 7.12 |
+| let another command take screenshots | `capture screenshot NAME` | 7.16 |
 | warmer colours at night | `night-light on` | 7.13 |
 | the bar on another monitor | `hikaru-bar --output NAME` from your own autostart script | 7.15 |
 

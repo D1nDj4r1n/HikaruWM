@@ -95,10 +95,12 @@ Possible answers:
 
 ```text
 /home/you/.config/hikaru/hikaru.conf: locks after 300 s without input
+/home/you/.config/hikaru/hikaru.conf: only these may copy the screen, started by their key: screenshot
 /home/you/.config/hikaru/hikaru.conf: OK
 ```
 
-The first line is there when `idle-lock` is set (7.12).
+The first line is there when `idle-lock` is set (7.12), and the second says
+who may copy the screen (7.16).
 
 The file is fine. Hikaru will start with it.
 
@@ -133,7 +135,8 @@ reason.
 What a reload does:
 
 - Keys, programs, colours, borders, gaps, keyboard layout, key repeat,
-  touchpad, cursor, monitors, window rules and `idle-lock` change immediately.
+  touchpad, cursor, monitors, window rules, `idle-lock` and `capture` change
+  immediately.
 - Every sheet goes back to the `layout` from the file.
 - Workspaces are renamed in order, and new `workspace` lines add workspaces.
   Removing a `workspace` line does not remove that workspace until you
@@ -565,6 +568,47 @@ monospace font); with no font at all the bar is drawn without text. No bar:
 stop it with
 `pkill hikaru-bar`, or build Hikaru with `-Dbar=disabled`.
 
+### 7.16 Screenshots, and who may take them
+
+```text
+exec screenshot hikaru-screenshot
+bind Print exec screenshot
+capture screenshot
+```
+
+Print saves a picture of the screen in `~/Pictures/Screenshots`.
+
+**`capture`** names the commands that may copy the screen. They may when
+**you press their key**, and as long as they run. Every other program is
+refused, and Hikaru's log names it: `client 7 (process 4242) may not copy the
+screen`. This is the setting in the samples. Without the line every program
+may, at any time (`capture any`). With `capture off` nobody may.
+
+So `grim` typed in a terminal says `failed to copy output`. To take a picture
+of a part of the screen, write a script, bind it to a key, and name it too:
+
+```sh
+#!/bin/sh
+# ~/.local/bin/my-area-shot
+exec grim -g "$(slurp)" "$HOME/Pictures/area-$(date +%s).png"
+```
+
+```text
+exec area my-area-shot
+bind Shift+Print exec area
+capture screenshot area
+```
+
+The script has to run until the picture is taken; do not end it with `&`.
+
+Sharing the screen in a browser needs a portal program, which Hikaru does not
+have and does not start. One that you run yourself needs `capture any`, or a key
+that starts it.
+
+This keeps programs from watching quietly. It does not protect you from a
+program of yours that goes out of its way: it can read the pictures you
+saved, or change this file ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)).
+
 ## 8. A complete small file
 
 A working file you can type in five minutes. It has its own `bind` lines,
@@ -585,10 +629,13 @@ window-rule firefox workspace web
 
 exec launcher hikaru-menu
 exec browser firefox
+exec screenshot hikaru-screenshot
+capture screenshot
 
 bind Super+Return terminal
 bind Super+d exec launcher
 bind Super+b exec browser
+bind Print exec screenshot
 bind Super+q close
 bind Super+Tab focus-next
 bind Super+f fullscreen

@@ -183,7 +183,8 @@ Stasis tracks a foreground locker and login1 `LockedHint`. Hikaru publishes
 Hikaru does not implement a panel or a notification daemon. Autostart starts
 optional helpers in [data/scripts](../../data/scripts):
 
-- `hikaru-screenshot` runs `grim` and writes
+- `hikaru-screenshot` runs `grim`, by the Print key only when `capture` names it
+  (ADR 0030; the samples do), and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
 - `hikaru-autostart` runs `hikaru-wallpaper --if-none`, which starts one

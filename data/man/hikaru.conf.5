@@ -98,6 +98,27 @@ starts with a letter.
 Defining a name again replaces it.
 A definition must come before the bindings that use it.
 .TP
+.BI capture " name " \fR[\fIname\fR " ...] | " any " | " off
+Which
+.B exec
+commands may copy the screen.
+A named command may when its binding starts it, together with what it
+starts, for as long as it runs.
+Every other program is refused, also the same one started from a shell, and
+named in the log.
+.B any
+lets every program copy the screen, and
+.B off
+none.
+While the session is locked nobody may.
+The last
+.B capture
+line counts.
+Default
+.BR any ;
+the samples have
+.BR "capture screenshot" .
+.TP
 .BI autostart " program" \fR|\fI path
 Run once when the session starts, either an unqualified program name or an
 absolute path.

@@ -195,8 +195,10 @@ The same keys return, and each monitor shows what it showed before.
   hide `/dev/dri` and `/dev/input`. Keep it so. A jail that can read
   `/dev/input` reads every key you press, your password included.
 - Do not hand Hikaru's Wayland socket to a jail. Whoever has it is a program
-  of yours: it may copy the screen and draw over everything, a false lock
-  screen too. Hikaru cannot tell a jail's windows from others yet.
+  of yours: it may draw over everything, a false lock screen too. It may not
+  copy the screen: `capture screenshot` in the sample leaves that to the Print
+  key ([CONFIGURATION.md](CONFIGURATION.md) 7.16; a `hikaru.conf` of yours from
+  before needs the line). Hikaru cannot tell a jail's windows from others yet.
 
 ## What differs from Linux
 

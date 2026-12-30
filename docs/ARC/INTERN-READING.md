@@ -223,6 +223,7 @@ destructor on an object that was never created.
 | How does lock hide clients? | `hikaru_state_set_lock`, then the shell reconcile |
 | When does an idle session lock? | `hikaru_state_idle_lock_delay`, asked by `handle_idle_timer` in `hikaru_lock.c` |
 | Who may unlock? | `handle_new_lock` and `handle_client_created` in `hikaru_lock.c` |
+| Who may copy the screen? | `hikaru_state_may_capture`; the grant is given in `handle_new_client` in `hikaru_shell.c` |
 | What may `hikaructl` do? | `ipc_action_allowed` in `src/hikaru_ipc.c` |
 
 Do not start by reading wlroots headers. Start at `main`, then the Core

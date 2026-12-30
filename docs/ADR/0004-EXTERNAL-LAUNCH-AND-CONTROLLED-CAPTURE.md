@@ -31,7 +31,10 @@ ambiguous.
   `posix_spawn` executes one absolute path with no `..` segment; the kernel
   applies a shebang. Hikaru records at most 64 of those PIDs and reaps each
   with `waitpid` on that PID. It does not call `waitpid(-1)`, `system()`, or
-  `/bin/sh`.
+  `/bin/sh`. (Since [ADR 0029](0029-LOCK-WITHOUT-ITS-LOCKER.md) and
+  [ADR 0030](0030-WHO-MAY-COPY-THE-SCREEN.md) the locker and commands that may
+  copy the screen are started with `fork`, `setsid`, and `execve`, and the
+  locker has eight places of its own.)
 - Configuration stores named commands (`exec NAME argv...`). A binding selects
   a name. The input adapter resolves the stored argv. IPC may request the
   configured terminal or locker through the existing dedicated commands. IPC
@@ -47,6 +50,8 @@ ambiguous.
   only. Copies fail immediately when lock is not NORMAL. Core
   `capture_advertised` stays false. Security-context clients cannot bind it.
   The cursor is not composited. This is not a portal and not DMA-BUF capture.
+  (Which of the other clients may copy is
+  [ADR 0030](0030-WHO-MAY-COPY-THE-SCREEN.md).)
 - Output power uses the wlroots manager. `set_mode` and `hikaructl output-power`
   toggle Core `powered` without logical disable and are allowed while locked.
   `output-disable` stays refused while locked. See

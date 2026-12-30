@@ -47,8 +47,10 @@ Hikaru locks by itself and starts an external program for the password
 ([ADR 0029](docs/ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)). Switching screens off
 and sleeping when idle is left to
 [Stasis](docs/ADR/0006-STASIS-AND-LOGIND.md). Hikaru
-publishes logind `LockedHint` only after Core reaches LOCKED. Screen capture
-is a lock-gated SHM screencopy global. There is no panel, notification daemon,
+publishes logind `LockedHint` only after Core reaches LOCKED. Copies of the
+screen go through one SHM screencopy global, never while locked, and with the
+samples only to the command of the Print key
+([ADR 0030](docs/ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)). There is no panel, notification daemon,
 or portal inside Hikaru.
 
 ## Requirements

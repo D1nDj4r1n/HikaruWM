@@ -190,7 +190,7 @@ those lines. `man hikaru` lists the defaults too.
 | Super+Return | open the terminal |
 | Super+d | program menu (`hikaru-menu`, which runs wmenu) |
 | Super+b | browser (`firefox`) |
-| Print | screenshot (`hikaru-screenshot`) |
+| Print | screenshot (`hikaru-screenshot`), saved in `~/Pictures/Screenshots`; with the sample file nothing else may copy the screen |
 | brightness and volume keys | brighter, dimmer, louder, quieter, mute |
 | Super+Shift+n | dismiss one notification |
 

@@ -121,8 +121,12 @@ seconds of
 .B idle\-lock
 and
 .B idle\-lock\-limit
-(0 is off), and whether a window in sight keeps the screen awake
-.RB ( idle_inhibited=1 ).
+(0 is off), whether a window in sight keeps the screen awake
+.RB ( idle_inhibited=1 ),
+and who may copy the screen
+.RB ( capture=any ", " commands
+or
+.BR off ).
 .B lock=locked locker=0
 is a locked session whose locker is starting or died.
 .PP

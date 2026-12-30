@@ -131,8 +131,9 @@ attached; `lock=locked locker=0` is a locked session whose locker starts or
 died), `contents_exposed=`,
 `capture_advertised=`, `screencopy=controlled`, `xwayland=` (`disabled`,
 `unavailable`, `starting`, or `ready`), `idle_lock=` and `idle_lock_limit=` in
-seconds (0 is off), and `idle_inhibited=` (1 while a window in sight keeps the
-screen awake). hikaructl exits 1 when the compositor replies `ERR`.
+seconds (0 is off), `idle_inhibited=` (1 while a window in sight keeps the
+screen awake), and `capture=` (`any`, `commands`, or `off`: who may copy the
+screen). hikaructl exits 1 when the compositor replies `ERR`.
 
 ## Failure
 
@@ -160,6 +161,7 @@ screen awake). hikaructl exits 1 when the compositor replies `ERR`.
 | Locker death while locked | `Hikaru: lock client disappeared; session remains locked` | Blank for a moment, then the next locker | None |
 | Locker dies at every start | `Hikaru: starting hikaru-lock again`, then `still does not take the lock` | Blank locked session | Ctrl+Alt+Fn to another console and repair it ([SESSION.md](../RUN/SESSION.md), Recovery through a TTY); terminate from there if that fails |
 | A program wants the lock of a locked session | `Hikaru: refused the lock to a program that is not the locker it started` | None; it is refused | A second locker started by hand is harmless. Anything else: find out what it is |
+| A program copies the screen, or tries to | `Hikaru: client N (process PID) copied the screen`, or `may not copy the screen` | With `capture` naming commands, only what its key started gets a copy | `ps -p PID` while it runs. A tool of yours: bind it to a key and name it in `capture` |
 | Output power request rejected | `output power request ... was rejected` | Panel may stay on | Check Core output id and lock vs disable |
 | Frame refused by the driver | `Hikaru: output DP-1 refused a frame; trying again`, then `shows frames again after N refused` | That monitor keeps its last picture for a moment; the session goes on | Nothing if it recovers. If the second line never comes, switch to another console and back, or unplug and replug the monitor; report the kernel's DRM messages |
 | logind delay timeout | Host sleeps while still unlocked | Desktop may suspend visible | Treat as a security incident; confirm `session locked` in the log before sleep; review `InhibitDelayMaxSec` |

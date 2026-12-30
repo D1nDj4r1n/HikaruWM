@@ -100,6 +100,7 @@ the greeter default.
 - [ ] Killing waylock while locked does not show the desktop
 - [ ] Hikaru starts another waylock by itself, and that one can unlock
 - [ ] With waylock renamed, Super+Shift+m does not lock and the log says why
+- [ ] Print saves a picture of the screen; `grim` in a terminal is refused and the log names its process
 - [ ] Lock with two monitors; neither shows desktop content
 - [ ] Hotplug a monitor while locked; the new output does not show the desktop
 - [ ] Unplug a monitor while locked; the session stays locked

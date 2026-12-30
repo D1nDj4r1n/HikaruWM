@@ -259,8 +259,9 @@ Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
 `$DISPLAY` is set to the reserved server name immediately (lazy start still
 waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
 unset. Terminal, named `exec`, and autostart processes are started
-with `posix_spawnp` or `posix_spawn`, the locker with `fork`, `setsid`, and
-`execve` (Locking, above), and all are reaped by the specific PID Hikaru
+with `posix_spawnp` or `posix_spawn`, the locker (Locking, above) and commands
+that may copy the screen with `fork`, `setsid`, and `execve`, and all are
+reaped by the specific PID Hikaru
 recorded. The compositor does not `waitpid(-1)` on SIGCHLD, which would reap
 wlroots' XWayland intermediate fork. See
 [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md),
@@ -402,7 +403,8 @@ failure. It does not emulate DRM resources or claim a wire-client/hardware test.
 64 bytes each. `argv[0]` and later tokens must be unqualified basenames.
 Shell metacharacters, slashes, and command substitution are rejected at parse
 time. A `bind` of `exec NAME` stores the command index; the input adapter
-looks up that argv and calls `posix_spawnp`. IPC `action` cannot select
+looks up that argv and calls `posix_spawnp`, or starts it in a process session
+of its own when a `capture` line names it. IPC `action` cannot select
 `exec`. A missing executable logs `Hikaru: cannot launch %s (%s)` and is not
 replaced with another program. Compiled defaults name `launcher`, `browser`,
 `screenshot`, `brighter`, and `dimmer`. Additional names are ordinary
@@ -524,7 +526,12 @@ Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3. The wlroots
 manager has no authorization hook, so that global is not created. Readback uses
 `wlr_texture_from_buffer` and `wlr_texture_read_pixels`.
 Copies are SHM only. `capture_output` fails immediately when lock is not
-NORMAL, the output is disabled, or the output is unknown. `capture_advertised`
+NORMAL, the client may not copy the screen, the output is disabled, or the
+output is unknown; the same is asked again before the pixels are copied.
+`hikaru_state_may_capture` decides: by the policy (`capture` in the
+configuration) and by the grant that a client gets when it connects from the
+process session of a named command
+([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)). `capture_advertised`
 stays false. Security-context clients cannot bind the global. `overlay_cursor`
 is accepted and the cursor is not composited. Frame flags are 0. Y-invert and
 DMA-BUF are not claimed. A headless Pixman client received `buffer` and
