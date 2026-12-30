@@ -52,7 +52,6 @@ PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:$bin $*"
 }
 security_has() { in_session hikaructl security 2>/dev/null | grep -q -e "$1"; }
 locked() { security_has 'lock=locked locker=1 '; }
-locked_alone() { security_has 'lock=locked locker=0 '; }
 unlocked() { security_has 'lock=normal '; }
 logged() { grep -q -e "$1" "$home/hikaru.log"; }
 logged_times() { [ "$(grep -c -e "$1" "$home/hikaru.log")" -ge "$2" ]; }
@@ -124,6 +123,7 @@ printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
 chmod 755 "$bin/hikaru-seat-mark"
 : > "$home/marks"
 # A page that shows in its title what is typed, in a Firefox that asks nothing.
+# At 9 it keeps the screen awake, as a film does, and at 0 it stops that.
 mkdir -p "$home/firefox"
 cat > "$home/firefox/user.js" <<'EOF'
 user_pref("browser.aboutwelcome.enabled", false);
@@ -135,8 +135,15 @@ user_pref("app.normandy.enabled", false);
 EOF
 cat > "$home/page.html" <<'EOF'
 <!doctype html><title>ready</title><script>
+let awake;
 addEventListener("keydown", event => {
-    if (event.key.length === 1) document.title = (document.title === "ready" ? "" : document.title) + event.key;
+    if (event.key === "9") {
+        navigator.wakeLock.request("screen").then(lock => { awake = lock; }, error => { document.title = error.name; });
+    } else if (event.key === "0") {
+        awake.release();
+    } else if (event.key.length === 1) {
+        document.title = (document.title === "ready" ? "" : document.title) + event.key;
+    }
 });
 </script>
 EOF
@@ -205,6 +212,25 @@ sleep 2
 play '=word1'
 check "the page gets what is typed" within 10 title_is word1
 
+step "nobody there"
+lock_after() {
+    sed -i '' "s/^idle-lock .*/idle-lock $1/" "$home/.config/hikaru/hikaru.conf"
+    in_session hikaructl reload
+}
+check "the installed configuration locks after five minutes" security_has ' idle_lock=300 idle_lock_limit=10800 '
+play '=9'
+check "Firefox keeps the screen awake" within 10 security_has ' idle_inhibited=1$'
+lock_after 5
+sleep 8
+check "and the session open" unlocked
+play '=0'
+check "Firefox lets go" within 10 security_has ' idle_inhibited=0$'
+check "then the session locks by itself" within 15 locked
+check "the log says why" logged 'locking (no input for [0-9]* s)'
+type_password "$password"
+check "the password unlocks" within 10 unlocked
+lock_after 300
+
 step "the host check, as the session's user"
 cp scripts/hikaru-freebsd-check /tmp/hikaru-freebsd-check
 in_session sh /tmp/hikaru-freebsd-check > /root/host-check.log 2>&1
@@ -233,12 +259,13 @@ check "the right password unlocks" within 10 unlocked
 step "the locker dies"
 press_lock
 check "locked again" within 10 locked
-pkill -u "$user" -x waylock
-check "the session stays locked" within 5 locked_alone
-in_session hikaru-lock > /root/replacement.log 2>&1 &
-check "a replacement takes over" within 10 locked
+old_locker=$(pgrep -u "$user" -x waylock)
+another_locker() { locked && [ "$(pgrep -u "$user" -x waylock)" != "$old_locker" ]; }
+kill -9 "$old_locker"
+check "the session stays locked" security_has 'lock=locked '
+check "Hikaru starts another" within 10 another_locker
 type_password "$password"
-check "and unlocks" within 10 unlocked
+check "and that one unlocks" within 10 unlocked
 
 step "another console and back"
 press_console_1
@@ -271,13 +298,16 @@ step "suspend locks first (/etc/rc.suspend of the base system)"
 check "the service does nothing until it is enabled" unlocked
 sysrc hikaru_lock_enable=YES
 /etc/rc.suspend acpi 3 > /root/suspend1.log 2>&1
-check "the open session was locked" locked
+check "the open session was locked" security_has 'lock=locked '
 check "and the suspend approved" not grep -q 'suspend cancelled' /var/log/messages
+check "the locker is there on return" within 10 locked
 type_password "$password"
 check "unlocked" within 10 unlocked
 mv "$bin/waylock" "$bin/waylock.away"
 /etc/rc.suspend acpi 3 > /root/suspend2.log 2>&1
-check "without a locker the suspend is cancelled" within 5 grep -q 'hikaru_lock.*suspend cancelled' /var/log/messages
+check "without a locker the suspend is cancelled" within 5 \
+    grep -q 'hikaru_lock.*suspend cancelled.*waylock is not installed' /var/log/messages
+check "and the session stays open: nobody could unlock it" unlocked
 check "nothing blocks the next suspend" not test -e /var/run/rc.suspend.pid
 mv "$bin/waylock.away" "$bin/waylock"
 cat /root/suspend0.log /root/suspend1.log /root/suspend2.log
