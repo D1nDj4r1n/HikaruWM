@@ -74,8 +74,9 @@ Keyboard resize on a grid exchanges 10 logical pixels with the neighbor on
 that axis. Both windows stay tiled. With no neighbor, including one tiled
 window, the focused view becomes floating and that axis changes by 10 pixels.
 One tiled window fills the usable area on a 16:9-or-narrower output and is
-not fullscreen. On a wider panel it is a centered 16:9 column; fullscreen and
-maximize still cover the output. Several windows on that panel share the
+not fullscreen. On a wider panel it is a centered 16:9 column. Fullscreen
+covers the output; a maximized window and the full layout cover all that
+panels leave of it, without gaps. Several windows on that panel share the
 width, with a smaller empty-cell penalty so they are not one row of strips.
 The choice does not schedule a frame. Scroll layout is one column per tiled
 view, using that same 16:9 cap when the area is wider, and centers the focused
@@ -517,7 +518,11 @@ they are disabled with the rest of client content while locking or locked.
 NULL output is assigned to the focused output, otherwise the first output,
 before the layer surface is returned. Arrange runs on the initial commit or
 geometry state, on output changes, and on lock changes. Exclusive-zone insets
-are written into Core and subtracted from the usable area. An exclusive
+are written into Core and subtracted from the usable area. From below, the
+order is background and bottom layers, tiled and floating windows, the top
+layer, a fullscreen window, and the overlay (`hikaru_shell_restack`,
+`tests/test_panels.c`). While a menu in the top layer has the keyboard, that
+layer is above a fullscreen window, too. An exclusive
 keyboard layer takes seat keyboard focus while it is mapped and lock is
 NORMAL. A click on a layer that wants keyboard focus enters that surface when
 no exclusive layer holds the keyboard.

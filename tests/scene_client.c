@@ -10,6 +10,9 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
+#define namespace name_space
+#include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#undef namespace
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -61,6 +64,7 @@ struct client {
     struct ext_session_lock_surface_v1 *lock_surface;
     uint32_t cover_color;
     struct zwlr_screencopy_manager_v1 *screencopy;
+    struct zwlr_layer_shell_v1 *layer_shell;
     struct wl_list buffers;
     struct wl_list windows;
 };
@@ -71,6 +75,7 @@ struct window {
     struct xdg_surface *xdg;
     struct xdg_toplevel *toplevel;
     struct xdg_popup *popup;
+    struct zwlr_layer_surface_v1 *layer;
     bool dismissed;
     struct wl_surface *attached;
     struct wl_subsurface *attached_role;
@@ -229,16 +234,55 @@ static void wm_ping(void *data, struct xdg_wm_base *base, uint32_t serial) {
 
 static const struct xdg_wm_base_listener wm_listener = { .ping = wm_ping };
 
-static struct window *new_window(struct client *client, uint32_t color) {
+static struct window *new_surface(struct client *client, uint32_t color) {
     struct window *window = calloc(1, sizeof(*window));
     assert(window != NULL);
     window->client = client;
     window->color = color;
     window->surface = wl_compositor_create_surface(client->compositor);
-    window->xdg = xdg_wm_base_get_xdg_surface(client->wm_base, window->surface);
-    assert(xdg_surface_add_listener(window->xdg, &surface_listener, window) == 0);
     /* The newest first, so that menus close before what they are on. */
     wl_list_insert(&client->windows, &window->link);
+    return window;
+}
+
+static struct window *new_window(struct client *client, uint32_t color) {
+    struct window *window = new_surface(client, color);
+    window->xdg = xdg_wm_base_get_xdg_surface(client->wm_base, window->surface);
+    assert(xdg_surface_add_listener(window->xdg, &surface_listener, window) == 0);
+    return window;
+}
+
+static void layer_configure(void *data, struct zwlr_layer_surface_v1 *layer, uint32_t serial, uint32_t width,
+        uint32_t height) {
+    struct window *window = data;
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    window->given_width = (int)width;
+    window->given_height = (int)height;
+    window->configured = true;
+    redraw(window);
+}
+
+static void layer_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
+    (void)data;
+    (void)layer;
+}
+
+static const struct zwlr_layer_surface_v1_listener layer_listener = {
+    .configure = layer_configure, .closed = layer_closed
+};
+
+struct window *window_panel(struct client *client, enum panel_kind kind, int height, uint32_t color) {
+    struct window *window = new_surface(client, color);
+    window->layer = zwlr_layer_shell_v1_get_layer_surface(client->layer_shell, window->surface, client->output,
+        kind == PANEL_NOTIFICATION ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "test");
+    assert(zwlr_layer_surface_v1_add_listener(window->layer, &layer_listener, window) == 0);
+    zwlr_layer_surface_v1_set_size(window->layer, 0, (uint32_t)height);
+    zwlr_layer_surface_v1_set_anchor(window->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(window->layer, kind == PANEL_BAR ? height : -1);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(window->layer, kind == PANEL_MENU ? 1 : 0);
+    wl_surface_commit(window->surface);
+    assert(client_sync(client) && window->configured && client_sync(client));
     return window;
 }
 
@@ -384,7 +428,11 @@ void window_close(struct window *window) {
         wl_subsurface_destroy(window->attached_role);
         wl_surface_destroy(window->attached);
     }
-    xdg_surface_destroy(window->xdg);
+    if (window->layer != NULL) {
+        zwlr_layer_surface_v1_destroy(window->layer);
+    } else {
+        xdg_surface_destroy(window->xdg);
+    }
     wl_surface_destroy(window->surface);
     wl_list_remove(&window->link);
     wl_display_flush(window->client->display);
@@ -870,6 +918,8 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
     } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
         client->lock_manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
+        client->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
     } else if (strcmp(interface, zwlr_screencopy_manager_v1_interface.name) == 0) {
         client->screencopy = wl_registry_bind(registry, name, &zwlr_screencopy_manager_v1_interface, 1);
     }
@@ -934,6 +984,7 @@ void client_disconnect(struct client *client) {
     if (client->data_device != NULL) wl_data_device_destroy(client->data_device);
     if (client->data_manager != NULL) wl_data_device_manager_destroy(client->data_manager);
     if (client->screencopy != NULL) zwlr_screencopy_manager_v1_destroy(client->screencopy);
+    if (client->layer_shell != NULL) zwlr_layer_shell_v1_destroy(client->layer_shell);
     if (client->wm_base != NULL) xdg_wm_base_destroy(client->wm_base);
     if (client->lock_manager != NULL) ext_session_lock_manager_v1_destroy(client->lock_manager);
     if (client->touch != NULL) wl_touch_destroy(client->touch);

@@ -118,6 +118,7 @@ test('locked IME keyboard and pointer routing', test_input,
 scene_client = static_library('scene_client', 'scene_client.c',
   xdg_client_header, xdg_protocol_code, screencopy_client_header, screencopy_protocol_code,
   session_lock_client_header, session_lock_protocol_code, activation_client_header, activation_protocol_code,
+  layer_shell_client_header, layer_shell_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
 scene_session = static_library('scene_session', 'scene_session.c',
   c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
@@ -132,6 +133,9 @@ test('a lock takes the input from open menus and drags', test_lock_input, timeou
 test_open_menu = executable('test_open_menu', 'test_open_menu.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('keys and focus over an open menu', test_open_menu, timeout: 30)
+test_panels = executable('test_panels', 'test_panels.c',
+  dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('windows and panels', test_panels, timeout: 30)
 test_jail = executable('test_jail', 'test_jail.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('windows from jails', test_jail, timeout: 60)

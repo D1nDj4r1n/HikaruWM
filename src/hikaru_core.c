@@ -1634,13 +1634,14 @@ static void hikaru_collect_tiled(const struct hikaru_state *state, int workspace
     }
 }
 
-static struct hikaru_box hikaru_usable_area(const struct hikaru_state *state, struct hikaru_box output,
-        int output_index) {
+/* What panels leave of an output, with a gap along its edge. */
+static struct hikaru_box hikaru_area_with_gap(const struct hikaru_state *state, struct hikaru_box output,
+        int output_index, int gap) {
     const struct hikaru_output *head = &state->outputs[output_index];
-    const int left = state->appearance.gap_outer + head->inset_left;
-    const int right = state->appearance.gap_outer + head->inset_right;
-    const int top = state->appearance.gap_outer + head->inset_top;
-    const int bottom = state->appearance.gap_outer + head->inset_bottom;
+    const int left = gap + head->inset_left;
+    const int right = gap + head->inset_right;
+    const int top = gap + head->inset_top;
+    const int bottom = gap + head->inset_bottom;
     struct hikaru_box area = output;
     if (left + right < output.width && top + bottom < output.height) {
         area.x += left;
@@ -1649,6 +1650,11 @@ static struct hikaru_box hikaru_usable_area(const struct hikaru_state *state, st
         area.height -= top + bottom;
     }
     return area;
+}
+
+static struct hikaru_box hikaru_usable_area(const struct hikaru_state *state, struct hikaru_box output,
+        int output_index) {
+    return hikaru_area_with_gap(state, output, output_index, state->appearance.gap_outer);
 }
 
 static void hikaru_split_widths(const struct hikaru_state *state, const int *tiled, int tiled_count,
@@ -2174,16 +2180,13 @@ static bool hikaru_place_view(const struct hikaru_state *state, int view_id,
         if (index != shown) {
             return true;
         }
-        presentation->visible = true;
-        presentation->activated = state->focus.view_index == index;
-        presentation->geometry = output_geometry;
-        return true;
     }
-
-    if (view->arrangement == HIKARU_ARRANGE_MAXIMIZED) {
+    /* One window as large as it gets, short of fullscreen: all that panels
+     * leave, which are drawn over it. */
+    if (layout == HIKARU_LAYOUT_FULL || view->arrangement == HIKARU_ARRANGE_MAXIMIZED) {
         presentation->visible = true;
         presentation->activated = state->focus.view_index == index;
-        presentation->geometry = output_geometry;
+        presentation->geometry = hikaru_area_with_gap(state, output_geometry, output_index, 0);
         return true;
     }
 

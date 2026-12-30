@@ -152,7 +152,9 @@ bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter)
 bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter);
-void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter);
+/* Puts windows and layers in their order. From below: background and bottom,
+ * windows, the top layer (panels), fullscreen windows, and the overlay. */
+void hikaru_shell_restack(struct hikaru_shell_adapter *adapter);
 /* An open menu (xdg_popup.grab) or a drag holds the input for its program:
  * wlroots asks it before it moves the focus or sends a key. This closes the
  * menu and cancels the drag. */

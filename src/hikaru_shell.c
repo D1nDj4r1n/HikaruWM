@@ -26,6 +26,7 @@
 #include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/types/wlr_pointer_gestures_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
@@ -384,7 +385,13 @@ static int64_t stack_key(struct hikaru_shell_adapter *adapter, int view_id) {
     return ((int64_t)presentation.stack_layer << 32) | (uint32_t)adapter->core->views[index].stack_rank;
 }
 
-static void hikaru_shell_raise_stack(struct hikaru_shell_adapter *adapter) {
+static void raise_layer(struct hikaru_shell_adapter *adapter, enum zwlr_layer_shell_v1_layer layer) {
+    if (adapter->layer_trees[layer] != NULL) {
+        wlr_scene_node_raise_to_top(&adapter->layer_trees[layer]->node);
+    }
+}
+
+void hikaru_shell_restack(struct hikaru_shell_adapter *adapter) {
     int roots[HIKARU_MAX_VIEWS];
     int64_t keys[HIKARU_MAX_VIEWS];
     int root_count = 0;
@@ -414,9 +421,24 @@ static void hikaru_shell_raise_stack(struct hikaru_shell_adapter *adapter) {
         roots[insert] = current;
         keys[insert] = current_key;
     }
+    /* A menu such as wmenu is in the top layer, too. While it has the
+     * keyboard it has to be seen, also over a fullscreen window. */
+    struct wlr_surface *typed = hikaru_shell_layer_keyboard(adapter);
+    const struct wlr_layer_surface_v1 *menu =
+        typed != NULL ? wlr_layer_surface_v1_try_from_wlr_surface(typed) : NULL;
+    const bool menu_on_top = menu != NULL && menu->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_TOP;
+    bool panels = false;
     for (int index = 0; index < root_count; ++index) {
+        if (!panels && !menu_on_top && keys[index] >> 32 >= HIKARU_STACK_FULLSCREEN) {
+            raise_layer(adapter, ZWLR_LAYER_SHELL_V1_LAYER_TOP);
+            panels = true;
+        }
         hikaru_shell_raise_view_family(adapter, roots[index]);
     }
+    if (!panels) {
+        raise_layer(adapter, ZWLR_LAYER_SHELL_V1_LAYER_TOP);
+    }
+    raise_layer(adapter, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY);
 }
 
 static void hikaru_shell_refresh_aux(struct hikaru_shell_adapter *adapter) {
@@ -958,8 +980,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         }
     }
     arm_animation(adapter);
-    hikaru_shell_raise_stack(adapter);
-    hikaru_shell_layers_restack(adapter);
+    hikaru_shell_restack(adapter);
     {
         struct wlr_surface *layer_keyboard = hikaru_shell_layer_keyboard(adapter);
         if (layer_keyboard != NULL) {

@@ -40,6 +40,11 @@ void window_close(struct window *window);
 /* From now on this size, whatever the compositor says. 0: the given one. */
 void window_draw(struct window *window, int width, int height);
 
+/* A surface along the top edge of the output (layer-shell): a panel, which
+ * keeps its height for itself, a notification over everything, or a menu,
+ * which takes the keyboard. */
+enum panel_kind { PANEL_BAR, PANEL_NOTIFICATION, PANEL_MENU };
+struct window *window_panel(struct client *client, enum panel_kind kind, int height, uint32_t color);
 /* The part of what it draws that counts as the window, without shadows. */
 void window_geometry(struct window *window, int x, int y, int width, int height);
 /* A surface that belongs to the window, at this place in it, also outside. */

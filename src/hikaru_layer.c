@@ -62,18 +62,6 @@ static struct wlr_surface *layer_root(struct wlr_surface *surface) {
     return NULL;
 }
 
-void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter) {
-    if (adapter == NULL) {
-        return;
-    }
-    if (adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] != NULL) {
-        wlr_scene_node_raise_to_top(&adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_TOP]->node);
-    }
-    if (adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] != NULL) {
-        wlr_scene_node_raise_to_top(&adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]->node);
-    }
-}
-
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter) {
     struct hikaru_layer_surface *layer;
     struct wlr_surface *selected = NULL;
@@ -229,7 +217,7 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         }
     }
     adapter->arranging_layers = false;
-    hikaru_shell_layers_restack(adapter);
+    hikaru_shell_restack(adapter);
     if (insets_changed) {
         const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS };
         hikaru_shell_reconcile(adapter, &changes);

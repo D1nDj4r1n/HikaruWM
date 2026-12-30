@@ -1376,6 +1376,35 @@ static void test_jail_views(void) {
     assert(!hikaru_state_is_valid(&state));
 }
 
+/* What a panel keeps for itself it keeps from every window but a fullscreen
+ * one, which has the output. */
+static void test_panels_and_arrangements(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation shown;
+    hikaru_state_init(&state);
+    state.appearance.gap_outer = 6;
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1080) && hikaru_state_add_view(&state, "window", 0, 0));
+    state.views[0].mapped = true;
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_set_output_insets(&state, state.outputs[0].id, 48, 0, 10, 0, &changes));
+    const int view = state.views[0].id;
+    const struct hikaru_action maximize = { .type = HIKARU_ACTION_MAXIMIZE };
+    const struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
+    assert(hikaru_state_apply_action(&state, &maximize, &changes));
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.visible);
+    assert(shown.geometry.x == 0 && shown.geometry.y == 48 && shown.geometry.width == 2560 && shown.geometry.height == 1022);
+    assert(shown.stack_layer == HIKARU_STACK_TILED);
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.stack_layer == HIKARU_STACK_FULLSCREEN);
+    assert(shown.geometry.y == 0 && shown.geometry.width == 2560 && shown.geometry.height == 1080);
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    state.views[0].arrangement = HIKARU_ARRANGE_TILED;
+    state.sheets[0].layout = HIKARU_LAYOUT_FULL;
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.visible);
+    assert(shown.geometry.y == 48 && shown.geometry.width == 2560 && shown.geometry.height == 1022);
+}
+
 /* A window from a jail does not pull the focus out of another one, or away
  * from a window of this system. The user moves it. */
 static void test_jail_focus(void) {
@@ -2944,6 +2973,7 @@ int main(void) {
     test_jail_label();
     test_jail_views();
     test_jail_focus();
+    test_panels_and_arrangements();
     test_client_limits();
     test_jail_view_limit();
     test_seat_return_restores_outputs();
