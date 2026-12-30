@@ -110,6 +110,8 @@ void bar_model_from_ipc(struct bar_model *model, const char *state, const char *
     model->has_window = false;
     model->title[0] = '\0';
     model->app[0] = '\0';
+    model->jail[0] = '\0';
+    model->jail_color = 0;
     model->arrange = 0;
 
     FOR_EACH_LINE(state, line, end) {
@@ -168,6 +170,10 @@ void bar_model_from_ipc(struct bar_model *model, const char *state, const char *
             model->has_window = true;
             field_text(line, end, "title", model->title, sizeof(model->title));
             field_text(line, end, "app", model->app, sizeof(model->app));
+            field_text(line, end, "jail", model->jail, sizeof(model->jail));
+            char color[8];
+            field_text(line, end, "jail_color", color, sizeof(color));
+            model->jail_color = (uint32_t)strtoul(color, NULL, 16) & 0xffffffu;
             model->arrange = field_int(line, end, "arrange", 0);
         }
         if (field_int(line, end, "scratch", 0) == 1) {

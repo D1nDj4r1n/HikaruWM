@@ -27,9 +27,11 @@ static const char sheets_reply[] =
     "OK\n";
 static const char views_reply[] =
     "view id=0 title=nvim%20notes%20%C5%BC%C3%B3%C5%82w%1B app=foot mapped=1 focused=1 minimized=0 ws=0 sheet=0 "
-    "group=-1 arrange=1 geom=0,0 10x10 visible=1 content=none scanout_candidate=0 scratch=0 scratch_member=0\n"
-    "view id=1 title=Firefox app=firefox mapped=1 focused=0 minimized=0 ws=0 sheet=2 group=-1 arrange=0 "
-    "geom=0,0 10x10 visible=0 content=none scanout_candidate=0 scratch=0 scratch_member=0\n"
+    "group=-1 arrange=1 geom=0,0 10x10 visible=1 content=none scanout_candidate=0 scratch=0 scratch_member=0 "
+    "jail= jail_color=\n"
+    "view id=1 title=jail=none%20jail app=firefox mapped=1 focused=0 minimized=0 ws=0 sheet=2 group=-1 arrange=0 "
+    "geom=0,0 10x10 visible=0 content=none scanout_candidate=0 scratch=0 scratch_member=0 "
+    "jail=web%20%25 jail_color=5f87af\n"
     "view id=2 title=build app=foot mapped=1 focused=0 minimized=0 ws=1 sheet=3 group=-1 arrange=0 "
     "geom=0,0 10x10 visible=1 content=none scanout_candidate=0 scratch=0 scratch_member=0\n"
     "view id=3 title=pad app=foot mapped=1 focused=0 minimized=0 ws=0 sheet=0 group=-1 arrange=1 "
@@ -37,6 +39,18 @@ static const char views_reply[] =
     "view id=4 title=gone app=foot mapped=0 focused=0 minimized=0 ws=2 sheet=0 group=-1 arrange=0 "
     "geom=0,0 10x10 visible=0 content=none scanout_candidate=0 scratch=0 scratch_member=0\n"
     "OK\n";
+
+/* The label of a window comes from Hikaru, and not from its title. */
+static void test_jail(void) {
+    struct bar_model model;
+    memset(&model, 0x5a, sizeof(model));
+    bar_model_from_ipc(&model, state_reply, "output=0 workspace=0 sheet=2 view=1 back=-1 workspace_back=-1\nOK\n",
+        outputs_reply, workspaces_reply, sheets_reply, views_reply);
+    assert(strcmp(model.title, "jail=none jail") == 0);
+    assert(strcmp(model.jail, "web %") == 0 && model.jail_color == 0x5f87af);
+    bar_model_from_ipc(&model, state_reply, focus_reply, outputs_reply, workspaces_reply, sheets_reply, views_reply);
+    assert(model.jail[0] == '\0' && model.jail_color == 0);
+}
 
 static void test_ipc(void) {
     struct bar_model model;
@@ -111,6 +125,7 @@ static void test_tools(void) {
 
 int main(void) {
     test_ipc();
+    test_jail();
     test_tools();
     return 0;
 }

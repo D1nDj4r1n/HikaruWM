@@ -523,6 +523,19 @@ static int draw_left(struct canvas *canvas, const struct bar_model *model, struc
     return x + 8 * s - x0;
 }
 
+/* The jail that the window is from, in the color of its frame, before the
+ * title: the title is the program's own word. Returns its width. */
+static int draw_jail(struct canvas *canvas, const struct bar_model *model, struct bar_fonts *fonts, int x, int cy) {
+    const int s = canvas->s;
+    const uint32_t rgb = model->jail_color;
+    const unsigned light = ((rgb >> 16) & 0xff) * 299 + ((rgb >> 8) & 0xff) * 587 + (rgb & 0xff) * 114;
+    const int text = text_width(fonts->small_bold, model->jail, 0, NULL);
+    fill_rounded(canvas, x, cy - 10 * s, text + 14 * s, 20 * s, 5 * s, rgb, 1);
+    draw_text(canvas, fonts->small_bold, model->jail, x + 7 * s, centred_baseline(fonts->small_bold, cy),
+        light > 128000 ? C_INK : C_PAPER, 0);
+    return text + 14 * s;
+}
+
 /* The centre island, centred on the output; returns its width. */
 static int draw_centre(struct canvas *canvas, const struct bar_model *model, struct bar_fonts *fonts, int x0) {
     const int s = canvas->s;
@@ -545,7 +558,13 @@ static int draw_centre(struct canvas *canvas, const struct bar_model *model, str
     x += ICON * s + 11 * s;
     separator(canvas, x, cy);
     x += s + 11 * s;
-    x += draw_text(canvas, fonts->text, shown, x, centred_baseline(fonts->text, cy), C_PAPER, 820 * s);
+    int room = 820 * s;
+    if (model->jail[0] != '\0') {
+        const int label = draw_jail(canvas, model, fonts, x, cy) + 10 * s;
+        x += label;
+        room -= label;
+    }
+    x += draw_text(canvas, fonts->text, shown, x, centred_baseline(fonts->text, cy), C_PAPER, room);
     if (badge != BAR_ICON_NONE) {
         x += 12 * s;
         draw_icon(canvas, badge, ICON_SMALL, x + ICON_SMALL / 2 * s, cy, C_SILVER, 1);

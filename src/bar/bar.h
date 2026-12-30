@@ -52,6 +52,10 @@ struct bar_model {
     bool has_window;
     char title[BAR_TITLE_LEN];
     char app[BAR_NAME_LEN];
+    /* The jail that the window is from, empty for this system, and the color
+     * of its frame, 0xRRGGBB. */
+    char jail[BAR_NAME_LEN];
+    uint32_t jail_color;
     int arrange;       /* 0 tiled, 1 floating, 2 maximized, 3 fullscreen */
     enum bar_link link;
     char address[64];
