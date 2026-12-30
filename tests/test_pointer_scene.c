@@ -44,7 +44,7 @@ static void test_drag_icon(struct session *session, struct client *client) {
     session_point(session, 200, 150);
     session_press(session, true);
     assert(client_sync(client));
-    client_drag(client, window, 20, 10, BLUE);
+    client_drag(client, window, true, 20, 10, BLUE);
     assert(session->seat->drag != NULL && session->seat->drag->icon != NULL);
     assert(pixel(client, 205, 155) == BLUE && pixel(client, 5, 5) == GREEN);
 
@@ -68,7 +68,7 @@ static void test_drag_icon(struct session *session, struct client *client) {
     /* Locking ends a drag, and its picture is part of what a lock hides. */
     session_press(session, true);
     assert(client_sync(client));
-    client_drag(client, window, 20, 10, BLUE);
+    client_drag(client, window, true, 20, 10, BLUE);
     assert(session->shell.drag_icon != NULL);
     assert(session->shell.drag_icon->node.parent == session->outputs.content);
     struct hikaru_change_set changes;

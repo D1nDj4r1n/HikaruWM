@@ -10,6 +10,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
+#include <wlr/interfaces/wlr_touch.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_compositor.h>
@@ -18,6 +19,7 @@
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+static const struct wlr_touch_impl touch_impl = { .name = "Hikaru test touch screen" };
 
 void session_pump(void *data) {
     struct session *session = data;
@@ -60,6 +62,34 @@ void session_press(struct session *session, bool pressed) {
     wl_signal_emit_mutable(&session->pointer.events.frame, &session->pointer);
 }
 
+void session_touch(struct session *session, double x, double y) {
+    struct hikaru_box output;
+    assert(hikaru_state_output_geometry(&session->core, session->core.outputs[0].id, &output));
+    x /= output.width;
+    y /= output.height;
+    if (x < 0) {
+        struct wlr_touch_up_event event = { .touch = &session->touch, .time_msec = 10, .touch_id = 1 };
+        wl_signal_emit_mutable(&session->touch.events.up, &event);
+    } else if (!session->input.touch_pointer_valid) {
+        struct wlr_touch_down_event event = { .touch = &session->touch, .time_msec = 10, .touch_id = 1, .x = x, .y = y };
+        wl_signal_emit_mutable(&session->touch.events.down, &event);
+    } else {
+        struct wlr_touch_motion_event event = { .touch = &session->touch, .time_msec = 10, .touch_id = 1, .x = x, .y = y };
+        wl_signal_emit_mutable(&session->touch.events.motion, &event);
+    }
+    wl_signal_emit_mutable(&session->touch.events.frame, NULL);
+}
+
+void session_type(struct session *session, uint32_t keycode) {
+    for (int pressed = 1; pressed >= 0; --pressed) {
+        struct wlr_keyboard_key_event event = {
+            .time_msec = 10, .keycode = keycode, .update_state = true,
+            .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
+        };
+        wlr_keyboard_notify_key(&session->keyboard, &event);
+    }
+}
+
 void session_start(struct session *session, const char *config, int width, int height) {
     memset(session, 0, sizeof(*session));
     snprintf(session->directory, sizeof(session->directory), "/tmp/hikaru-scene-XXXXXX");
@@ -95,12 +125,15 @@ void session_start(struct session *session, const char *config, int width, int h
     wl_signal_emit_mutable(&session->backend->events.new_input, &session->keyboard.base);
     wlr_pointer_init(&session->pointer, &pointer_impl, pointer_impl.name);
     wl_signal_emit_mutable(&session->backend->events.new_input, &session->pointer.base);
+    wlr_touch_init(&session->touch, &touch_impl, touch_impl.name);
+    wl_signal_emit_mutable(&session->backend->events.new_input, &session->touch.base);
     session->socket = wl_display_add_socket_auto(session->display);
     assert(session->socket != NULL);
 }
 
 void session_finish(struct session *session) {
     wl_display_destroy_clients(session->display);
+    wlr_touch_finish(&session->touch);
     wlr_pointer_finish(&session->pointer);
     wlr_keyboard_finish(&session->keyboard);
     hikaru_input_finish(&session->input);

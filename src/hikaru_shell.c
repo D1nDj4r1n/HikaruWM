@@ -818,7 +818,6 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     arm_animation(adapter);
     hikaru_shell_raise_stack(adapter);
     hikaru_shell_layers_restack(adapter);
-    hikaru_shell_place_drag_icon(adapter);
     {
         struct wlr_surface *layer_keyboard = hikaru_shell_layer_keyboard(adapter);
         if (layer_keyboard != NULL) {
@@ -1622,7 +1621,8 @@ static void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
 }
 
 /* wlroots draws the picture where its node is and takes no input on it.
- * Moving it with the pointer, above the windows, is up to the compositor. */
+ * Moving it with the pointer, above the windows, is up to the compositor.
+ * The input adapter asks for it on motion and after every reconciliation. */
 void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter) {
     if (adapter->drag_icon != NULL) {
         wlr_scene_node_set_position(&adapter->drag_icon->node,

@@ -46,6 +46,8 @@ struct hikaru_lock_adapter {
     int64_t locker_changed_ms;
     struct wl_event_source *locker_timer;
     struct wl_event_source *idle_timer;
+    /* Grabs of the pointer, the keyboard, and touch that begin. */
+    struct wl_listener grab_begin[3];
 };
 
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell);

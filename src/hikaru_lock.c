@@ -477,6 +477,57 @@ bool hikaru_lock_has_client(const struct hikaru_lock_adapter *adapter) {
     return adapter != NULL && adapter->lock != NULL;
 }
 
+static struct wlr_seat_client *touched_program(struct hikaru_lock_adapter *adapter) {
+    struct wlr_touch_point *point;
+    wl_list_for_each(point, &adapter->shell->seat->touch_state.touch_points, link) {
+        if (point->client != NULL && !hikaru_lock_owns_surface(adapter, point->surface)) {
+            return point->client;
+        }
+    }
+    return NULL;
+}
+
+/* An open menu (xdg_popup.grab) or a drag holds the seat, and wlroots asks it
+ * before it moves the focus or sends a key: what is typed to unlock would go
+ * to that program. So no grab outlives the start of a lock, and none begins
+ * during one. Hikaru starts no drag then (handle_request_drag); a menu takes
+ * its grab without asking. A finger stays with what it came down on, too. */
+static void end_grabs(struct hikaru_lock_adapter *adapter) {
+    struct wlr_seat *seat = adapter->shell->seat;
+    wlr_seat_pointer_end_grab(seat);
+    wlr_seat_keyboard_end_grab(seat);
+    wlr_seat_touch_end_grab(seat);
+    struct wlr_seat_client *program;
+    while ((program = touched_program(adapter)) != NULL) {
+        /* Also forgets its fingers. */
+        wlr_seat_touch_notify_cancel(seat, program);
+    }
+}
+
+static void grab_begins(struct hikaru_lock_adapter *adapter) {
+    if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
+        end_grabs(adapter);
+    }
+}
+
+static void handle_pointer_grab(struct wl_listener *listener, void *data) {
+    struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, grab_begin[0]);
+    (void)data;
+    grab_begins(adapter);
+}
+
+static void handle_keyboard_grab(struct wl_listener *listener, void *data) {
+    struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, grab_begin[1]);
+    (void)data;
+    grab_begins(adapter);
+}
+
+static void handle_touch_grab(struct wl_listener *listener, void *data) {
+    struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, grab_begin[2]);
+    (void)data;
+    grab_begins(adapter);
+}
+
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell) {
     *adapter = (struct hikaru_lock_adapter){ .shell = shell };
     adapter->logind.inhibit_fd = -1;
@@ -489,6 +540,12 @@ bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_a
     wl_list_init(&adapter->output_presented.link);
     wl_list_init(&adapter->client_created.link);
     wl_list_init(&adapter->locker_client_destroy.link);
+    adapter->grab_begin[0].notify = handle_pointer_grab;
+    adapter->grab_begin[1].notify = handle_keyboard_grab;
+    adapter->grab_begin[2].notify = handle_touch_grab;
+    wl_signal_add(&shell->seat->events.pointer_grab_begin, &adapter->grab_begin[0]);
+    wl_signal_add(&shell->seat->events.keyboard_grab_begin, &adapter->grab_begin[1]);
+    wl_signal_add(&shell->seat->events.touch_grab_begin, &adapter->grab_begin[2]);
     adapter->tree = wlr_scene_tree_create(&shell->outputs->scene->tree);
     adapter->manager = wlr_session_lock_manager_v1_create(shell->display);
     struct wl_event_loop *loop = wl_display_get_event_loop(shell->display);
@@ -547,6 +604,7 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter) {
     if (adapter->shell == NULL || adapter->shell->core->lock == HIKARU_LOCK_NORMAL) {
         return;
     }
+    end_grabs(adapter);
     struct hikaru_lock_surface *candidate;
     wl_list_for_each(candidate, &adapter->surfaces, link) {
         configure_surface(candidate);
@@ -571,6 +629,9 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter) {
 
 void hikaru_lock_finish(struct hikaru_lock_adapter *adapter) {
     stop_fallback_timer(adapter);
+    for (int index = 0; index < 3; ++index) {
+        reset_listener(&adapter->grab_begin[index]);
+    }
     reset_listener(&adapter->output_presented);
     if (adapter->lock != NULL) {
         destroy_lock(adapter, adapter->shell->core->lock != HIKARU_LOCK_LOCKED);

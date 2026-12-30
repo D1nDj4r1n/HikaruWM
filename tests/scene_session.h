@@ -1,5 +1,6 @@
 /* A whole Hikaru session in the test's own process: one headless output, a
- * keyboard, and a pointer, driven by the test. Its clients: scene_client.h. */
+ * keyboard, a pointer, and a touch screen, driven by the test. Its clients:
+ * scene_client.h. */
 #ifndef HIKARU_SCENE_SESSION_H
 #define HIKARU_SCENE_SESSION_H
 
@@ -9,6 +10,7 @@
 
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_touch.h>
 
 struct session {
     hikaru_state core;
@@ -25,6 +27,7 @@ struct session {
     struct hikaru_input_adapter input;
     struct wlr_keyboard keyboard;
     struct wlr_pointer pointer;
+    struct wlr_touch touch;
     /* Private to the test, and its XDG_RUNTIME_DIR. */
     char directory[64];
     const char *socket;
@@ -40,5 +43,9 @@ void session_act(struct session *session, enum hikaru_action_type type, int targ
 /* Moves the pointer there, and presses or releases its left button. */
 void session_point(struct session *session, double x, double y);
 void session_press(struct session *session, bool pressed);
+/* A finger that comes down, moves, or, at (-1, -1), leaves. */
+void session_touch(struct session *session, double x, double y);
+/* Presses and releases a key. */
+void session_type(struct session *session, uint32_t keycode);
 
 #endif

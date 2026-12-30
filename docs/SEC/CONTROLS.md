@@ -105,6 +105,20 @@ What this does not hold off are programs that run as this user outside jails:
 - They can change the configuration or put a program called `waylock` earlier in
   `PATH` for the next session.
 
+## Who has the input of a locked session
+
+Status: fixed 2026-12-30. An open menu can hold the keyboard and the pointer
+(`xdg_popup.grab`), and wlroots asks the holder before it moves the focus or
+sends a key. Hikaru did not end that when the session locked: with a menu open
+at that moment, the password typed at the lock screen went to the program with
+the menu, and the locker got nothing. The idle lock, the lock before suspend,
+and `hikaructl lock` all lock over an open menu. A drag without data and a
+finger left on the screen stayed with their program, too.
+
+A lock now ends every such hold and takes the fingers, and one that a program
+asks for during the lock ends at once, also when its menu is never shown
+(`end_grabs` in `src/hikaru_lock.c`, `tests/test_lock_input.c`).
+
 ## Who may copy the screen
 
 Status: 2026-12-30 ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)).

@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "ext-session-lock-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -31,6 +32,13 @@ struct client {
     struct wl_shm *shm;
     struct wl_seat *seat;
     struct wl_pointer *pointer;
+    struct wl_keyboard *keyboard;
+    struct wl_touch *touch;
+    int touch_events;
+    int touch_cancels;
+    bool has_pointer;
+    bool has_keyboard;
+    int key_events;
     uint32_t button_serial;
     struct wl_output *output;
     struct xdg_wm_base *wm_base;
@@ -40,6 +48,12 @@ struct client {
     struct wl_surface *drag_icon;
     struct wl_data_offer *offers[MAX_OFFERS];
     int offer_count;
+    struct ext_session_lock_manager_v1 *lock_manager;
+    struct ext_session_lock_v1 *lock;
+    bool locked;
+    struct wl_surface *cover;
+    struct ext_session_lock_surface_v1 *lock_surface;
+    uint32_t cover_color;
     struct zwlr_screencopy_manager_v1 *screencopy;
     struct wl_list buffers;
     struct wl_list windows;
@@ -50,6 +64,8 @@ struct window {
     struct wl_surface *surface;
     struct xdg_surface *xdg;
     struct xdg_toplevel *toplevel;
+    struct xdg_popup *popup;
+    bool dismissed;
     uint32_t color;
     bool configured;
     int pending_width, pending_height;
@@ -196,7 +212,7 @@ static void wm_ping(void *data, struct xdg_wm_base *base, uint32_t serial) {
 
 static const struct xdg_wm_base_listener wm_listener = { .ping = wm_ping };
 
-struct window *window_open(struct client *client, const char *app_id, uint32_t color) {
+static struct window *new_window(struct client *client, uint32_t color) {
     struct window *window = calloc(1, sizeof(*window));
     assert(window != NULL);
     window->client = client;
@@ -204,17 +220,81 @@ struct window *window_open(struct client *client, const char *app_id, uint32_t c
     window->surface = wl_compositor_create_surface(client->compositor);
     window->xdg = xdg_wm_base_get_xdg_surface(client->wm_base, window->surface);
     assert(xdg_surface_add_listener(window->xdg, &surface_listener, window) == 0);
+    /* The newest first, so that menus close before what they are on. */
+    wl_list_insert(&client->windows, &window->link);
+    return window;
+}
+
+struct window *window_open(struct client *client, const char *app_id, uint32_t color) {
+    struct window *window = new_window(client, color);
     window->toplevel = xdg_surface_get_toplevel(window->xdg);
     assert(xdg_toplevel_add_listener(window->toplevel, &toplevel_listener, window) == 0);
     xdg_toplevel_set_app_id(window->toplevel, app_id);
-    wl_list_insert(&client->windows, &window->link);
     wl_surface_commit(window->surface);
     assert(client_sync(client) && window->configured && client_sync(client));
     return window;
 }
 
+static void popup_configure(void *data, struct xdg_popup *popup, int32_t x, int32_t y, int32_t width,
+        int32_t height) {
+    struct window *window = data;
+    (void)popup;
+    (void)x;
+    (void)y;
+    window->pending_width = width;
+    window->pending_height = height;
+}
+
+static void popup_done(void *data, struct xdg_popup *popup) {
+    struct window *window = data;
+    (void)popup;
+    window->dismissed = true;
+}
+
+static const struct xdg_popup_listener popup_listener = { .configure = popup_configure, .popup_done = popup_done };
+
+static struct window *new_popup(struct window *parent, int x, int y, int width, int height, uint32_t color,
+        bool grab) {
+    struct client *client = parent->client;
+    struct window *window = new_window(client, color);
+    struct xdg_positioner *positioner = xdg_wm_base_create_positioner(client->wm_base);
+    xdg_positioner_set_size(positioner, width, height);
+    xdg_positioner_set_anchor_rect(positioner, x, y, 1, 1);
+    xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+    xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    window->popup = xdg_surface_get_popup(window->xdg, parent->xdg, positioner);
+    assert(xdg_popup_add_listener(window->popup, &popup_listener, window) == 0);
+    xdg_positioner_destroy(positioner);
+    if (grab) {
+        xdg_popup_grab(window->popup, client->seat, client->button_serial);
+    }
+    return window;
+}
+
+struct window *window_popup(struct window *parent, int x, int y, int width, int height, uint32_t color, bool grab) {
+    struct window *window = new_popup(parent, x, y, width, height, color, grab);
+    wl_surface_commit(window->surface);
+    assert(client_sync(window->client) && client_sync(window->client));
+    return window;
+}
+
+struct window *window_hidden_popup(struct window *parent) {
+    struct window *window = new_popup(parent, 0, 0, 10, 10, 0, true);
+    assert(client_sync(window->client));
+    return window;
+}
+
+bool window_dismissed(const struct window *window) {
+    return window->dismissed;
+}
+
 void window_close(struct window *window) {
-    xdg_toplevel_destroy(window->toplevel);
+    if (window->popup != NULL) {
+        xdg_popup_destroy(window->popup);
+    }
+    if (window->toplevel != NULL) {
+        xdg_toplevel_destroy(window->toplevel);
+    }
     xdg_surface_destroy(window->xdg);
     wl_surface_destroy(window->surface);
     wl_list_remove(&window->link);
@@ -228,11 +308,76 @@ void window_draw(struct window *window, int width, int height) {
     assert(client_sync(window->client));
 }
 
-/* ---- pointer and drags ---- */
+/* ---- keyboard, pointer, and drags ---- */
+
+static void keyboard_keymap(void *data, struct wl_keyboard *keyboard, uint32_t format, int32_t fd, uint32_t size) {
+    (void)data;
+    (void)keyboard;
+    (void)format;
+    (void)size;
+    close(fd);
+}
+
+static void keyboard_enter(void *data, struct wl_keyboard *keyboard, uint32_t serial, struct wl_surface *surface,
+        struct wl_array *keys) {
+    struct client *client = data;
+    (void)keyboard;
+    (void)serial;
+    (void)surface;
+    (void)keys;
+    client->has_keyboard = true;
+}
+
+static void keyboard_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial, struct wl_surface *surface) {
+    struct client *client = data;
+    (void)keyboard;
+    (void)serial;
+    (void)surface;
+    client->has_keyboard = false;
+}
+
+static void keyboard_key(void *data, struct wl_keyboard *keyboard, uint32_t serial, uint32_t time, uint32_t key,
+        uint32_t state) {
+    struct client *client = data;
+    (void)keyboard;
+    (void)serial;
+    (void)time;
+    (void)key;
+    (void)state;
+    client->key_events += 1;
+}
+
+static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial, uint32_t depressed,
+        uint32_t latched, uint32_t locked, uint32_t group) {
+    (void)data;
+    (void)keyboard;
+    (void)serial;
+    (void)depressed;
+    (void)latched;
+    (void)locked;
+    (void)group;
+}
+
+static const struct wl_keyboard_listener keyboard_listener = {
+    .keymap = keyboard_keymap, .enter = keyboard_enter, .leave = keyboard_leave,
+    .key = keyboard_key, .modifiers = keyboard_modifiers
+};
+
+bool client_has_keyboard(const struct client *client) {
+    return client->has_keyboard;
+}
+
+bool client_has_pointer(const struct client *client) {
+    return client->has_pointer;
+}
+
+int client_key_events(const struct client *client) {
+    return client->key_events;
+}
 
 static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface,
         wl_fixed_t x, wl_fixed_t y) {
-    (void)data;
+    ((struct client *)data)->has_pointer = true;
     (void)pointer;
     (void)serial;
     (void)surface;
@@ -241,7 +386,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t seria
 }
 
 static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface) {
-    (void)data;
+    ((struct client *)data)->has_pointer = false;
     (void)pointer;
     (void)serial;
     (void)surface;
@@ -279,6 +424,57 @@ static const struct wl_pointer_listener pointer_listener = {
     .button = pointer_button, .axis = pointer_axis
 };
 
+static void touch_down(void *data, struct wl_touch *touch, uint32_t serial, uint32_t time,
+        struct wl_surface *surface, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    (void)touch;
+    (void)serial;
+    (void)time;
+    (void)surface;
+    (void)id;
+    (void)x;
+    (void)y;
+    ((struct client *)data)->touch_events += 1;
+}
+
+static void touch_up(void *data, struct wl_touch *touch, uint32_t serial, uint32_t time, int32_t id) {
+    (void)touch;
+    (void)serial;
+    (void)time;
+    (void)id;
+    ((struct client *)data)->touch_events += 1;
+}
+
+static void touch_motion(void *data, struct wl_touch *touch, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    (void)touch;
+    (void)time;
+    (void)id;
+    (void)x;
+    (void)y;
+    ((struct client *)data)->touch_events += 1;
+}
+
+static void touch_frame(void *data, struct wl_touch *touch) {
+    (void)data;
+    (void)touch;
+}
+
+static void touch_cancel(void *data, struct wl_touch *touch) {
+    (void)touch;
+    ((struct client *)data)->touch_cancels += 1;
+}
+
+static const struct wl_touch_listener touch_listener = {
+    .down = touch_down, .up = touch_up, .motion = touch_motion, .frame = touch_frame, .cancel = touch_cancel
+};
+
+int client_touch_events(const struct client *client) {
+    return client->touch_events;
+}
+
+int client_touch_cancels(const struct client *client) {
+    return client->touch_cancels;
+}
+
 static void source_target(void *data, struct wl_data_source *source, const char *mime) {
     (void)data;
     (void)source;
@@ -295,8 +491,10 @@ static void source_send(void *data, struct wl_data_source *source, const char *m
 static void end_drag(struct client *client) {
     if (client->drag_source != NULL) {
         wl_data_source_destroy(client->drag_source);
-        wl_surface_destroy(client->drag_icon);
         client->drag_source = NULL;
+    }
+    if (client->drag_icon != NULL) {
+        wl_surface_destroy(client->drag_icon);
         client->drag_icon = NULL;
     }
 }
@@ -379,15 +577,76 @@ uint32_t client_button_serial(const struct client *client) {
     return client->button_serial;
 }
 
-void client_drag(struct client *client, struct window *from, int width, int height, uint32_t color) {
-    assert(client->button_serial != 0 && client->drag_source == NULL);
-    client->drag_source = wl_data_device_manager_create_data_source(client->data_manager);
-    assert(wl_data_source_add_listener(client->drag_source, &source_listener, client) == 0);
-    wl_data_source_offer(client->drag_source, "text/plain");
+void client_drag(struct client *client, struct window *from, bool data, int width, int height, uint32_t color) {
+    assert(client->button_serial != 0 && client->drag_source == NULL && client->drag_icon == NULL);
+    if (data) {
+        client->drag_source = wl_data_device_manager_create_data_source(client->data_manager);
+        assert(wl_data_source_add_listener(client->drag_source, &source_listener, client) == 0);
+        wl_data_source_offer(client->drag_source, "text/plain");
+    }
     client->drag_icon = wl_compositor_create_surface(client->compositor);
     wl_data_device_start_drag(client->data_device, client->drag_source, from->surface, client->drag_icon,
         client->button_serial);
     fill(client, client->drag_icon, width, height, color);
+    assert(client_sync(client));
+}
+
+void client_end_drag(struct client *client) {
+    end_drag(client);
+    assert(client_sync(client));
+}
+
+/* ---- the lock ---- */
+
+static void lock_locked(void *data, struct ext_session_lock_v1 *lock) {
+    (void)lock;
+    ((struct client *)data)->locked = true;
+}
+
+static void lock_finished(void *data, struct ext_session_lock_v1 *lock) {
+    (void)data;
+    (void)lock;
+}
+
+static const struct ext_session_lock_v1_listener lock_listener = { .locked = lock_locked, .finished = lock_finished };
+
+static void cover_configure(void *data, struct ext_session_lock_surface_v1 *surface, uint32_t serial,
+        uint32_t width, uint32_t height) {
+    struct client *client = data;
+    ext_session_lock_surface_v1_ack_configure(surface, serial);
+    fill(client, client->cover, (int)width, (int)height, client->cover_color);
+}
+
+static const struct ext_session_lock_surface_v1_listener cover_listener = { .configure = cover_configure };
+
+void client_lock(struct client *client) {
+    assert(client->lock_manager != NULL && client->lock == NULL);
+    client->locked = false;
+    client->lock = ext_session_lock_manager_v1_lock(client->lock_manager);
+    assert(ext_session_lock_v1_add_listener(client->lock, &lock_listener, client) == 0);
+    assert(client_sync(client));
+}
+
+void client_cover(struct client *client, uint32_t color) {
+    client->cover_color = color;
+    client->cover = wl_compositor_create_surface(client->compositor);
+    client->lock_surface = ext_session_lock_v1_get_lock_surface(client->lock, client->cover, client->output);
+    assert(ext_session_lock_surface_v1_add_listener(client->lock_surface, &cover_listener, client) == 0);
+    /* Once every output shows it. Unlocking before that is an error. */
+    const int64_t deadline = now_ms() + 5000;
+    while (!client->locked) {
+        assert(now_ms() < deadline && client_sync(client));
+    }
+}
+
+void client_unlock(struct client *client) {
+    ext_session_lock_v1_unlock_and_destroy(client->lock);
+    client->lock = NULL;
+    if (client->cover != NULL) {
+        ext_session_lock_surface_v1_destroy(client->lock_surface);
+        wl_surface_destroy(client->cover);
+        client->cover = NULL;
+    }
     assert(client_sync(client));
 }
 
@@ -498,6 +757,8 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
         assert(xdg_wm_base_add_listener(client->wm_base, &wm_listener, NULL) == 0);
     } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+    } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
+        client->lock_manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
     } else if (strcmp(interface, zwlr_screencopy_manager_v1_interface.name) == 0) {
         client->screencopy = wl_registry_bind(registry, name, &zwlr_screencopy_manager_v1_interface, 1);
     }
@@ -530,6 +791,10 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
     if (client_sync(client) && client->seat != NULL) {
         client->pointer = wl_seat_get_pointer(client->seat);
         assert(wl_pointer_add_listener(client->pointer, &pointer_listener, client) == 0);
+        client->keyboard = wl_seat_get_keyboard(client->seat);
+        assert(wl_keyboard_add_listener(client->keyboard, &keyboard_listener, client) == 0);
+        client->touch = wl_seat_get_touch(client->seat);
+        assert(wl_touch_add_listener(client->touch, &touch_listener, client) == 0);
         if (client->data_manager != NULL) {
             client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
             assert(wl_data_device_add_listener(client->data_device, &device_listener, client) == 0);
@@ -556,6 +821,9 @@ void client_disconnect(struct client *client) {
     if (client->data_manager != NULL) wl_data_device_manager_destroy(client->data_manager);
     if (client->screencopy != NULL) zwlr_screencopy_manager_v1_destroy(client->screencopy);
     if (client->wm_base != NULL) xdg_wm_base_destroy(client->wm_base);
+    if (client->lock_manager != NULL) ext_session_lock_manager_v1_destroy(client->lock_manager);
+    if (client->touch != NULL) wl_touch_destroy(client->touch);
+    if (client->keyboard != NULL) wl_keyboard_destroy(client->keyboard);
     if (client->pointer != NULL) wl_pointer_destroy(client->pointer);
     if (client->seat != NULL) wl_seat_destroy(client->seat);
     if (client->output != NULL) wl_output_destroy(client->output);

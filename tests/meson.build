@@ -114,6 +114,7 @@ test('locked IME keyboard and pointer routing', test_input,
 # The compositor and its clients in one process: see tests/scene_session.h.
 scene_client = static_library('scene_client', 'scene_client.c',
   xdg_client_header, xdg_protocol_code, screencopy_client_header, screencopy_protocol_code,
+  session_lock_client_header, session_lock_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
 scene_session = static_library('scene_session', 'scene_session.c',
   c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
@@ -122,6 +123,9 @@ scene_dep = declare_dependency(link_with: [scene_client, scene_session],
 test_pointer_scene = executable('test_pointer_scene', 'test_pointer_scene.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('pointer on a changing scene', test_pointer_scene, timeout: 30)
+test_lock_input = executable('test_lock_input', 'test_lock_input.c',
+  dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('a lock takes the input from open menus and drags', test_lock_input, timeout: 30)
 
 capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
