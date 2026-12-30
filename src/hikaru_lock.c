@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
@@ -86,16 +85,13 @@ static void handle_locker_client_destroy(struct wl_listener *listener, void *dat
 
 /* No process can enter the locker's session from outside, so the session of
  * the process that connects says whether this is the locker, or a program it
- * started. It is asked now and not when the client wants the lock: that
- * process may be gone by then, and its pid another's. Giving the locker a
- * connection of its own (WAYLAND_SOCKET) would be simpler, but waylock 1.6
- * and 1.7 crash with it before they unlock (ADR 0029). */
+ * started. Giving the locker a connection of its own (WAYLAND_SOCKET) would
+ * be simpler, but waylock 1.6 and 1.7 crash with it before they unlock (ADR
+ * 0029). */
 static void handle_client_created(struct wl_listener *listener, void *data) {
     struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, client_created);
     struct wl_client *client = data;
-    pid_t pid = 0;
-    wl_client_get_credentials(client, &pid, NULL, NULL);
-    if (adapter->locker_pid <= 0 || pid <= 0 || getsid(pid) != adapter->locker_pid) {
+    if (adapter->locker_pid <= 0 || hikaru_shell_client_session(client) != adapter->locker_pid) {
         return;
     }
     forget_locker_client(adapter);
@@ -106,7 +102,7 @@ static void handle_client_created(struct wl_listener *listener, void *data) {
 
 /* Runs while the session is locked and has no lock client. */
 static void start_locker(struct hikaru_lock_adapter *adapter) {
-    if (adapter->processes == NULL || adapter->locker == NULL) {
+    if (adapter->shell->processes == NULL || adapter->locker == NULL) {
         return;
     }
     adapter->locker_starts += adapter->locker_starts < UINT_MAX ? 1 : 0;
@@ -126,7 +122,7 @@ static void start_locker(struct hikaru_lock_adapter *adapter) {
         if (adapter->locker_starts > 1 && adapter->locker_starts < 8) {
             fprintf(stderr, "Hikaru: starting %s again\n", adapter->locker);
         }
-        adapter->locker_pid = hikaru_process_start(adapter->processes, adapter->locker);
+        adapter->locker_pid = hikaru_process_start(adapter->shell->processes, adapter->locker);
     }
     adapter->locker_changed_ms = monotonic_ms();
     wl_event_source_timer_update(adapter->locker_timer, locker_pause(adapter));
@@ -137,7 +133,7 @@ static int handle_locker_timer(void *data) {
     if (adapter->shell->core->lock == HIKARU_LOCK_NORMAL || adapter->lock != NULL) {
         return 0;
     }
-    if (hikaru_process_running(adapter->processes, adapter->locker_pid)) {
+    if (hikaru_process_running(adapter->shell->processes, adapter->locker_pid)) {
         const int64_t left = adapter->locker_changed_ms + HIKARU_LOCKER_PATIENCE_MS - monotonic_ms();
         if (left > 0) {
             wl_event_source_timer_update(adapter->locker_timer, left < 500 ? (int)left : 500);
@@ -415,7 +411,7 @@ const char *hikaru_locker_missing(const char *locker) {
 }
 
 const char *hikaru_lock_missing_program(const struct hikaru_lock_adapter *adapter) {
-    return adapter->processes != NULL ? hikaru_locker_missing(adapter->locker) : "a locker";
+    return adapter->shell->processes != NULL ? hikaru_locker_missing(adapter->locker) : "a locker";
 }
 
 bool hikaru_lock_request(struct hikaru_lock_adapter *adapter, const char *reason) {
@@ -437,7 +433,7 @@ bool hikaru_lock_request(struct hikaru_lock_adapter *adapter, const char *reason
     }
     /* A client that began the lock may not call it off any more. */
     adapter->client_began = false;
-    if (adapter->lock == NULL && !hikaru_process_running(adapter->processes, adapter->locker_pid)) {
+    if (adapter->lock == NULL && !hikaru_process_running(adapter->shell->processes, adapter->locker_pid)) {
         start_locker(adapter);
     }
     return true;

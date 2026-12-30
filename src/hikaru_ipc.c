@@ -581,11 +581,13 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             (unsigned long long)scanout, outputs != NULL && outputs->failed);
     } else if (strcmp(command, "security") == 0) {
         APPEND("lock=%s locker=%d contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s"
-            " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d\nOK\n",
+            " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d capture=%s\nOK\n",
             lock_name(core->lock), shell != NULL && hikaru_lock_has_client(shell->lock),
             core->security.session_contents_exposed, core->security.capture_advertised,
             hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL),
-            core->idle.lock_after, core->idle.lock_limit, core->idle.inhibited);
+            core->idle.lock_after, core->idle.lock_limit, core->idle.inhibited,
+            core->security.capture == HIKARU_CAPTURE_ANY ? "any" :
+                core->security.capture == HIKARU_CAPTURE_COMMANDS ? "commands" : "off");
     } else if (strcmp(command, "lock") == 0) {
         const char *missing = shell != NULL && shell->lock != NULL && !hikaru_lock_has_client(shell->lock) ?
             hikaru_lock_missing_program(shell->lock) : NULL;

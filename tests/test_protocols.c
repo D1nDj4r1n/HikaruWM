@@ -765,14 +765,14 @@ int main(int argc, char **argv) {
     assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
     pump_ms(display, 200);
     assert(!client.idle_notified);
-    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=1\n"));
+    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=1 "));
     zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
     ext_idle_notification_v1_destroy(idle);
     assert(wl_display_roundtrip(display) >= 0);
     idle = ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
     assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
     wait_flag(display, &client.idle_notified);
-    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=0\n"));
+    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=0 "));
 
     struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
         zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(client.shortcuts, client.surface, client.seat);

@@ -146,7 +146,12 @@ static void spawn_command(struct hikaru_input_adapter *adapter, const struct hik
         argv[index] = (char *)command->argv[index];
     }
     argv[command->argc] = NULL;
-    hikaru_process_launch_argv(adapter->processes, argv, hikaru_shell_launch_token(adapter->shell));
+    const char *token = hikaru_shell_launch_token(adapter->shell);
+    if (command->capture) {
+        hikaru_process_launch_capture(adapter->processes, argv, token);
+    } else {
+        hikaru_process_launch_argv(adapter->processes, argv, token);
+    }
 }
 
 static void spawn_configured(struct hikaru_input_adapter *adapter, int command_index) {

@@ -46,11 +46,14 @@ static void probe_child(void) {
     }
     const int ready = atoi(getenv("HIKARU_TEST_READY_FD"));
     const int release = atoi(getenv("HIKARU_TEST_RELEASE_FD"));
-    /* The locker is alone in its session, everything else shares ours. */
+    /* The locker, and a program that may copy the screen, are each alone in
+     * a session. Everything else shares ours. */
     const char *locker = getenv("HIKARU_LOCKER");
-    assert(locker == NULL || strcmp(locker, "1") == 0);
-    assert((getsid(0) == getpid()) == (locker != NULL));
-    assert(write(ready, locker != NULL ? "l" : "r", 1) == 1);
+    const char *capture = getenv("HIKARU_CAPTURE");
+    assert(locker == NULL || (strcmp(locker, "1") == 0 && capture == NULL));
+    assert(capture == NULL || strcmp(capture, "1") == 0);
+    assert((getsid(0) == getpid()) == (locker != NULL || capture != NULL));
+    assert(write(ready, locker != NULL ? "l" : capture != NULL ? "c" : "r", 1) == 1);
     if (strcmp(getenv("HIKARU_TEST_HOLD"), "yes") == 0) {
         char byte;
         assert(read(release, &byte, 1) == 1);
@@ -66,21 +69,53 @@ static void test_available(void) {
     assert(!hikaru_process_available("") && !hikaru_process_available(NULL));
 }
 
-/* A locked session needs its locker however many programs still run. */
-static void test_locker_finds_room(struct hikaru_processes *processes, int ready) {
-    assert(processes->count == HIKARU_MAX_CHILDREN);
-    const pid_t locker = hikaru_process_start(processes, "hikaru-process-probe");
-    assert(locker > 0 && hikaru_process_running(processes, locker) && !hikaru_process_running(processes, -1));
-    int64_t deadline = now_ms() + 5000;
+static char next_answer(int ready) {
+    const int64_t deadline = now_ms() + 5000;
     char byte = 0;
     while (read(ready, &byte, 1) != 1) {
         assert(now_ms() < deadline && (errno == EAGAIN || errno == EINTR));
         pause_briefly();
     }
-    assert(byte == 'l' && getsid(locker) == locker);
+    return byte;
+}
+
+/* A program that may copy the screen is known by its session, and only while
+ * it runs. */
+static void test_capture_session(struct hikaru_processes *processes, int ready, int release) {
+    assert(processes->count == 0 && setenv("HIKARU_TEST_HOLD", "yes", 1) == 0);
+    char *probe[] = {"hikaru-process-probe", NULL};
+    assert(hikaru_process_launch_argv(processes, probe, NULL) && processes->count == 1);
+    const pid_t plain = processes->children[0].pid;
+    assert(next_answer(ready) == 'r');
+    assert(hikaru_process_launch_capture(processes, probe, "token") && processes->count == 2);
+    const pid_t capture = processes->children[1].pid;
+    assert(next_answer(ready) == 'c' && getsid(capture) == capture);
+    assert(hikaru_process_session_may_capture(processes, capture));
+    assert(!hikaru_process_session_may_capture(processes, plain));
+    assert(!hikaru_process_session_may_capture(processes, getsid(plain)));
+    assert(!hikaru_process_session_may_capture(processes, -1) && !hikaru_process_session_may_capture(processes, 0));
+    const pid_t locker = hikaru_process_start(processes, "hikaru-process-probe");
+    assert(next_answer(ready) == 'l' && !hikaru_process_session_may_capture(processes, locker));
+    assert(kill(capture, SIGKILL) == 0);
+    const int64_t deadline = now_ms() + 5000;
+    while (hikaru_process_session_may_capture(processes, capture)) {
+        assert(now_ms() < deadline);
+        pause_briefly();
+    }
+    assert(write(release, "xx", 2) == 2);
+    char *invalid[] = {"/bin/sh", NULL};
+    assert(!hikaru_process_launch_capture(processes, invalid, NULL));
+}
+
+/* A locked session needs its locker however many programs still run. */
+static void test_locker_finds_room(struct hikaru_processes *processes, int ready) {
+    assert(processes->count == HIKARU_MAX_CHILDREN);
+    const pid_t locker = hikaru_process_start(processes, "hikaru-process-probe");
+    assert(locker > 0 && hikaru_process_running(processes, locker) && !hikaru_process_running(processes, -1));
+    assert(next_answer(ready) == 'l' && getsid(locker) == locker);
     assert(!hikaru_process_spawn(processes, "hikaru-process-probe"));
     assert(kill(locker, SIGKILL) == 0);
-    deadline = now_ms() + 5000;
+    const int64_t deadline = now_ms() + 5000;
     while (hikaru_process_running(processes, locker)) {
         assert(now_ms() < deadline);
         pause_briefly();
@@ -165,6 +200,9 @@ int main(int argc, char **argv) {
     assert(waitpid(unrelated, &status, 0) == unrelated);
     assert(WIFEXITED(status) && WEXITSTATUS(status) == 23);
 
+    test_capture_session(&processes, ready[0], release[1]);
+    drain(loop, &processes);
+
     /* Full capacity consists of real live children. Spawn and the Wayland
      * loop remain responsive until the test explicitly releases them. */
     assert(setenv("HIKARU_TEST_HOLD", "yes", 1) == 0);
@@ -190,7 +228,7 @@ int main(int argc, char **argv) {
     assert(write(release[1], releases, sizeof(releases)) == sizeof(releases));
     drain(loop, &processes);
     assert(hikaru_process_spawn(&processes, "hikaru-process-probe"));
-    const pid_t survivor = processes.children[0];
+    const pid_t survivor = processes.children[0].pid;
     hikaru_processes_finish(&processes);
     assert(processes.count == 0 && processes.sigchld == NULL);
     assert(kill(survivor, 0) == 0 && !hikaru_process_spawn(&processes, "hikaru-process-probe"));

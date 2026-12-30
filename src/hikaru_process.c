@@ -21,11 +21,11 @@ static int reap_owned(int signal_number, void *data) {
     struct hikaru_processes *processes = data;
     (void)signal_number;
     for (size_t index = 0; index < processes->count;) {
-        const pid_t child = processes->children[index];
+        const pid_t child = processes->children[index].pid;
         const pid_t result = waitpid(child, NULL, WNOHANG);
         if (result == child || (result < 0 && errno == ECHILD)) {
             processes->children[index] = processes->children[--processes->count];
-            processes->children[processes->count] = 0;
+            processes->children[processes->count] = (struct hikaru_child){0};
         } else {
             /* EINTR is retried on the next dispatch/spawn, never as an
              * unbounded signal-driven loop in the compositor callback. */
@@ -61,11 +61,11 @@ static bool is_activation_variable(const char *entry) {
 }
 
 /* The compositor's environment, minus any activation token it inherited, plus
- * the launch token when there is one, and the mark of the locker. A stale
+ * the launch token when there is one, and the mark of its role. A stale
  * token must never reach a child: it would let that child take the keyboard.
  * Free the result with free(). */
-static char **child_environment(const char *activation_token, bool locker, char *activation, char *startup,
-        size_t size) {
+static char **child_environment(const char *activation_token, enum hikaru_child_role role, char *activation,
+        char *startup, size_t size) {
     size_t count = 0;
     while (environ[count] != NULL) {
         count += 1;
@@ -90,9 +90,9 @@ static char **child_environment(const char *activation_token, bool locker, char 
         envp[used++] = activation;
         envp[used++] = startup;
     }
-    if (locker) {
-        static char mark[] = "HIKARU_LOCKER=1";
-        envp[used++] = mark;
+    static char locker[] = "HIKARU_LOCKER=1", capture[] = "HIKARU_CAPTURE=1";
+    if (role != HIKARU_CHILD_PLAIN) {
+        envp[used++] = role == HIKARU_CHILD_LOCKER ? locker : capture;
     }
     envp[used] = NULL;
     return envp;
@@ -188,33 +188,34 @@ static int spawn_in_new_session(pid_t *child, const char *file, char *const argv
 }
 
 static bool spawn_recorded(struct hikaru_processes *processes, const char *file, char *const argv[],
-        bool search_path, const char *activation_token, bool locker) {
+        bool search_path, const char *activation_token, enum hikaru_child_role role) {
     reap_owned(SIGCHLD, processes);
-    if (processes->count >= HIKARU_MAX_CHILDREN + (locker ? HIKARU_RESERVED_CHILDREN : 0)) {
+    if (processes->count >= HIKARU_MAX_CHILDREN +
+            (role == HIKARU_CHILD_LOCKER ? HIKARU_RESERVED_CHILDREN : 0)) {
         fprintf(stderr, "Hikaru: child process capacity reached\n");
         return false;
     }
     char activation[160];
     char startup[160];
-    char **envp = child_environment(activation_token, locker, activation, startup, sizeof(activation));
+    char **envp = child_environment(activation_token, role, activation, startup, sizeof(activation));
     if (envp == NULL) {
         fprintf(stderr, "Hikaru: cannot prepare the environment for %s\n", file);
         return false;
     }
     pid_t child = -1;
-    const int result = locker ? spawn_in_new_session(&child, file, argv, envp) :
+    const int result = role != HIKARU_CHILD_PLAIN ? spawn_in_new_session(&child, file, argv, envp) :
         spawn_in_our_session(&child, file, argv, envp, search_path);
     free(envp);
     if (result != 0) {
         fprintf(stderr, "Hikaru: cannot launch %s (%s)\n", file, strerror(result));
         return false;
     }
-    processes->children[processes->count++] = child;
+    processes->children[processes->count++] = (struct hikaru_child){ .pid = child, .role = role };
     return true;
 }
 
 static bool launch_command(struct hikaru_processes *processes, const char *command,
-        const char *activation_token, bool locker) {
+        const char *activation_token, enum hikaru_child_role role) {
     if (processes == NULL || processes->sigchld == NULL || !token_is_basename(command)) {
         if (command != NULL && command[0] != '\0') {
             fprintf(stderr, "Hikaru: refused to launch an invalid command name\n");
@@ -222,12 +223,12 @@ static bool launch_command(struct hikaru_processes *processes, const char *comma
         return false;
     }
     char *arguments[] = {(char *)command, NULL};
-    return spawn_recorded(processes, command, arguments, true, activation_token, locker);
+    return spawn_recorded(processes, command, arguments, true, activation_token, role);
 }
 
 bool hikaru_process_launch(struct hikaru_processes *processes, const char *command,
         const char *activation_token) {
-    return launch_command(processes, command, activation_token, false);
+    return launch_command(processes, command, activation_token, HIKARU_CHILD_PLAIN);
 }
 
 bool hikaru_process_spawn(struct hikaru_processes *processes, const char *command) {
@@ -235,20 +236,30 @@ bool hikaru_process_spawn(struct hikaru_processes *processes, const char *comman
 }
 
 pid_t hikaru_process_start(struct hikaru_processes *processes, const char *command) {
-    return launch_command(processes, command, NULL, true) ? processes->children[processes->count - 1] : -1;
+    return launch_command(processes, command, NULL, HIKARU_CHILD_LOCKER) ?
+        processes->children[processes->count - 1].pid : -1;
 }
 
-bool hikaru_process_running(struct hikaru_processes *processes, pid_t pid) {
+static const struct hikaru_child *running_child(struct hikaru_processes *processes, pid_t pid) {
     if (processes == NULL || pid <= 0) {
-        return false;
+        return NULL;
     }
     reap_owned(SIGCHLD, processes);
     for (size_t index = 0; index < processes->count; ++index) {
-        if (processes->children[index] == pid) {
-            return true;
+        if (processes->children[index].pid == pid) {
+            return &processes->children[index];
         }
     }
-    return false;
+    return NULL;
+}
+
+bool hikaru_process_running(struct hikaru_processes *processes, pid_t pid) {
+    return running_child(processes, pid) != NULL;
+}
+
+bool hikaru_process_session_may_capture(struct hikaru_processes *processes, pid_t session) {
+    const struct hikaru_child *leader = running_child(processes, session);
+    return leader != NULL && leader->role == HIKARU_CHILD_CAPTURE;
 }
 
 bool hikaru_process_available(const char *command) {
@@ -260,8 +271,8 @@ bool hikaru_process_spawn_argv(struct hikaru_processes *processes, char *const a
     return hikaru_process_launch_argv(processes, argv, NULL);
 }
 
-bool hikaru_process_launch_argv(struct hikaru_processes *processes, char *const argv[],
-        const char *activation_token) {
+static bool launch_argv(struct hikaru_processes *processes, char *const argv[],
+        const char *activation_token, enum hikaru_child_role role) {
     if (processes == NULL || processes->sigchld == NULL || argv == NULL || !token_is_basename(argv[0])) {
         fprintf(stderr, "Hikaru: refused to launch an invalid command\n");
         return false;
@@ -276,7 +287,17 @@ bool hikaru_process_launch_argv(struct hikaru_processes *processes, char *const 
     if (argc < 1) {
         return false;
     }
-    return spawn_recorded(processes, argv[0], argv, true, activation_token, false);
+    return spawn_recorded(processes, argv[0], argv, true, activation_token, role);
+}
+
+bool hikaru_process_launch_argv(struct hikaru_processes *processes, char *const argv[],
+        const char *activation_token) {
+    return launch_argv(processes, argv, activation_token, HIKARU_CHILD_PLAIN);
+}
+
+bool hikaru_process_launch_capture(struct hikaru_processes *processes, char *const argv[],
+        const char *activation_token) {
+    return launch_argv(processes, argv, activation_token, HIKARU_CHILD_CAPTURE);
 }
 
 static bool path_is_absolute_executable(const char *path) {
@@ -304,7 +325,7 @@ bool hikaru_process_spawn_path(struct hikaru_processes *processes, const char *p
         return false;
     }
     char *arguments[] = {(char *)path, NULL};
-    return spawn_recorded(processes, path, arguments, false, NULL, false);
+    return spawn_recorded(processes, path, arguments, false, NULL, HIKARU_CHILD_PLAIN);
 }
 
 void hikaru_processes_finish(struct hikaru_processes *processes) {

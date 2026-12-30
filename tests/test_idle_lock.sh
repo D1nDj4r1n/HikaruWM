@@ -111,7 +111,7 @@ lifecycle)
     "$hikaru" --check | grep -q 'locks after 1 s without input$' || fail "--check does not say when it locks"
     start
     session_is 'lock=normal ' || fail "it starts unlocked"
-    session_is ' idle_lock=1 idle_lock_limit=10800 idle_inhibited=0$' || fail "security does not say when it locks"
+    session_is ' idle_lock=1 idle_lock_limit=10800 idle_inhibited=0 ' || fail "security does not say when it locks"
     within 40 session_is "$with_a_locker" || fail "a session without input did not lock"
     grep -q 'locking (no input for [0-9]* s)' "$root/log" || fail "the log does not say why"
     [ "$(starts)" = 1 ] || fail "one locker is enough"

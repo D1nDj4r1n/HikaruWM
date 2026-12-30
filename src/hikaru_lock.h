@@ -4,7 +4,6 @@
 #include "hikaru_logind.h"
 #include "hikaru_shell.h"
 
-struct hikaru_processes;
 struct wlr_surface;
 struct wlr_session_lock_manager_v1;
 struct wlr_session_lock_v1;
@@ -30,9 +29,9 @@ struct hikaru_lock_adapter {
      * and until then it takes the lock along when it goes. A lock Hikaru
      * began waits for nobody and ends only with an unlock. */
     bool client_began;
-    /* The program that asks for the password, set by the runtime. Without a
-     * process table (tests) only clients that come by themselves lock. */
-    struct hikaru_processes *processes;
+    /* The program that asks for the password, set by the runtime. Without it,
+     * or without the shell's process table (tests), only clients that come by
+     * themselves lock. */
     const char *locker;
     /* Also the id of the process session it runs in, alone. */
     pid_t locker_pid;

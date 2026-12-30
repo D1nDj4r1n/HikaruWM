@@ -111,6 +111,12 @@ test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 
 test('locked IME keyboard and pointer routing', test_input,
   args: ['--lock-isolation', test_runtime], timeout: 30)
 
+capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
+  c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
+test_capture = executable('test_capture', 'test_capture.c',
+  dependencies: hikaru_input_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('who may copy the screen', test_capture, args: [capture_probe], timeout: 30)
+
 test_lock = executable('test_lock', 'test_lock.c',
   session_lock_client_header,
   session_lock_protocol_code,

@@ -327,6 +327,15 @@ static int check_configuration(const char *file) {
     if (config.idle_lock > 0) {
         printf("%s: locks after %d s without input\n", path, config.idle_lock);
     }
+    printf(config.capture == HIKARU_CAPTURE_ANY ? "%s: every program may copy the screen" :
+        config.capture == HIKARU_CAPTURE_OFF ? "%s: no program may copy the screen" :
+        "%s: only these may copy the screen, started by their key:", path);
+    for (int index = 0; index < config.command_count; ++index) {
+        if (config.commands[index].capture) {
+            printf(" %s", config.commands[index].name);
+        }
+    }
+    putchar('\n');
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;
 }
@@ -450,12 +459,12 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.shell_initialized = true;
+    runtime.shell.processes = &runtime.processes;
     failure = "initializing session lock";
     if (!hikaru_lock_init(&runtime.lock, &runtime.shell)) {
         goto fail;
     }
     runtime.lock_initialized = true;
-    runtime.lock.processes = &runtime.processes;
     runtime.lock.locker = runtime.config.locker;
     runtime.shell.lock = &runtime.lock;
     hikaru_lock_note_input(&runtime.lock);

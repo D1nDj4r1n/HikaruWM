@@ -3,6 +3,7 @@
  */
 #include "hikaru_shell.h"
 #include "hikaru_lock.h"
+#include "hikaru_process.h"
 #include "hikaru_xwayland.h"
 
 #include <stdint.h>
@@ -10,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_color_management_v1.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
@@ -53,6 +55,8 @@ struct hikaru_client_binding {
     struct hikaru_shell_adapter *adapter;
     struct wl_client *client;
     int client_id;
+    bool capture_logged;
+    bool refusal_logged;
     struct wl_list link;
     struct wl_listener destroy;
 };
@@ -954,6 +958,9 @@ static void handle_new_client(struct wl_listener *listener, void *data) {
     wl_client_add_destroy_listener(client, &binding->destroy);
     wl_list_insert(adapter->clients.prev, &binding->link);
     fprintf(stderr, "Hikaru: client %d connected\n", client_id);
+    if (hikaru_process_session_may_capture(adapter->processes, hikaru_shell_client_session(client))) {
+        hikaru_state_grant_capture(adapter->core, client_id);
+    }
 }
 
 static void handle_subsurface_destroy(struct wl_listener *listener, void *data) {
@@ -1414,7 +1421,30 @@ static void handle_outputs_changed(struct wl_listener *listener, void *data) {
     reconcile_all(adapter);
 }
 
-static int client_id_for_wl_client(struct hikaru_shell_adapter *adapter, struct wl_client *wl_client) {
+pid_t hikaru_shell_client_session(struct wl_client *client) {
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    /* 0 is a process that this system cannot name, as in another container. */
+    return pid > 0 ? getsid(pid) : -1;
+}
+
+void hikaru_shell_log_capture(struct hikaru_shell_adapter *adapter, struct wl_client *client, bool copied) {
+    struct hikaru_client_binding *binding;
+    wl_list_for_each(binding, &adapter->clients, link) {
+        bool *logged = copied ? &binding->capture_logged : &binding->refusal_logged;
+        if (binding->client != client || *logged) {
+            continue;
+        }
+        *logged = true;
+        pid_t pid = 0;
+        wl_client_get_credentials(client, &pid, NULL, NULL);
+        fprintf(stderr, copied ? "Hikaru: client %d (process %ld) copied the screen\n" :
+            "Hikaru: client %d (process %ld) may not copy the screen; see capture in hikaru.conf\n",
+            binding->client_id, (long)pid);
+    }
+}
+
+int hikaru_shell_client_id(struct hikaru_shell_adapter *adapter, struct wl_client *wl_client) {
     if (wl_client == NULL) {
         return -1;
     }
@@ -1428,7 +1458,7 @@ static int client_id_for_wl_client(struct hikaru_shell_adapter *adapter, struct 
 }
 
 static int client_id_for_seat_client(struct hikaru_shell_adapter *adapter, struct wlr_seat_client *seat_client) {
-    return seat_client != NULL ? client_id_for_wl_client(adapter, seat_client->client) : -1;
+    return seat_client != NULL ? hikaru_shell_client_id(adapter, seat_client->client) : -1;
 }
 
 static bool seat_serial_issued(struct wlr_seat *seat, uint32_t serial) {
@@ -1473,7 +1503,7 @@ static bool authorize_selection(struct hikaru_shell_adapter *adapter, uint32_t s
     const bool xwayland_serial = seat_serial_issued_to_client(adapter->seat, xclient, serial);
     const bool issued = seat_serial_issued(adapter->seat, serial);
     if (xclient != NULL && (xwayland_serial || !issued)) {
-        *client_id = client_id_for_wl_client(adapter, xclient);
+        *client_id = hikaru_shell_client_id(adapter, xclient);
         *native = false;
         return *client_id >= 0;
     }
@@ -1482,7 +1512,7 @@ static bool authorize_selection(struct hikaru_shell_adapter *adapter, uint32_t s
 
 static void record_xwayland_primary_owner(struct hikaru_shell_adapter *adapter) {
     struct wl_client *xclient = hikaru_xwayland_wl_client(adapter->xwayland);
-    const int client_id = client_id_for_wl_client(adapter, xclient);
+    const int client_id = hikaru_shell_client_id(adapter, xclient);
     if (client_id < 0) {
         return;
     }

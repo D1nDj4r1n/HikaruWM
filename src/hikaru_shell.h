@@ -34,6 +34,8 @@ struct hikaru_shell_adapter {
     hikaru_state *core;
     struct hikaru_output_adapter *outputs;
     struct hikaru_lock_adapter *lock;
+    /* The programs Hikaru started. NULL without a runtime (tests). */
+    struct hikaru_processes *processes;
     struct hikaru_xwayland_adapter *xwayland;
     struct wl_display *display;
     struct wlr_compositor *compositor;
@@ -110,6 +112,13 @@ bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
     struct wlr_scene_tree *content);
 void hikaru_shell_release_managed(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
+/* Core's id of a client, or -1. */
+int hikaru_shell_client_id(struct hikaru_shell_adapter *adapter, struct wl_client *client);
+/* The process session that a new client connected from, or -1. Ask when it
+ * connects and not later: its process may be gone then, and the pid another's. */
+pid_t hikaru_shell_client_session(struct wl_client *client);
+/* Logs once per client that it copied the screen, or that it may not. */
+void hikaru_shell_log_capture(struct hikaru_shell_adapter *adapter, struct wl_client *client, bool copied);
 struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);

@@ -135,6 +135,14 @@ if has hikaru; then
     if reply=$(hikaru --check 2>&1); then
         ok "its configuration is valid"
         idle=$(printf '%s\n' "$reply" | sed -n 's/^.*: locks after \([0-9]*\) s without input$/\1/p')
+        capture=$(printf '%s\n' "$reply" | sed -n 's/^.*: \(.* may copy the screen.*\)$/\1/p')
+        case "$capture" in
+            "every program"*)
+                note "every program of yours may copy the screen: add \"capture screenshot\" to"
+                also "the file ~/.config/hikaru/hikaru.conf to leave that to the Print key"
+                ;;
+            ?*) ok "$capture" ;;
+        esac
     else
         lacks "its configuration is not valid: hikaru --check says"
         echo "$reply" | sed 's/^/           /'

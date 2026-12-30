@@ -86,6 +86,7 @@ case $1 in
     --version) echo "Hikaru 0.1.0" ;;
     --check) fact config && exit 1
         echo "/home/somebody/.config/hikaru/hikaru.conf: locks after $(fact idle) s without input" | grep -v "after  s"
+        echo "/home/somebody/.config/hikaru/hikaru.conf: $(fact capture)"
         echo "/home/somebody/.config/hikaru/hikaru.conf: OK" ;;
 esac
 EOF
@@ -121,6 +122,7 @@ complete_machine() {
         > "$HIKARU_TEST_FACTS/mounts"
     rm -f "$HIKARU_TEST_FACTS/config"
     echo 300 > "$HIKARU_TEST_FACTS/idle"
+    echo "only these may copy the screen, started by their key: screenshot" > "$HIKARU_TEST_FACTS/capture"
 }
 run() {
     status=0
@@ -139,6 +141,7 @@ says "UHD Graphics 630"
 silent "xHCI"
 says "a DRM driver is attached (i915): /dev/dri/card0"
 says "^OK .*locks after 300 s without input"
+says "^OK       only these may copy the screen, started by their key: screenshot"
 says "Nothing is missing"
 # It is made to be pasted: no name of a user or a home directory.
 silent "somebody"
@@ -211,6 +214,12 @@ rm "$HIKARU_TEST_FACTS/rc.hikaru_lock_enable"
 run
 [ "$status" = 0 ] || fail "an unlocked suspend is a note"
 says "it would sleep unlocked"
+complete_machine
+echo "every program may copy the screen" > "$HIKARU_TEST_FACTS/capture"
+run
+[ "$status" = 0 ] || fail "an open screen copy is a note"
+says "^NOTE .*every program of yours may copy the screen"
+says "capture screenshot"
 complete_machine
 rm "$HIKARU_TEST_FACTS/idle"
 run

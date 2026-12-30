@@ -230,7 +230,7 @@ static void test_locker_dies_while_locking(struct wl_display *display, struct hi
     assert(lock->locker_pid != first && lock->locked_event_sent && !all_surfaces_mapped(lock, 2));
     assert(write(release_fd, "x", 1) == 1);
     deadline = now_ms() + 3000;
-    while (core->lock != HIKARU_LOCK_NORMAL || lock->processes->count > 0) {
+    while (core->lock != HIKARU_LOCK_NORMAL || lock->shell->processes->count > 0) {
         assert(now_ms() < deadline);
         pump(display);
     }
@@ -369,13 +369,13 @@ int main(int argc, char **argv) {
     assert(hikaru_processes_init(&processes, wl_display_get_event_loop(display)));
     int locker_release[2];
     install_locker(directory, argv[1], "hikaru-test-locker", locker_release);
-    lock.processes = &processes;
+    shell.processes = &processes;
     lock.locker = "hikaru-test-locker";
     test_locker_dies_while_locking(display, &lock, &outputs, &hold, left, argv[1], false, locker_release[1]);
     test_locker_dies_while_locking(display, &lock, &outputs, &hold, left, argv[1], true, locker_release[1]);
     close(locker_release[0]);
     close(locker_release[1]);
-    lock.processes = NULL;
+    shell.processes = NULL;
     lock.locker = NULL;
     hikaru_processes_finish(&processes);
     char locker_path[256];
