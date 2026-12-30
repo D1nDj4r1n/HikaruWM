@@ -130,6 +130,9 @@ Its programs cannot draw outside their frames, copy the screen, lock the
 session, or take the keyboard by themselves.
 The frame shows where a window is from.
 It is no protection; that is the work of the jail.
+It has a clipboard of its own; see
+.B clipboard\-take
+below.
 .I name
 has up to 31 letters, digits, and
 .BR . ", " _ ", " \- ;
@@ -223,6 +226,14 @@ in resize and move mode
 .BR h / j / k / l
 act until
 .BR Escape .
+.TP
+.BR clipboard\-take ", " clipboard\-give
+Take the text that was copied in the window in focus, and give it to the
+clipboard of the window in focus then.
+Each
+.B jail
+has a clipboard of its own, and this is the only way from one to another.
+The samples bind Super+Ctrl+c and Super+Ctrl+v.
 .TP
 .BR overview ", " scratchpad
 Enter overview mode; toggle the scratchpad window.

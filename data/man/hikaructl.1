@@ -54,8 +54,19 @@ Print the version and exit.
 .SH INSPECTION COMMANDS
 .TP
 .B state
-Lock phase, input mode, and the number of clients, views, outputs,
-workspaces, sheets, groups and marks.
+Lock phase, input mode, the number of clients, views, outputs, workspaces,
+sheets, groups and marks, and the clients whose copy and whose marked text can be
+pasted in the window in focus (\-1: nothing, \-2: a text that Hikaru has).
+Last the text that is on its way from one clipboard to another
+.RB ( clipboard\-take
+in
+.BR hikaru.conf (5)):
+.BR carry =none,
+.BR taking ,
+.BR taken ,
+or
+.BR given ,
+its length, and the jail it is from with its color, empty for this system.
 .TP
 .B outputs
 Each output: identifier, name, mode, scale, workspace, layout position,

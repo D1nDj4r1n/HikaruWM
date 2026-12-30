@@ -54,7 +54,7 @@ programs have windows, too, on the same screen, and two things were missing.
 - One session has the sockets at a time. A reload opens and closes them;
   clients that are connected stay.
 - **A client from a jail sees a list of protocols and nothing else:** windows,
-  menus, input while in focus, the clipboard, pictures, scaling, idle
+  menus, input while in focus, a clipboard, pictures, scaling, idle
   inhibition. Not on it are layer-shell, the session lock, screencopy, input
   methods, output management and power, gamma, shortcut inhibition, and idle
   notification. What Hikaru offers in the future is hidden until somebody puts
@@ -111,9 +111,9 @@ programs have windows, too, on the same screen, and two things were missing.
 
 A window in a jail still can:
 
-- **read the clipboard while it has the focus,** and put something there. It can
-  also read what is dragged across it, before it is dropped. That is how
-  Wayland works for every window.
+- ~~read the clipboard while it has the focus,~~ until
+  [ADR 0032](0032-A-CLIPBOARD-FOR-EACH-JAIL.md) of the same day: each jail has a
+  clipboard of its own now, and what is dragged stays in its place;
 - see your monitors with model and serial number, in the names of the outputs;
 - hold off the lock of an idle session while it is in sight, up to
   `idle-lock-limit`;

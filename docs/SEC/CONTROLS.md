@@ -31,7 +31,7 @@ exposure.
 | Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; with `capture` naming commands, for everybody but these, started by their key ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)); `capture_advertised` stays false; sandboxed clients cannot bind it | `any` without the line; the samples name `screenshot`. Not a wall against programs of the same user, see below. Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
 | Jails, guests, containers | A socket for each, alone in a directory for mounting; its clients see a list of protocols, their windows have a frame, and the control socket refuses them ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)) | The frame is a hint, not a boundary; the clipboard is shared with the window in focus; see below |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
-| Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
+| Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked. This system and each jail have their own; only two keys carry a text across ([ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md)) | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; a program outside jails can still take the keyboard and read the clipboard of this system |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
 | xdg-activation | `FOCUS_VIEW` only while lock is NORMAL and the token names this seat. `terminal`, `exec`, and `hikaructl action terminal` mint one seat token for the child (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`); wlroots expires it unused | A NULL seat sets urgent and does not move keyboard focus. Autostart and the locker get no token, and no child keeps a token the compositor inherited. A launched program may hand its token to another client. Not a user-consent prompt |
 | XWayland | Optional, lazy, fail-soft; inherited DISPLAY unset until the reserved XWayland display is published; arrangement/move/resize refused while locked; selection bridge is XWM plus Core owner IDs | Headless xeyes/xterm map/teardown; xclip UTF-8 both ways requires an XWayland surface focused (wlroots); interactive X11 unvalidated |
@@ -154,7 +154,8 @@ What a program gets that has only the socket of its jail:
 | --- | --- |
 | open windows and menus, inside their frames | draw anywhere else: no layer-shell, no large cursor, no picture with a drag |
 | have the keys and the pointer while the user has its window in focus | take the focus from another window, see keys as an input method, turn off Hikaru's keys, or hold the pointer after the focus has moved on |
-| read and set the clipboard while in focus, and read what is dragged across its window, also without a drop | copy the screen, whatever `capture` says |
+| read and set the clipboard of its jail while in focus, and there find what the user has given it, before any paste | see that something was copied or dragged elsewhere, or read it |
+| draw what the user sees in its windows | copy the screen, whatever `capture` says |
 | see the outputs, with the model and serial number of each monitor | change them, turn them off, or set their colors |
 | hold off the idle lock while in sight, up to `idle-lock-limit` | lock the session, unlock it, or learn that nobody is there |
 | fill half of Hikaru's tables | keep the locker from connecting |
@@ -167,7 +168,9 @@ What this does not hold off:
 - Memory, open files, and time: only numbers of clients, surfaces, and windows
   are limited. A session that a jail has worn out this way is left through
   another console.
-- A person who does not look at the frame.
+- A person who does not look at the frame, or at what they paste. A text out of
+  a jail has no control characters any more, but may have lines, and may differ
+  from what the window showed. The bar shows its length before it is given.
 
 On FreeBSD the kernel's word on where a process runs counts before the socket
 (`src/hikaru_peer.c`). With `security.bsd.see_jail_proc=0` it says nothing, and

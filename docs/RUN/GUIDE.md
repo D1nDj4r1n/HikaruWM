@@ -243,6 +243,20 @@ on that monitor, and `hikaru-outputs set NAME ...` changes it (CONFIGURATION.md
 | Super+Shift+c | reload the configuration file |
 | Super+Shift+Escape | leave Hikaru |
 
+### 4.6 Copy and paste
+
+Ctrl+C and Ctrl+V are the program's own (Ctrl+Shift+C and Ctrl+Shift+V in a
+terminal). In a terminal, `wl-copy` and `wl-paste` do the same for scripts, and
+Neovim uses them for its `+` register.
+
+Windows from a jail (section 7.17 of [CONFIGURATION.md](CONFIGURATION.md)) have a
+clipboard of their own for each jail. Two more keys carry a text across:
+
+| Keys | What happens |
+| --- | --- |
+| Super+Ctrl+c | take the text that you have just copied in this window |
+| Super+Ctrl+v | give it to the clipboard of this window; then paste as usual |
+
 ## 5. Layouts and floating windows
 
 Each sheet has a layout. Super+c (or Super+space) switches to the next one in

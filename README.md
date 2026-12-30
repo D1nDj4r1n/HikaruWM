@@ -41,7 +41,9 @@ real locker, suspend/resume, or battery behavior.
 - Session lock that holds without its locker, also after a time without input
   (`idle-lock`); the locker speaks `ext-session-lock-v1`
 - A colored frame and a restricted Wayland socket for each jail, guest, or
-  container that opens windows ([ADR 0031](docs/ADR/0031-WINDOWS-FROM-JAILS.md))
+  container that opens windows ([ADR 0031](docs/ADR/0031-WINDOWS-FROM-JAILS.md)),
+  with a clipboard of its own and two keys that carry text across
+  ([ADR 0032](docs/ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md))
 - A local Unix socket and the `hikaructl` client
 - Optional XWayland, compiled only when wlroots provides it
 

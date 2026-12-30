@@ -223,6 +223,7 @@ destructor on an object that was never created.
 | How does lock hide clients? | `hikaru_state_set_lock`, then the shell reconcile |
 | When does an idle session lock? | `hikaru_state_idle_lock_delay`, asked by `handle_idle_timer` in `hikaru_lock.c` |
 | Who may unlock? | `handle_new_lock` and `handle_client_created` in `hikaru_lock.c` |
+| What can be pasted in this window? | `hikaru_shell_enter_keyboard` and `offer` in `hikaru_clipboard.c` |
 | Which jail is a window from? | `handle_new_client` in `hikaru_shell.c` asks `hikaru_peer.c`; `hikaru_state_view_jail` |
 | What may a jail see and do? | `jail_may_see` in `hikaru_shell.c`, `hikaru_state_view_may_take_focus` in Core |
 | Who may copy the screen? | `hikaru_state_may_capture`; the grant is given in `handle_new_client` in `hikaru_shell.c` |

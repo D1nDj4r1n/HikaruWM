@@ -103,24 +103,54 @@ acknowledged. Overview mode grids non-hidden views on the focused workspace.
 
 ## Clipboard and primary selection
 
-Clipboard and primary selection ownership live in Core as client IDs, never as
-payloads. `wl_data_device` and `zwp_primary_selection_device_v1` set-selection
+This system and each jail have a clipboard and a primary selection of their own
+([ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md)). Core has a table of
+places, by the label of their clients, with the owner of each: a client ID, or
+`KEPT` for a text that Hikaru has itself. It never has payloads.
+`src/hikaru_clipboard.c` has the offers. The seat gets a stand-in
+(`struct stand_in`) for the one of the place where the keyboard is, and
+`hikaru_shell_enter_keyboard` exchanges them when the keyboard goes to another
+place: first nothing, then the keyboard, then the new ones. It goes by the
+focused surface. The focused client of wlroots is NULL as long as a program has
+no seat, and set by wlroots itself later.
+
+`wl_data_device` and `zwp_primary_selection_device_v1` set-selection
 requests must come from the focused seat client with a valid serial while the
 session is NORMAL. XWayland is the exception: wlroots XWM may take ownership
 for a connected XWayland client without native view focus, still refused while
 lock is not NORMAL. Unfocused native clients cannot take ownership. Clearing
 the source, or disconnecting the owner, resets the Core owner. `hikaructl state`
-reports `selection=` and `primary=`. Hikaru is not a clipboard manager.
+reports `selection=` and `primary=` for the place of the window in focus (`-1`:
+nothing, `-2`: a text that Hikaru has). Hikaru is not a clipboard manager.
+
+`clipboard-take` and `clipboard-give` carry a text from one place to another.
+Core has the phase (`struct hikaru_carry`: none, taking, taken, given), the two
+places, and the length; `follow_carry` in the adapter does what it says. The
+target of both actions is the client that has the keyboard, which the input
+adapter fills in, so a layer-shell menu counts as well. `state` has `carry=`,
+`carry_length=`, `carry_from=`, and `carry_from_color=`.
+
+`src/hikaru_text.c` moves a text between Hikaru and another program with the
+event loop: a receiver with a deadline and a limit, and senders that write as
+fast as the other side reads.
+
 wlroots 0.20 XWM requires an XWayland surface focused to read or write X11
 selections; Wayland offers are delivered to the keyboard-focused client.
 Pointer drags require a valid pointer or touch grab serial; they are refused
-while locked (the source is destroyed). An in-progress drag is cancelled when
+while locked (the source is destroyed). Over a surface of another place than
+the drag is from the pointer has no focus (`hikaru_shell_pointer_withheld`). An in-progress drag is cancelled when
 Core enters a lock phase. A live input protocol test transfers UTF-8 from
 `start_drag` through `enter`/`drop`/`receive`, then proves an active drag is
 cancelled on `ext-session-lock-v1` lock and a later `start_drag` while locked
 is cancelled. A live XWayland clipboard test copies UTF-8 both ways through
 xclip while xeyes holds X11 focus, then restores native focus for `receive()`.
-See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
+See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md). The source of
+an X11 program is on the seat as it is, because the XWM knows it by its
+implementation. It ends when it leaves the seat, so `keep_x11_text` asks for its
+text first.
+
+`wl-copy` and `wl-paste` open a window to get the keyboard
+([ADR 0010](../ADR/0010-SESSION-POLICIES.md#amendment-wl-copy-and-wl-paste-2026-12-30)).
 
 ## Input and text
 

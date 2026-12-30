@@ -59,6 +59,12 @@ them. The list is `jail_may_see` in `src/hikaru_shell.c`. A protocol that is new
 here is hidden from jails, and `tests/test_jail.c` fails when one is on the
 list that it does not know.
 
+Both selections and drags are separate for each jail and for this system
+([ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md)); `tests/test_clipboard.c` has
+the protocol side. `ext-data-control-v1` and `wlr-data-control-unstable-v1` are
+not offered to anybody: they give a program the clipboard at any time, without
+the keyboard.
+
 No staging protocol is enabled by assumption. Additions must specify actual
 versions, authorization, lifecycle, compatibility, tests, and failure behavior
 before changing this matrix. See [current evidence](../STATUS/GATES.md).

@@ -164,6 +164,8 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Every window has the same border width; only the focused one has the focused color
 - [ ] The bar is not over a fullscreen film, and a maximized Firefox has its tabs below the bar
 - [ ] A window from a jail with a socket of its own has its frame on the GPU, also fullscreen, and so have its menus
+- [ ] A password copied on the host cannot be pasted in a window from a jail; after Super+Ctrl+c there and Super+Ctrl+v here it can, and the bar shows it in between
+- [ ] In Neovim, `"+yy` and `"+p` work with `wl-clipboard`, in tmux as well, and the keyboard is back at once
 - [ ] Super+r paints the focused border with the urgent color and Escape clears it
 - [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
 - [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view

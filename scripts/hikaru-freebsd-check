@@ -158,6 +158,12 @@ EOF
         elif [ "$jails" -gt 0 ]; then
             ok "all $jails jails named in the configuration have their socket"
         fi
+        case "$reply" in
+            *"bind clipboard-take and clipboard-give"*)
+                note "no keys carry a text between the clipboards of jails: add clipboard-take and"
+                also "clipboard-give to the bind lines, docs/RUN/CONFIGURATION.md 7.18"
+                ;;
+        esac
     else
         lacks "its configuration is not valid: hikaru --check says"
         echo "$reply" | sed 's/^/           /'

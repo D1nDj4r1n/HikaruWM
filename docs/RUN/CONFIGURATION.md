@@ -531,7 +531,8 @@ Hikaru's own drawings, not a font:
   under them when they have windows, and white with a line under them when
   another monitor shows them. A ghost with a number counts the windows
   hidden in the scratchpad (white while one is shown). A red square shows
-  the mode (move, resize, ...) while one is active;
+  the mode (move, resize, ...) while one is active. A clipboard with an arrow
+  is a text on its way to another clipboard (7.18);
 - centre: the window you type in, its program's icon and its title, with
   light falling through blinds across it and a short red line under it,
   and a mark when it floats, is maximized, or is fullscreen;
@@ -635,8 +636,36 @@ the screen, lock the session, or take the keyboard by itself. A frame in the
 red of a window that wants attention is one from a jail that has no line here.
 
 The frame tells you where a window is from. **It is no protection**: that is the
-jail's work. And a window from a jail reads the clipboard while it has the
-focus, like every other ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)).
+jail's work ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)).
+
+### 7.18 A clipboard for each jail
+
+```text
+bind Super+Ctrl+c clipboard-take
+bind Super+Ctrl+v clipboard-give
+```
+
+What you copy in a window can be pasted in windows of the same place: this
+system, or one jail. The same goes for text that you mark and paste with the
+middle button, and for what you drag.
+
+`clipboard-take` takes the text that was copied in the window in focus,
+`clipboard-give` puts it into the clipboard of the window in focus then. So from
+one place to another it is Ctrl+C, Super+Ctrl+C, the other window, Super+Ctrl+V,
+Ctrl+V. In between, hikaru-bar shows a clipboard with the name of the jail (none
+for this system) and the number of characters. Compare it with what you copied:
+a program can put something else there than its window shows.
+
+- Only text goes across, up to 1 MiB, and without control characters. When there
+  is none, or the program does not answer within three seconds, the bar shows
+  nothing and the log says why.
+- It can be given once. Taking again replaces it, and locking forgets it.
+- What a jail was given, its programs can read whenever they have the keyboard,
+  until you copy something else there.
+- Without a `jail` line there is one clipboard, and the keys do nothing.
+
+`hikaru --check` warns when there is a `jail` line and one of the two keys is
+missing. More in [ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md).
 
 ## 8. A complete small file
 

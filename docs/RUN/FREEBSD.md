@@ -248,9 +248,26 @@ What to leave alone:
 - `/dev/dri` in a jail is a choice: programs draw faster, and the jail reaches
   the GPU driver in the kernel. Without it they draw in software.
 
-A window from a jail can still read the clipboard while it has the focus,
-and put something there, and it sees what you drag across it. So copy a
-password only when you are about to paste it. The rest of what is left open is in
+**Copy and paste.** Each jail has a clipboard of its own, and what you drag stays
+in its place. To carry a text from one to another, also from or to the host:
+
+1. Copy as usual (Ctrl+C), then press **Super+Ctrl+C** in the same window. The
+   bar shows a clipboard with the name of the jail and the number of characters.
+2. Go to the other window, press **Super+Ctrl+V**, and paste as usual (Ctrl+V).
+
+With `bind` lines of your own, add these two, or nothing gets across:
+
+```text
+bind Super+Ctrl+c clipboard-take
+bind Super+Ctrl+v clipboard-give
+```
+
+What you give to a jail, its programs can read from then on, pasted or not. What
+you take out of one is the word of that jail: look at a command before you press
+Return. Pictures and files do not cross; mount a directory for those
+([ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md)).
+
+What else a window from a jail can and cannot do is in
 [CONTROLS.md](../SEC/CONTROLS.md#windows-from-jails).
 
 ### Windows from a bhyve guest
@@ -267,7 +284,8 @@ WAYLAND_DISPLAY=$guest wlvncc GUEST
 ```
 
 The viewer has to be a Wayland program, as `wlvncc` is; an X11 one goes around
-the socket. Single windows of a guest could come through `waypipe`. It is in the
+the socket. Started this way it also has the clipboard of that name, and passes
+only that on to the guest. Single windows of a guest could come through `waypipe`. It is in the
 ports tree without a package for FreeBSD 14 and 15 (December 2026), and has not
 been tried with Hikaru.
 

@@ -228,6 +228,12 @@ echo "/home/somebody/s/other on /jails/other/hikaru (nullfs, local, read-only)" 
 run
 says "^OK       all 2 jails named in the configuration have their socket"
 silent "secret"
+silent "clipboard"
+echo "x: warning: each jail has a clipboard of its own, and no keys carry text to the others;" \
+    "bind clipboard-take and clipboard-give" >> "$HIKARU_TEST_FACTS/jails"
+run
+[ "$status" = 0 ] || fail "keys that are missing are a note"
+says "^NOTE     no keys carry a text between the clipboards of jails"
 rm "$HIKARU_TEST_FACTS/jails"
 complete_machine
 echo "every program may copy the screen" > "$HIKARU_TEST_FACTS/capture"
