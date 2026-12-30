@@ -57,12 +57,27 @@ static void record_vt(void *data, unsigned int vt) {
     runtime->last_vt = (int)vt;
 }
 
-static void press(struct test_runtime *runtime, uint32_t keycode, bool pressed) {
+static void press_on(struct test_runtime *runtime, int keyboard, uint32_t keycode, bool pressed) {
     struct wlr_keyboard_key_event event = {
         .time_msec = 10, .keycode = keycode, .update_state = true,
         .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
     };
-    wlr_keyboard_notify_key(&runtime->keyboards[0], &event);
+    wlr_keyboard_notify_key(&runtime->keyboards[keyboard], &event);
+}
+
+static void press(struct test_runtime *runtime, uint32_t keycode, bool pressed) {
+    press_on(runtime, 0, keycode, pressed);
+}
+
+static void find_keyboard(struct test_runtime *runtime, struct wlr_backend *backend, int keyboard) {
+    wlr_keyboard_init(&runtime->keyboards[keyboard], &keyboard_impl, "Hikaru test keyboard");
+    runtime->keyboard_alive[keyboard] = true;
+    wl_signal_emit_mutable(&backend->events.new_input, &runtime->keyboards[keyboard].base);
+}
+
+static void lose_keyboard(struct test_runtime *runtime, int keyboard) {
+    wlr_keyboard_finish(&runtime->keyboards[keyboard]);
+    runtime->keyboard_alive[keyboard] = false;
 }
 
 /* Ctrl+Alt+F1..F12 asks for a console when there is a seat to ask. Without
@@ -92,6 +107,69 @@ static void test_virtual_terminal_keys(struct test_runtime *runtime) {
     press(runtime, KEY_F1, true);
     press(runtime, KEY_F1, false);
     assert(runtime->vt_requests == 12);
+    assert(runtime->core.input.pressed_key_count == 0);
+    runtime->vt_requests = 0;
+    runtime->last_vt = 0;
+}
+
+/* A keyboard goes with Ctrl and Alt held: all of them do when Ctrl+Alt+F2
+ * gives the seat away, one does when its plug is pulled. What it held is up
+ * then, for the session and for the keyboards that stay. Else the first
+ * letters typed after the return are Ctrl+Alt with a letter, and a lock
+ * screen refuses the right password. */
+static void test_modifiers_leave_with_their_keyboard(struct test_runtime *runtime, struct wlr_backend *backend) {
+    struct wlr_keyboard *group = &runtime->input.keyboards->keyboard;
+    /* One of two goes, while the other holds Shift. */
+    press_on(runtime, 1, KEY_LEFTSHIFT, true);
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    assert(wlr_keyboard_get_modifiers(group) == (WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT));
+    lose_keyboard(runtime, 0);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_SHIFT);
+    press_on(runtime, 1, KEY_LEFTSHIFT, false);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    /* The one that stayed had been told of Ctrl and Alt; it does not bring
+     * them back. */
+    press_on(runtime, 1, KEY_LEFTSHIFT, true);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_SHIFT);
+    press_on(runtime, 1, KEY_LEFTSHIFT, false);
+    find_keyboard(runtime, backend, 0);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+
+    /* All go with the seat, and come back with nothing held. */
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    press(runtime, KEY_F2, true);
+    lose_keyboard(runtime, 0);
+    lose_keyboard(runtime, 1);
+    assert(runtime->core.input.pressed_key_count == 0 && !runtime->input.consumed_keys[KEY_F2]);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    find_keyboard(runtime, backend, 0);
+    find_keyboard(runtime, backend, 1);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    /* Held modifiers work as before. */
+    press(runtime, KEY_LEFTCTRL, true);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_CTRL);
+    press(runtime, KEY_LEFTCTRL, false);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+
+    /* Caps Lock is no held key: it stays on, and each keyboard that comes
+     * knows, so its light is right. */
+    press(runtime, KEY_CAPSLOCK, true);
+    press(runtime, KEY_CAPSLOCK, false);
+    lose_keyboard(runtime, 0);
+    lose_keyboard(runtime, 1);
+    find_keyboard(runtime, backend, 0);
+    find_keyboard(runtime, backend, 1);
+    assert(group->modifiers.locked == WLR_MODIFIER_CAPS && wlr_keyboard_get_modifiers(group) == 0);
+    assert(runtime->keyboards[1].modifiers.locked == WLR_MODIFIER_CAPS);
+    assert(runtime->keyboards[1].leds & WLR_LED_CAPS_LOCK);
+    press(runtime, KEY_LEFTSHIFT, true);
+    press(runtime, KEY_LEFTSHIFT, false);
+    assert(group->modifiers.locked == WLR_MODIFIER_CAPS);
+    press(runtime, KEY_CAPSLOCK, true);
+    press(runtime, KEY_CAPSLOCK, false);
+    assert(group->modifiers.locked == 0 && wlr_keyboard_get_modifiers(group) == 0);
     assert(runtime->core.input.pressed_key_count == 0);
     runtime->vt_requests = 0;
     runtime->last_vt = 0;
@@ -370,12 +448,11 @@ int main(int argc, char **argv) {
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {
-        wlr_keyboard_init(&runtime.keyboards[index], &keyboard_impl, "Hikaru test keyboard");
-        runtime.keyboard_alive[index] = true;
-        wl_signal_emit_mutable(&backend->events.new_input, &runtime.keyboards[index].base);
+        find_keyboard(&runtime, backend, index);
     }
     test_repeat_without_keymap_reset(&runtime);
     test_virtual_terminal_keys(&runtime);
+    test_modifiers_leave_with_their_keyboard(&runtime, backend);
     wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
     runtime.pointer_alive = true;
     wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);

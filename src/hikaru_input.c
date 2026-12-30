@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/libinput.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
@@ -238,6 +239,12 @@ static void handle_key(struct wl_listener *listener, void *data) {
     if (event->keycode >= 768) {
         return;
     }
+    if (!event->update_state) {
+        /* The keyboard that held this key is gone. wlroots leaves the xkb
+         * state of the group to us then: settle_modifiers. */
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, event->keycode + 8,
+            event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? XKB_KEY_DOWN : XKB_KEY_UP);
+    }
     notify_idle(adapter);
     const bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
     if (!pressed && adapter->consumed_keys[event->keycode]) {
@@ -302,6 +309,7 @@ static void handle_keyboard_leave(struct wl_listener *listener, void *data) {
     uint32_t *keycode;
     wl_array_for_each(keycode, keys) {
         if (*keycode >= 768) continue;
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, *keycode + 8, XKB_KEY_UP);
         if (adapter->forwarded_keys[*keycode]) {
             wlr_seat_keyboard_notify_key(adapter->shell->seat, event_time(), *keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
         }
@@ -316,8 +324,32 @@ static void handle_keyboard_enter(struct wl_listener *listener, void *data) {
     struct wl_array *keys = data;
     uint32_t *keycode;
     wl_array_for_each(keycode, keys) {
-        if (*keycode < 768) hikaru_state_input_key(adapter->shell->core, *keycode, true);
+        if (*keycode >= 768) continue;
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, *keycode + 8, XKB_KEY_DOWN);
+        hikaru_state_input_key(adapter->shell->core, *keycode, true);
     }
+}
+
+/* After a keyboard came or went, for the group's own state and for each of
+ * its keyboards, whose next modifier the group copies together with what that
+ * keyboard believes of the others. wlroots 0.20 keeps the group's list of
+ * pressed keys right in that case, but not its xkb state: Ctrl and Alt, held
+ * to leave for another console, would stay down after the return. A lock such
+ * as Caps Lock is no held key; it stays, and a new keyboard learns of it. */
+static void settle_modifiers(struct hikaru_input_adapter *adapter) {
+    struct wlr_keyboard *group = &adapter->keyboards->keyboard;
+    const xkb_mod_mask_t depressed = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_DEPRESSED);
+    const xkb_mod_mask_t latched = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_LATCHED);
+    const xkb_mod_mask_t locked = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_LOCKED);
+    const xkb_layout_index_t layout = xkb_state_serialize_layout(group->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
+            wlr_keyboard_notify_modifiers(wlr_keyboard_from_input_device(binding->device),
+                depressed, latched, locked, layout);
+        }
+    }
+    wlr_keyboard_notify_modifiers(group, depressed, latched, locked, layout);
 }
 
 struct surface_location {
@@ -1108,9 +1140,11 @@ static void release_device(struct hikaru_input_binding *binding) {
     } else {
         wlr_cursor_detach_input_device(adapter->cursor, binding->device);
     }
+    const bool keyboard = binding->device->type == WLR_INPUT_DEVICE_KEYBOARD;
     wl_list_remove(&binding->destroy.link);
     wl_list_remove(&binding->link);
     free(binding);
+    if (keyboard) settle_modifiers(adapter);
     update_capabilities(adapter);
 }
 
@@ -1168,6 +1202,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
     binding->destroy.notify = handle_device_destroy;
     wl_signal_add(&device->events.destroy, &binding->destroy);
     wl_list_insert(adapter->devices.prev, &binding->link);
+    if (keyboard) settle_modifiers(adapter);
     update_capabilities(adapter);
 }
 

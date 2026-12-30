@@ -1900,11 +1900,17 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
 
+    send_key(control, 0, KEY_LEFTCTRL, true);
     send_key(control, 0, KEY_B, true);
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(xkb_state_mod_name_is_active(second.xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) == 1);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
     assert(reply.keyboards == 1 && reply.pressed_keys == 0);
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.presses[KEY_B] == 1 && second.releases[KEY_B] == 1);
+    /* The client hears that Ctrl went with the keyboard, too. */
+    assert(second.releases[KEY_LEFTCTRL] == second.presses[KEY_LEFTCTRL]);
+    assert(xkb_state_mod_name_is_active(second.xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) == 0);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_ADD_HELD_KEYBOARD,
         .device = 0, .code = KEY_D });
     send_key(control, 0, KEY_D, false);
