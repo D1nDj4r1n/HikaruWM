@@ -218,6 +218,8 @@ test('suspend hook locks every session', find_program('sh'),
   args: [files('test_lock_before_suspend.sh'), meson.project_source_root() / 'data/scripts/hikaru-lock-before-suspend',
     make_socket, hikaru_lock_rc],
   timeout: 30)
+test('FreeBSD host check', find_program('sh'),
+  args: [files('test_freebsd_check.sh'), meson.project_source_root() / 'scripts/hikaru-freebsd-check', make_socket])
 test('checkout installer', find_program('sh'),
   args: [files('test_install.sh')])
 test('ly lists hikaru as a wayland session', find_program('sh'),

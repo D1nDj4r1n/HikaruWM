@@ -68,6 +68,12 @@ press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
 press_console_1() { play +29 +56 +59 -59 -56 -29; }
 type_password() { play "=$1" +28 -28; }
+# Back to Hikaru's console. libinput then drops its old devices and finds them
+# again, and keys pressed in that moment are lost. Nobody types that fast.
+return_to_session() {
+    vidcontrol -s 2 < /dev/ttyv0
+    sleep 1
+}
 
 report() {
     step "hikaru.log"
@@ -148,6 +154,15 @@ step "keys reach the configuration's bindings"
 press_mark
 check "Super+F9 ran its program" within 5 marks_are 1
 
+step "the host check, as the session's user"
+cp scripts/hikaru-freebsd-check /tmp/hikaru-freebsd-check
+in_session sh /tmp/hikaru-freebsd-check > /root/host-check.log 2>&1
+cat /root/host-check.log
+only_the_gpu_is_missing() {
+    [ "$(grep -c '^MISSING' /root/host-check.log)" = 1 ] && grep -q '^MISSING  no /dev/dri/card' /root/host-check.log
+}
+check "it misses the GPU and nothing else" only_the_gpu_is_missing
+
 step "lock and unlock, next to foreign processes called waylock"
 cp /bin/sleep /tmp/waylock
 jail -c name=box path=/ host.hostname=box ip4=disable ip6=disable command=/tmp/waylock 900 &
@@ -181,7 +196,7 @@ check "Hikaru gave the seat up" within 5 logged 'the seat was given up'
 press_mark
 sleep 1
 check "keys typed there do not reach the session" marks_are 1
-vidcontrol -s 2 < /dev/ttyv0
+return_to_session
 check "Hikaru has the seat again" within 5 logged 'the seat is back'
 press_mark
 check "and its keys" within 5 marks_are 2
@@ -189,7 +204,7 @@ press_lock
 check "locked before leaving" within 10 locked
 press_console_1
 check "the console keys work while locked" within 5 console_is 1
-vidcontrol -s 2 < /dev/ttyv0
+return_to_session
 check "back again" within 5 logged_times 'the seat is back' 2
 check "still locked" locked
 type_password "$password"
@@ -214,7 +229,8 @@ cat /root/suspend0.log /root/suspend1.log /root/suspend2.log
 step "leave"
 play +125 +42 +1 -1 -42 -125
 check "Super+Shift+Escape ends the session" within 10 not pgrep -u "$user" -x hikaru
-check "logout removed the runtime directory" within 10 not test -e "$run"
+# getty logs the user in again at once, which makes a new, empty directory.
+check "its sockets are gone" within 10 not test -e "$socket"
 
 report
 exec 3>&-
