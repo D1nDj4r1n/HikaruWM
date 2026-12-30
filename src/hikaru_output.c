@@ -911,6 +911,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 static void handle_session_active(struct wl_listener *listener, void *data) {
     struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, session_active);
     (void)data;
+    adapter->session_switches += 1;
     /* The backends listened first: by now the outputs are gone, or back. */
     if (!adapter->session->active) {
         fprintf(stderr, "Hikaru: the seat was given up (another console or suspend)\n");

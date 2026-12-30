@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/backend/session.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/types/wlr_keyboard_group.h>
@@ -46,6 +47,8 @@ struct test_runtime {
     unsigned typed_keys;
     int vt_requests;
     int last_vt;
+    struct wlr_backend *backend;
+    struct wlr_session session;
 };
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
@@ -78,6 +81,22 @@ static void find_keyboard(struct test_runtime *runtime, struct wlr_backend *back
 static void lose_keyboard(struct test_runtime *runtime, int keyboard) {
     wlr_keyboard_finish(&runtime->keyboards[keyboard]);
     runtime->keyboard_alive[keyboard] = false;
+}
+
+static void find_pointer(struct test_runtime *runtime) {
+    wlr_pointer_init(&runtime->pointer, &pointer_impl, "Hikaru test pointer");
+    runtime->pointer_alive = true;
+    wl_signal_emit_mutable(&runtime->backend->events.new_input, &runtime->pointer.base);
+}
+
+static void lose_devices(struct test_runtime *runtime) {
+    for (int index = 0; index < 2; ++index) {
+        if (runtime->keyboard_alive[index]) lose_keyboard(runtime, index);
+    }
+    if (runtime->pointer_alive) {
+        wlr_pointer_finish(&runtime->pointer);
+        runtime->pointer_alive = false;
+    }
 }
 
 /* Ctrl+Alt+F1..F12 asks for a console when there is a seat to ask. Without
@@ -305,6 +324,24 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         runtime->input.new_input.notify(&runtime->input.new_input, &runtime->keyboards[request.device].base);
         break;
     }
+    case TEST_INPUT_SEAT_AWAY:
+        runtime->session.active = false;
+        wl_signal_emit_mutable(&runtime->session.events.active, NULL);
+        if (request.state != 0) lose_devices(runtime);
+        break;
+    case TEST_INPUT_SEAT_BACK:
+        /* wlroots 0.20 resumes libinput and reads its queue only when a
+         * device has something to say. So the devices that went, those that
+         * came, and the key come in one go. */
+        runtime->session.active = true;
+        wl_signal_emit_mutable(&runtime->session.events.active, NULL);
+        lose_devices(runtime);
+        find_keyboard(runtime, runtime->backend, 0);
+        find_keyboard(runtime, runtime->backend, 1);
+        find_pointer(runtime);
+        press(runtime, request.code, true);
+        press(runtime, request.code, false);
+        break;
     case TEST_INPUT_REMOVE_POINTER:
         assert(runtime->pointer_alive);
         wlr_pointer_finish(&runtime->pointer);
@@ -444,6 +481,11 @@ int main(int argc, char **argv) {
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
     assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
     runtime.shell.lock = &runtime.lock;
+    runtime.backend = backend;
+    runtime.session.active = true;
+    wl_signal_init(&runtime.session.events.active);
+    wl_signal_init(&runtime.session.events.destroy);
+    hikaru_output_follow_session(&runtime.outputs, &runtime.session);
     assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
@@ -453,9 +495,7 @@ int main(int argc, char **argv) {
     test_repeat_without_keymap_reset(&runtime);
     test_virtual_terminal_keys(&runtime);
     test_modifiers_leave_with_their_keyboard(&runtime, backend);
-    wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
-    runtime.pointer_alive = true;
-    wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);
+    find_pointer(&runtime);
     const char *socket = wl_display_add_socket_auto(runtime.display);
     assert(socket != NULL);
     assert(setenv("WAYLAND_DISPLAY", socket, 1) == 0 && unsetenv("WAYLAND_SOCKET") == 0);

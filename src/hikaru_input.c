@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/libinput.h>
+#include <wlr/backend/session.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -1101,6 +1102,53 @@ static void handle_shell_changed(struct wl_listener *listener, void *data) {
     wlr_seat_pointer_notify_frame(adapter->shell->seat);
 }
 
+static uint32_t present_capabilities(const struct hikaru_input_adapter *adapter) {
+    uint32_t capabilities = 0;
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        switch (binding->device->type) {
+        case WLR_INPUT_DEVICE_KEYBOARD: capabilities |= WL_SEAT_CAPABILITY_KEYBOARD; break;
+        case WLR_INPUT_DEVICE_POINTER:
+        case WLR_INPUT_DEVICE_TABLET: capabilities |= WL_SEAT_CAPABILITY_POINTER; break;
+        case WLR_INPUT_DEVICE_TOUCH: capabilities |= WL_SEAT_CAPABILITY_TOUCH; break;
+        default: break;
+        }
+    }
+    return capabilities;
+}
+
+static int withdraw_capabilities(void *data) {
+    struct hikaru_input_adapter *adapter = data;
+    /* Did they go with the seat, they come back with it. */
+    if (adapter->withdraw_switches == adapter->shell->outputs->session_switches) {
+        wlr_seat_set_capabilities(adapter->shell->seat, present_capabilities(adapter));
+    }
+    return 0;
+}
+
+/* Offers clients a new kind of device at once, and takes back one that is gone
+ * a moment later, unless the seat went or came meanwhile. A client that loses
+ * its keyboard and is given another has to ask for it, and the keys until
+ * then are nobody's. With the seat that would be the first key after every
+ * return from another console or from suspend, on the lock screen the first
+ * letter of the password: wlroots 0.20 reads libinput's queue only when a
+ * device wakes it, so the devices that went, those that came, and that key
+ * arrive together. On Linux the devices go just before Hikaru hears that the
+ * seat does, hence the moment. */
+static void offer_capabilities(struct hikaru_input_adapter *adapter) {
+    struct wlr_seat *seat = adapter->shell->seat;
+    const uint32_t present = present_capabilities(adapter);
+    if (adapter->withdraw_timer == NULL) {
+        wlr_seat_set_capabilities(seat, present);
+        return;
+    }
+    const struct wlr_session *session = adapter->shell->outputs->session;
+    const bool withdraw = (seat->capabilities & ~present) != 0 && (session == NULL || session->active);
+    adapter->withdraw_switches = adapter->shell->outputs->session_switches;
+    wl_event_source_timer_update(adapter->withdraw_timer, withdraw ? 250 : 0);
+    wlr_seat_set_capabilities(seat, seat->capabilities | present);
+}
+
 static void update_capabilities(struct hikaru_input_adapter *adapter) {
     int keyboards = 0, pointers = 0, touches = 0;
     struct hikaru_input_binding *binding;
@@ -1113,10 +1161,7 @@ static void update_capabilities(struct hikaru_input_adapter *adapter) {
     hikaru_state_input_devices(adapter->shell->core, keyboards, pointers);
     hikaru_state_input_touches(adapter->shell->core, touches);
     wlr_seat_set_keyboard(adapter->shell->seat, &adapter->keyboards->keyboard);
-    wlr_seat_set_capabilities(adapter->shell->seat,
-        (keyboards > 0 ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
-        (pointers > 0 ? WL_SEAT_CAPABILITY_POINTER : 0) |
-        (touches > 0 ? WL_SEAT_CAPABILITY_TOUCH : 0));
+    offer_capabilities(adapter);
     fprintf(stderr, "Hikaru: seat devices keyboards=%d pointers=%d touches=%d\n",
         keyboards, pointers, touches);
     reconcile_pointer(adapter, event_time());
@@ -1457,6 +1502,9 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         hikaru_input_finish(adapter);
         return false;
     }
+    /* Without it, what is gone is taken back at once. */
+    adapter->withdraw_timer = wl_event_loop_add_timer(
+        wl_display_get_event_loop(shell->display), withdraw_capabilities, adapter);
     wlr_cursor_attach_output_layout(adapter->cursor, shell->outputs->layout);
     adapter->new_input.notify = handle_new_input;
     adapter->backend_destroy.notify = handle_backend_destroy;
@@ -1529,6 +1577,10 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->backend_destroy);
     reset_listener(&adapter->shell_changed);
     reset_listener(&adapter->cursor_shape);
+    if (adapter->withdraw_timer != NULL) {
+        wl_event_source_remove(adapter->withdraw_timer);
+        adapter->withdraw_timer = NULL;
+    }
     struct hikaru_input_binding *binding, *temporary;
     wl_list_for_each_safe(binding, temporary, &adapter->devices, link) release_device(binding);
     reset_listener(&adapter->key);

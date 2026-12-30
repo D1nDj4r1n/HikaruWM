@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1656,6 +1657,31 @@ static int test_input_client(const char *socket, int control) {
     assert(first.presses[KEY_F4] == 0 && first.releases[KEY_F4] == 0);
     zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
     assert(wl_display_roundtrip(first_display) >= 0);
+
+    /* The seat goes to another console and returns. The program in front
+     * keeps its keyboard and gets the first key: were it taken away and given
+     * back, that key would come before the program had asked for the new one,
+     * and a lock screen would refuse the right password. The devices go only
+     * when the seat is back, with it, or just before. */
+    for (int order = 0; order < 3; ++order) {
+        const unsigned presses = first.presses[KEY_K];
+        if (order == 2) {
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 1 });
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
+        }
+        input_request(control, (struct test_input_request){ .command = TEST_INPUT_SEAT_AWAY, .state = order == 1 });
+        /* Longer than a device that is only unplugged stays on offer. */
+        (void)poll(NULL, 0, 400);
+        assert(wl_display_roundtrip(first_display) >= 0);
+        assert(first.capabilities == (WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER));
+        reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SEAT_BACK, .code = KEY_K });
+        assert(reply.keyboards == 2 && reply.pointers == 1 && reply.pressed_keys == 0);
+        assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+        assert(first.capabilities == (WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER));
+        assert(first.keyboard_surface == first_window.surface);
+        assert(first.presses[KEY_K] == presses + 1 && first.releases[KEY_K] == presses + 1);
+    }
     send_key(control, 0, KEY_LEFTMETA, true);
     send_key(control, 0, KEY_TAB, true);
     send_key(control, 0, KEY_TAB, false);
@@ -1958,6 +1984,9 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.pointer_buttons == 5 && first.pointer_releases == 4);
+    /* Pulled while Hikaru has the seat, they are off the offer a moment later. */
+    (void)poll(NULL, 0, 400);
+    assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.capabilities == 0);
     wl_data_source_destroy(first_source);
     disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);

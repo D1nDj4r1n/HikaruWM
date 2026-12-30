@@ -15,7 +15,12 @@ enum test_input_command {
     TEST_INPUT_SWIPE,
     TEST_INPUT_PINCH,
     TEST_INPUT_HOLD,
-    TEST_INPUT_OUTPUT_CONFIGURATION
+    TEST_INPUT_OUTPUT_CONFIGURATION,
+    /* The seat goes to another console; with state set, the backend notices
+     * at once that the devices went, else only when the seat is back. */
+    TEST_INPUT_SEAT_AWAY,
+    /* It returns, and the first key, code, is pressed and released. */
+    TEST_INPUT_SEAT_BACK
 };
 
 struct test_input_request {

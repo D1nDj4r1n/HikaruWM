@@ -42,6 +42,8 @@ struct hikaru_output_adapter {
     struct wl_listener backend_destroy;
     /* The seat, or NULL with a backend that has none (headless, nested). */
     struct wlr_session *session;
+    /* How often the seat went or came. */
+    unsigned int session_switches;
     struct wl_listener session_active;
     struct wl_listener session_destroy;
     struct wl_listener output_apply;

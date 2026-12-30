@@ -28,6 +28,10 @@ struct hikaru_input_adapter {
     struct xkb_keymap *keymap;
     struct wlr_pointer_constraint_v1 *constraint;
     struct wl_list devices;
+    /* Runs while clients are still offered a kind of device that is gone, and
+     * the seat's switches counted when it was started. */
+    struct wl_event_source *withdraw_timer;
+    unsigned int withdraw_switches;
     struct wl_listener new_input;
     struct wl_listener backend_destroy;
     struct wl_listener key;
