@@ -3,7 +3,9 @@
  */
 #define _GNU_SOURCE
 #include "hikaru_ipc.h"
+#include "hikaru_jail.h"
 #include "hikaru_lock.h"
+#include "hikaru_peer.h"
 #include "hikaru_shell.h"
 #include "hikaru_xwayland.h"
 
@@ -20,7 +22,7 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 
-_Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512) < HIKARU_IPC_REPLY_CAPACITY,
+_Static_assert(HIKARU_MAX_VIEWS * (6 * HIKARU_TITLE_LEN + 512 + 3 * HIKARU_NAME_LEN + 32) < HIKARU_IPC_REPLY_CAPACITY,
     "view snapshots must fit the IPC wire bound");
 _Static_assert(HIKARU_MAX_SURFACES * 128 < HIKARU_IPC_REPLY_CAPACITY,
     "surface snapshots must fit the IPC wire bound");
@@ -29,21 +31,23 @@ _Static_assert(HIKARU_MAX_OUTPUTS * (HIKARU_OUTPUT_MAX_MODES * 96 + 256) < HIKAR
 _Static_assert(3 * HIKARU_OUTPUT_HARDWARE_TEXT_LEN < 3 * HIKARU_TITLE_LEN,
     "monitor make and model fit the token buffers");
 
-/* The kernel's view of who connected. Linux reports it through SO_PEERCRED;
- * FreeBSD and the other BSDs through getpeereid(). Neither trusts the peer. */
-static bool ipc_peer_uid(int fd, uid_t *uid) {
-#if defined(__linux__)
-    struct ucred cred;
-    socklen_t cred_len = sizeof(cred);
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 || cred_len < sizeof(cred)) {
+/* Same user, and not from a jail: a program there may run with the same uid,
+ * and whoever controls Hikaru controls the session. */
+static bool ipc_peer_is_welcome(struct hikaru_ipc *ipc, int fd) {
+    uid_t uid = 0;
+    pid_t pid = 0;
+    char jail[HIKARU_NAME_LEN];
+    if (!hikaru_peer_credentials(fd, &uid, &pid) || uid != getuid()) {
         return false;
     }
-    *uid = cred.uid;
-    return true;
-#else
-    gid_t gid;
-    return getpeereid(fd, uid, &gid) == 0;
-#endif
+    if (hikaru_peer_place(pid, jail) == HIKARU_PEER_HERE) {
+        return true;
+    }
+    if (!ipc->jail_refused) {
+        ipc->jail_refused = true;
+        fprintf(stderr, "Hikaru: refused the control socket to process %ld, in a jail or gone\n", (long)pid);
+    }
+    return false;
 }
 
 static const char *lock_name(enum hikaru_lock_phase phase) {
@@ -154,6 +158,19 @@ static const char *ipc_token(char *buffer, const char *source, size_t source_siz
     }
     buffer[used] = '\0';
     return buffer;
+}
+
+/* The jail and the color of its frame at the end of a line; empty for this
+ * system. */
+static void jail_fields(char out[HIKARU_NAME_LEN * 3 + 32], const hikaru_state *core, const char *jail, bool redact) {
+    char token[HIKARU_NAME_LEN * 3 + 1];
+    if (jail == NULL) {
+        snprintf(out, HIKARU_NAME_LEN * 3 + 32, "jail= jail_color=");
+        return;
+    }
+    const struct hikaru_color color = hikaru_state_jail_color(core, jail);
+    snprintf(out, HIKARU_NAME_LEN * 3 + 32, "jail=%s jail_color=%02x%02x%02x",
+        ipc_token(token, jail, HIKARU_NAME_LEN, redact), color.r, color.g, color.b);
 }
 
 static bool ipc_parse_count(const char *text, int minimum, int maximum, int *value) {
@@ -488,15 +505,17 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             else if (view->content_type == 3) content = "game";
             const int scanout_candidate = (view->content_type == 2 || view->content_type == 3) &&
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN;
+            char jail[HIKARU_NAME_LEN * 3 + 32];
+            jail_fields(jail, core, hikaru_state_view_jail(core, view->id), redact);
             APPEND("view id=%d title=%s app=%s mapped=%d focused=%d minimized=%d ws=%d sheet=%d group=%d arrange=%d "
-                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d scratch_member=%d\n",
+                "geom=%d,%d %dx%d visible=%d content=%s scanout_candidate=%d scratch=%d scratch_member=%d %s\n",
                 view->id, ipc_token(token, view->title, sizeof(view->title), redact),
                 ipc_token(app, view->app_id, sizeof(view->app_id), redact),
                 view->mapped, view->focused, view->minimized, view->workspace_index,
                 view->sheet_index, view->group_id, view->arrangement, presentation.geometry.x,
                 presentation.geometry.y, presentation.geometry.width, presentation.geometry.height,
                 presentation.visible, content, scanout_candidate, view->scratchpad_stashed ? 1 : 0,
-                view->scratchpad_member ? 1 : 0);
+                view->scratchpad_member ? 1 : 0, jail);
         }
         APPEND("OK\n");
     } else if (strcmp(command, "focus") == 0) {
@@ -538,8 +557,29 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
         APPEND("OK\n");
     } else if (strcmp(command, "clients") == 0) {
         for (int index = 0; index < core->client_count; ++index) {
-            APPEND("client id=%d phase=%s\n",
-                core->clients[index].id, client_phase_name(core->clients[index].phase));
+            char jail[HIKARU_NAME_LEN * 3 + 32];
+            jail_fields(jail, core, hikaru_state_client_jail(core, core->clients[index].id), redact);
+            APPEND("client id=%d phase=%s %s\n",
+                core->clients[index].id, client_phase_name(core->clients[index].phase), jail);
+        }
+        APPEND("OK\n");
+    } else if (strcmp(command, "jails") == 0) {
+        for (int index = 0; index < core->jail_count; ++index) {
+            const char *name = core->jails[index].name;
+            const char *path = hikaru_jails_path(shell != NULL ? shell->jails : NULL, name);
+            char fields[HIKARU_NAME_LEN * 3 + 32];
+            int clients = 0, views = 0;
+            for (int other = 0; other < core->client_count; ++other) {
+                const char *jail = hikaru_state_client_jail(core, core->clients[other].id);
+                clients += jail != NULL && strcmp(jail, name) == 0 ? 1 : 0;
+            }
+            for (int other = 0; other < core->view_count; ++other) {
+                const char *jail = hikaru_state_view_jail(core, core->views[other].id);
+                views += jail != NULL && strcmp(jail, name) == 0 ? 1 : 0;
+            }
+            jail_fields(fields, core, name, redact);
+            APPEND("%s clients=%d views=%d socket=%s\n", fields, clients, views,
+                path != NULL ? ipc_token(token, path, strlen(path), redact) : "");
         }
         APPEND("OK\n");
     } else if (strcmp(command, "surfaces") == 0) {
@@ -581,13 +621,14 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             (unsigned long long)scanout, outputs != NULL && outputs->failed);
     } else if (strcmp(command, "security") == 0) {
         APPEND("lock=%s locker=%d contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s"
-            " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d capture=%s\nOK\n",
+            " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d capture=%s jails=%d\nOK\n",
             lock_name(core->lock), shell != NULL && hikaru_lock_has_client(shell->lock),
             core->security.session_contents_exposed, core->security.capture_advertised,
             hikaru_xwayland_status(shell != NULL ? shell->xwayland : NULL),
             core->idle.lock_after, core->idle.lock_limit, core->idle.inhibited,
             core->security.capture == HIKARU_CAPTURE_ANY ? "any" :
-                core->security.capture == HIKARU_CAPTURE_COMMANDS ? "commands" : "off");
+                core->security.capture == HIKARU_CAPTURE_COMMANDS ? "commands" : "off",
+            core->jail_count);
     } else if (strcmp(command, "lock") == 0) {
         const char *missing = shell != NULL && shell->lock != NULL && !hikaru_lock_has_client(shell->lock) ?
             hikaru_lock_missing_program(shell->lock) : NULL;
@@ -940,9 +981,7 @@ static int hikaru_ipc_dispatch(int fd, uint32_t mask, void *data) {
             }
             break;
         }
-        uid_t peer = 0;
-        if (ipc->client_count >= HIKARU_IPC_MAX_CLIENTS ||
-            !ipc_peer_uid(client_fd, &peer) || peer != getuid()) {
+        if (ipc->client_count >= HIKARU_IPC_MAX_CLIENTS || !ipc_peer_is_welcome(ipc, client_fd)) {
             close(client_fd);
             continue;
         }

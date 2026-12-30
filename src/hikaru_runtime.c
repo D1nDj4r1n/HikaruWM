@@ -6,6 +6,7 @@
 #include "hikaru_output.h"
 #include "hikaru_shell.h"
 #include "hikaru_input.h"
+#include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_ipc.h"
 #include "hikaru_xwayland.h"
@@ -58,6 +59,8 @@ struct hikaru_runtime {
     bool lock_initialized;
     struct hikaru_xwayland_adapter xwayland;
     bool xwayland_initialized;
+    struct hikaru_jail_adapter jails;
+    bool jails_initialized;
     struct hikaru_ipc ipc;
     bool ipc_initialized;
     bool autostart_spawned;
@@ -138,6 +141,7 @@ static bool runtime_reload(void *data) {
     }
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
+    hikaru_jails_follow(&runtime->jails);
     if (runtime->config.focus_border_obsolete) {
         fprintf(stderr, "Hikaru: focus-border has no effect; every window uses border\n");
     }
@@ -202,6 +206,9 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     }
     if (runtime->ipc_initialized) {
         hikaru_ipc_finish(&runtime->ipc);
+    }
+    if (runtime->jails_initialized) {
+        hikaru_jails_finish(&runtime->jails);
     }
     if (runtime->shell_initialized) {
         hikaru_shell_finish(&runtime->shell);
@@ -336,6 +343,13 @@ static int check_configuration(const char *file) {
         }
     }
     putchar('\n');
+    for (int index = 0; index < config.jail_count; ++index) {
+        const struct hikaru_jail *jail = &config.jails[index];
+        char directory[4096];
+        printf("%s: windows from jail %s have a frame in #%02x%02x%02x; its socket is in %s\n", path, jail->name,
+            jail->color.r, jail->color.g, jail->color.b,
+            hikaru_jail_directory(jail->name, directory, sizeof(directory)) ? directory : "no directory: HOME is not set");
+    }
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;
 }
@@ -494,6 +508,10 @@ int main(int argc, char **argv) {
     if (socket_name == NULL) {
         goto fail;
     }
+    hikaru_jails_init(&runtime.jails, &runtime.shell);
+    runtime.jails_initialized = true;
+    runtime.shell.jails = &runtime.jails;
+    hikaru_jails_follow(&runtime.jails);
     failure = "starting backend";
     if (!wlr_backend_start(runtime.backend) || runtime.backend == NULL || runtime.outputs.failed) {
         goto fail;

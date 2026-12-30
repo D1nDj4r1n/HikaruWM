@@ -23,10 +23,16 @@ void client_disconnect(struct client *client);
 /* Until the compositor has answered everything so far. False once it has
  * ended the connection. */
 bool client_sync(struct client *client);
+/* Whether the compositor has not ended the connection. */
+bool client_alive(const struct client *client);
 /* How many globals the compositor offers, and the interface of each. */
 int client_global_count(const struct client *client);
 const char *client_global(const struct client *client, int index);
 bool client_sees(const struct client *client, const char *interface);
+/* The number of a global, which is the same for every client, or 0. Binding
+ * one that a client was not offered ends its connection. */
+uint32_t client_global_number(const struct client *client, const char *interface);
+void client_bind_screencopy(struct client *client, uint32_t number);
 
 /* A toplevel window that fills whatever size it is given with its color. */
 struct window *window_open(struct client *client, const char *app_id, uint32_t color);
@@ -34,9 +40,21 @@ void window_close(struct window *window);
 /* From now on this size, whatever the compositor says. 0: the given one. */
 void window_draw(struct window *window, int width, int height);
 
+/* The part of what it draws that counts as the window, without shadows. */
+void window_geometry(struct window *window, int x, int y, int width, int height);
+/* A surface that belongs to the window, at this place in it, also outside. */
+void window_attach(struct window *window, int x, int y, int width, int height, uint32_t color);
+void window_fullscreen(struct window *window, bool on);
+void window_maximize(struct window *window, bool on);
+/* The size that the compositor gave it last. */
+void window_given_size(const struct window *window, int *width, int *height);
+/* Asks for the focus with the last button or key the client got. */
+void window_activate(struct window *window);
 /* A menu on a window or on another menu, at this place in it. One with a grab
  * has the keyboard and the pointer until it closes. */
 struct window *window_popup(struct window *parent, int x, int y, int width, int height, uint32_t color, bool grab);
+/* One that asks to be moved to where there is room for it. */
+struct window *window_sliding_popup(struct window *parent, int x, int y, int width, int height, uint32_t color);
 /* One that takes the grab and is never shown. */
 struct window *window_hidden_popup(struct window *parent);
 /* The compositor told the menu to close. */
@@ -51,6 +69,10 @@ int client_key_events(const struct client *client);
  * compositor took them away. */
 int client_touch_events(const struct client *client);
 int client_touch_cancels(const struct client *client);
+/* A cursor of this size, while the pointer is on one of its windows, and what
+ * a program can change about it later. */
+void client_cursor(struct client *client, int width, int height, int hotspot_x, int hotspot_y);
+void client_cursor_change(struct client *client, int width, int height, int dx, int dy);
 /* Changes with every button that is pressed on a window of the client. */
 uint32_t client_button_serial(const struct client *client);
 /* While a button is held on one of the client's windows: a drag with a

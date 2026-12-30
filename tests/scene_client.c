@@ -11,6 +11,7 @@
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 #define MAX_GLOBALS 96
@@ -27,8 +28,11 @@ struct client {
     void (*pump)(void *data);
     void *data;
     char *globals[MAX_GLOBALS];
+    uint32_t global_numbers[MAX_GLOBALS];
     int global_count;
     struct wl_compositor *compositor;
+    struct wl_subcompositor *subcompositor;
+    struct xdg_activation_v1 *activation;
     struct wl_shm *shm;
     struct wl_seat *seat;
     struct wl_pointer *pointer;
@@ -37,6 +41,8 @@ struct client {
     int touch_events;
     int touch_cancels;
     bool has_pointer;
+    uint32_t enter_serial;
+    struct wl_surface *cursor;
     bool has_keyboard;
     int key_events;
     uint32_t button_serial;
@@ -66,6 +72,8 @@ struct window {
     struct xdg_toplevel *toplevel;
     struct xdg_popup *popup;
     bool dismissed;
+    struct wl_surface *attached;
+    struct wl_subsurface *attached_role;
     uint32_t color;
     bool configured;
     int pending_width, pending_height;
@@ -125,6 +133,10 @@ bool client_sync(struct client *client) {
     return alive;
 }
 
+bool client_alive(const struct client *client) {
+    return wl_display_get_error(client->display) == 0;
+}
+
 /* ---- buffers of one color ---- */
 
 static void buffer_release(void *data, struct wl_buffer *proxy) {
@@ -152,7 +164,8 @@ static struct wl_buffer *shared_buffer(struct client *client, int width, int hei
     return buffer;
 }
 
-static void fill(struct client *client, struct wl_surface *surface, int width, int height, uint32_t color) {
+static void fill_at(struct client *client, struct wl_surface *surface, int width, int height, uint32_t color,
+        int dx, int dy) {
     struct buffer *buffer = calloc(1, sizeof(*buffer));
     uint32_t *pixels;
     assert(buffer != NULL);
@@ -163,9 +176,13 @@ static void fill(struct client *client, struct wl_surface *surface, int width, i
     assert(munmap(pixels, (size_t)width * 4 * (size_t)height) == 0);
     assert(wl_buffer_add_listener(buffer->proxy, &buffer_listener, buffer) == 0);
     wl_list_insert(&client->buffers, &buffer->link);
-    wl_surface_attach(surface, buffer->proxy, 0, 0);
+    wl_surface_attach(surface, buffer->proxy, dx, dy);
     wl_surface_damage_buffer(surface, 0, 0, width, height);
     wl_surface_commit(surface);
+}
+
+static void fill(struct client *client, struct wl_surface *surface, int width, int height, uint32_t color) {
+    fill_at(client, surface, width, height, color, 0, 0);
 }
 
 /* ---- windows ---- */
@@ -235,6 +252,63 @@ struct window *window_open(struct client *client, const char *app_id, uint32_t c
     return window;
 }
 
+void window_geometry(struct window *window, int x, int y, int width, int height) {
+    xdg_surface_set_window_geometry(window->xdg, x, y, width, height);
+    redraw(window);
+    assert(client_sync(window->client));
+}
+
+void window_attach(struct window *window, int x, int y, int width, int height, uint32_t color) {
+    struct client *client = window->client;
+    window->attached = wl_compositor_create_surface(client->compositor);
+    window->attached_role = wl_subcompositor_get_subsurface(client->subcompositor, window->attached, window->surface);
+    wl_subsurface_set_position(window->attached_role, x, y);
+    wl_subsurface_set_desync(window->attached_role);
+    fill(client, window->attached, width, height, color);
+    redraw(window);
+    assert(client_sync(client));
+}
+
+void window_fullscreen(struct window *window, bool on) {
+    if (on) {
+        xdg_toplevel_set_fullscreen(window->toplevel, NULL);
+    } else {
+        xdg_toplevel_unset_fullscreen(window->toplevel);
+    }
+    assert(client_sync(window->client) && client_sync(window->client));
+}
+
+void window_maximize(struct window *window, bool on) {
+    if (on) {
+        xdg_toplevel_set_maximized(window->toplevel);
+    } else {
+        xdg_toplevel_unset_maximized(window->toplevel);
+    }
+    assert(client_sync(window->client) && client_sync(window->client));
+}
+
+void window_given_size(const struct window *window, int *width, int *height) {
+    *width = window->given_width;
+    *height = window->given_height;
+}
+
+static void token_done(void *data, struct xdg_activation_token_v1 *token, const char *name) {
+    struct window *window = data;
+    xdg_activation_v1_activate(window->client->activation, name, window->surface);
+    xdg_activation_token_v1_destroy(token);
+}
+
+static const struct xdg_activation_token_v1_listener token_listener = { .done = token_done };
+
+void window_activate(struct window *window) {
+    struct client *client = window->client;
+    struct xdg_activation_token_v1 *token = xdg_activation_v1_get_activation_token(client->activation);
+    assert(xdg_activation_token_v1_add_listener(token, &token_listener, window) == 0);
+    xdg_activation_token_v1_set_serial(token, client->button_serial, client->seat);
+    xdg_activation_token_v1_commit(token);
+    assert(client_sync(client) && client_sync(client));
+}
+
 static void popup_configure(void *data, struct xdg_popup *popup, int32_t x, int32_t y, int32_t width,
         int32_t height) {
     struct window *window = data;
@@ -254,7 +328,7 @@ static void popup_done(void *data, struct xdg_popup *popup) {
 static const struct xdg_popup_listener popup_listener = { .configure = popup_configure, .popup_done = popup_done };
 
 static struct window *new_popup(struct window *parent, int x, int y, int width, int height, uint32_t color,
-        bool grab) {
+        bool grab, bool slide) {
     struct client *client = parent->client;
     struct window *window = new_window(client, color);
     struct xdg_positioner *positioner = xdg_wm_base_create_positioner(client->wm_base);
@@ -262,6 +336,10 @@ static struct window *new_popup(struct window *parent, int x, int y, int width, 
     xdg_positioner_set_anchor_rect(positioner, x, y, 1, 1);
     xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
     xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    if (slide) {
+        xdg_positioner_set_constraint_adjustment(positioner,
+            XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
+    }
     window->popup = xdg_surface_get_popup(window->xdg, parent->xdg, positioner);
     assert(xdg_popup_add_listener(window->popup, &popup_listener, window) == 0);
     xdg_positioner_destroy(positioner);
@@ -271,15 +349,22 @@ static struct window *new_popup(struct window *parent, int x, int y, int width, 
     return window;
 }
 
-struct window *window_popup(struct window *parent, int x, int y, int width, int height, uint32_t color, bool grab) {
-    struct window *window = new_popup(parent, x, y, width, height, color, grab);
+static struct window *show_popup(struct window *window) {
     wl_surface_commit(window->surface);
     assert(client_sync(window->client) && client_sync(window->client));
     return window;
 }
 
+struct window *window_popup(struct window *parent, int x, int y, int width, int height, uint32_t color, bool grab) {
+    return show_popup(new_popup(parent, x, y, width, height, color, grab, false));
+}
+
+struct window *window_sliding_popup(struct window *parent, int x, int y, int width, int height, uint32_t color) {
+    return show_popup(new_popup(parent, x, y, width, height, color, false, true));
+}
+
 struct window *window_hidden_popup(struct window *parent) {
-    struct window *window = new_popup(parent, 0, 0, 10, 10, 0, true);
+    struct window *window = new_popup(parent, 0, 0, 10, 10, 0, true, false);
     assert(client_sync(window->client));
     return window;
 }
@@ -294,6 +379,10 @@ void window_close(struct window *window) {
     }
     if (window->toplevel != NULL) {
         xdg_toplevel_destroy(window->toplevel);
+    }
+    if (window->attached != NULL) {
+        wl_subsurface_destroy(window->attached_role);
+        wl_surface_destroy(window->attached);
     }
     xdg_surface_destroy(window->xdg);
     wl_surface_destroy(window->surface);
@@ -380,8 +469,8 @@ int client_key_events(const struct client *client) {
 static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface,
         wl_fixed_t x, wl_fixed_t y) {
     ((struct client *)data)->has_pointer = true;
+    ((struct client *)data)->enter_serial = serial;
     (void)pointer;
-    (void)serial;
     (void)surface;
     (void)x;
     (void)y;
@@ -575,6 +664,21 @@ static const struct wl_data_device_listener device_listener = {
     .drop = device_drop, .selection = device_selection
 };
 
+void client_cursor(struct client *client, int width, int height, int hotspot_x, int hotspot_y) {
+    assert(client->has_pointer);
+    if (client->cursor == NULL) {
+        client->cursor = wl_compositor_create_surface(client->compositor);
+    }
+    fill(client, client->cursor, width, height, 0xff00ffu);
+    wl_pointer_set_cursor(client->pointer, client->enter_serial, client->cursor, hotspot_x, hotspot_y);
+    assert(client_sync(client));
+}
+
+void client_cursor_change(struct client *client, int width, int height, int dx, int dy) {
+    fill_at(client, client->cursor, width, height, 0xff00ffu, dx, dy);
+    assert(client_sync(client));
+}
+
 uint32_t client_button_serial(const struct client *client) {
     return client->button_serial;
 }
@@ -744,10 +848,15 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
     struct client *client = data;
     (void)version;
     assert(client->global_count < MAX_GLOBALS);
+    client->global_numbers[client->global_count] = name;
     client->globals[client->global_count] = strdup(interface);
     assert(client->globals[client->global_count++] != NULL);
     if (strcmp(interface, wl_compositor_interface.name) == 0) {
         client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+    } else if (strcmp(interface, wl_subcompositor_interface.name) == 0) {
+        client->subcompositor = wl_registry_bind(registry, name, &wl_subcompositor_interface, 1);
+    } else if (strcmp(interface, xdg_activation_v1_interface.name) == 0) {
+        client->activation = wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
     } else if (strcmp(interface, wl_shm_interface.name) == 0) {
         client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
     } else if (strcmp(interface, wl_seat_interface.name) == 0) {
@@ -812,6 +921,9 @@ void client_disconnect(struct client *client) {
         window_close(window);
     }
     end_drag(client);
+    if (client->cursor != NULL) wl_surface_destroy(client->cursor);
+    if (client->activation != NULL) xdg_activation_v1_destroy(client->activation);
+    if (client->subcompositor != NULL) wl_subcompositor_destroy(client->subcompositor);
     for (int index = 0; index < client->offer_count; ++index) {
         wl_data_offer_destroy(client->offers[index]);
     }
@@ -848,6 +960,19 @@ int client_global_count(const struct client *client) {
 const char *client_global(const struct client *client, int index) {
     assert(index >= 0 && index < client->global_count);
     return client->globals[index];
+}
+
+uint32_t client_global_number(const struct client *client, const char *interface) {
+    for (int index = 0; index < client->global_count; ++index) {
+        if (strcmp(client->globals[index], interface) == 0) {
+            return client->global_numbers[index];
+        }
+    }
+    return 0;
+}
+
+void client_bind_screencopy(struct client *client, uint32_t number) {
+    client->screencopy = wl_registry_bind(client->registry, number, &zwlr_screencopy_manager_v1_interface, 1);
 }
 
 bool client_sees(const struct client *client, const char *interface) {

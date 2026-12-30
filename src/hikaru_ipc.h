@@ -46,6 +46,8 @@ struct hikaru_ipc {
     struct wl_listener outputs_changed;
     char path[256];
     int fd;
+    /* A process in a jail was refused, which goes to the log once. */
+    bool jail_refused;
     hikaru_ipc_bool_hook reload;
     hikaru_ipc_hook lock;
     hikaru_ipc_hook terminal;

@@ -1066,16 +1066,65 @@ static void handle_touch_frame(struct wl_listener *listener, void *data) {
     wlr_seat_touch_notify_frame(adapter->shell->seat);
 }
 
+static void forget_jail_cursor(struct hikaru_input_adapter *adapter) {
+    if (adapter->jail_cursor != NULL) {
+        reset_listener(&adapter->jail_cursor_commit);
+        reset_listener(&adapter->jail_cursor_destroy);
+        adapter->jail_cursor = NULL;
+    }
+}
+
+/* A cursor is drawn over everything and without a frame. One from a jail is
+ * small and at the pointer: a large one, or one with its hotspot far away,
+ * could put a picture anywhere on the screen. */
+static bool jail_cursor_is_one(const struct hikaru_input_adapter *adapter) {
+    const struct wlr_surface_state *state = &adapter->jail_cursor->current;
+    return state->width <= HIKARU_JAIL_CURSOR_MAX && state->height <= HIKARU_JAIL_CURSOR_MAX &&
+        adapter->jail_hotspot_x >= 0 && adapter->jail_hotspot_x <= HIKARU_JAIL_CURSOR_MAX &&
+        adapter->jail_hotspot_y >= 0 && adapter->jail_hotspot_y <= HIKARU_JAIL_CURSOR_MAX;
+}
+
+static void handle_jail_cursor_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, jail_cursor_commit);
+    (void)data;
+    adapter->jail_hotspot_x -= adapter->jail_cursor->current.dx;
+    adapter->jail_hotspot_y -= adapter->jail_cursor->current.dy;
+    if (!jail_cursor_is_one(adapter)) {
+        forget_jail_cursor(adapter);
+        wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+    }
+}
+
+static void handle_jail_cursor_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, jail_cursor_destroy);
+    (void)data;
+    forget_jail_cursor(adapter);
+}
+
 static void handle_cursor_request(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, request_cursor);
     const struct wlr_seat_pointer_request_set_cursor_event *event = data;
     if (pointer_interactive(adapter->shell->core)) {
         return;
     }
-    if (event->seat_client == adapter->shell->seat->pointer_state.focused_client &&
-        wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
-        wlr_cursor_set_surface(adapter->cursor, event->surface, event->hotspot_x, event->hotspot_y);
+    if (event->seat_client != adapter->shell->seat->pointer_state.focused_client ||
+        !wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
+        return;
     }
+    forget_jail_cursor(adapter);
+    if (event->surface != NULL && hikaru_shell_client_jail(adapter->shell, event->seat_client->client) != NULL) {
+        adapter->jail_cursor = event->surface;
+        adapter->jail_hotspot_x = event->hotspot_x;
+        adapter->jail_hotspot_y = event->hotspot_y;
+        wl_signal_add(&event->surface->events.commit, &adapter->jail_cursor_commit);
+        wl_signal_add(&event->surface->events.destroy, &adapter->jail_cursor_destroy);
+        if (!jail_cursor_is_one(adapter)) {
+            forget_jail_cursor(adapter);
+            wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+            return;
+        }
+    }
+    wlr_cursor_set_surface(adapter->cursor, event->surface, event->hotspot_x, event->hotspot_y);
 }
 
 static void handle_cursor_shape(struct wl_listener *listener, void *data) {
@@ -1546,6 +1595,8 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->touch_cancel.notify = handle_touch_cancel;
     adapter->touch_frame.notify = handle_touch_frame;
     adapter->request_cursor.notify = handle_cursor_request;
+    adapter->jail_cursor_commit.notify = handle_jail_cursor_commit;
+    adapter->jail_cursor_destroy.notify = handle_jail_cursor_destroy;
     adapter->cursor_shape.notify = handle_cursor_shape;
     adapter->shell_changed.notify = handle_shell_changed;
     adapter->new_constraint.notify = handle_new_constraint;
@@ -1621,6 +1672,7 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->touch_cancel);
     reset_listener(&adapter->touch_frame);
     reset_listener(&adapter->request_cursor);
+    forget_jail_cursor(adapter);
     if (adapter->cursor != NULL) wlr_cursor_destroy(adapter->cursor);
     if (adapter->cursor_manager != NULL) wlr_xcursor_manager_destroy(adapter->cursor_manager);
     if (adapter->keyboards != NULL) wlr_keyboard_group_destroy(adapter->keyboards);

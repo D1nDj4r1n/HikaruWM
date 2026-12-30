@@ -5,6 +5,7 @@
 #define HIKARU_SCENE_SESSION_H
 
 #include "hikaru_input.h"
+#include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_process.h"
 
@@ -25,10 +26,11 @@ struct session {
     struct hikaru_shell_adapter shell;
     struct hikaru_lock_adapter lock;
     struct hikaru_input_adapter input;
+    struct hikaru_jail_adapter jails;
     struct wlr_keyboard keyboard;
     struct wlr_pointer pointer;
     struct wlr_touch touch;
-    /* Private to the test, and its XDG_RUNTIME_DIR. */
+    /* Private to the test, and its XDG_RUNTIME_DIR and XDG_STATE_HOME. */
     char directory[64];
     const char *socket;
 };
@@ -38,6 +40,8 @@ void session_finish(struct session *session);
 /* One turn of the event loop. data is the session. */
 void session_pump(void *data);
 void session_configure(struct session *session, const char *config);
+/* The same in a running session, as after hikaructl reload. */
+void session_reload(struct session *session, const char *config);
 /* A key binding's action, and what follows from it. */
 void session_act(struct session *session, enum hikaru_action_type type, int target);
 /* Moves the pointer there, and presses or releases its left button. */

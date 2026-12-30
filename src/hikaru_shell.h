@@ -3,6 +3,7 @@
 
 #include "hikaru_output.h"
 
+struct hikaru_jail_adapter;
 struct hikaru_lock_adapter;
 struct wlr_compositor;
 struct wlr_seat;
@@ -42,6 +43,10 @@ struct hikaru_shell_adapter {
     struct hikaru_lock_adapter *lock;
     /* The programs Hikaru started. NULL without a runtime (tests). */
     struct hikaru_processes *processes;
+    /* The sockets of the jails, or NULL without a runtime (tests). */
+    struct hikaru_jail_adapter *jails;
+    /* While a client connects through the socket of a jail: its name. */
+    const char *connecting_jail;
     struct hikaru_xwayland_adapter *xwayland;
     struct wl_display *display;
     struct wlr_compositor *compositor;
@@ -128,6 +133,8 @@ void hikaru_shell_release_managed(struct hikaru_shell_adapter *adapter, struct w
 int hikaru_shell_surface_id(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 /* Core's id of a client, or -1. */
 int hikaru_shell_client_id(struct hikaru_shell_adapter *adapter, struct wl_client *client);
+/* The jail that a client is from, or NULL. */
+const char *hikaru_shell_client_jail(struct hikaru_shell_adapter *adapter, struct wl_client *client);
 /* The process session that a new client connected from, or -1. Ask when it
  * connects and not later: its process may be gone then, and the pid another's. */
 pid_t hikaru_shell_client_session(struct wl_client *client);

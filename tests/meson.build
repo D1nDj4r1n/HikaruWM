@@ -105,6 +105,9 @@ test('launch token focuses a running client window', find_program('python3'),
   args: [files('test_activation.py'), hikaru_runtime, hikaructl, test_activation_client],
   timeout: 40)
 
+test('sockets of jails in a session', find_program('sh'),
+  args: [files('test_jail_session.sh'), hikaru_runtime, hikaructl, test_activation_client], timeout: 60)
+
 test_input = executable('test_input', 'test_input.c',
   dependencies: hikaru_input_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('input and clipboard protocol', test_input, args: [test_runtime], timeout: 30)
@@ -114,7 +117,7 @@ test('locked IME keyboard and pointer routing', test_input,
 # The compositor and its clients in one process: see tests/scene_session.h.
 scene_client = static_library('scene_client', 'scene_client.c',
   xdg_client_header, xdg_protocol_code, screencopy_client_header, screencopy_protocol_code,
-  session_lock_client_header, session_lock_protocol_code,
+  session_lock_client_header, session_lock_protocol_code, activation_client_header, activation_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
 scene_session = static_library('scene_session', 'scene_session.c',
   c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
@@ -129,6 +132,9 @@ test('a lock takes the input from open menus and drags', test_lock_input, timeou
 test_open_menu = executable('test_open_menu', 'test_open_menu.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('keys and focus over an open menu', test_open_menu, timeout: 30)
+test_jail = executable('test_jail', 'test_jail.c',
+  dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('windows from jails', test_jail, timeout: 60)
 
 capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])

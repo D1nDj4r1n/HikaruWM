@@ -62,6 +62,8 @@ bool hikaru_lock_request(struct hikaru_lock_adapter *adapter, const char *reason
 /* The program that would have to be installed for that, or NULL. */
 const char *hikaru_lock_missing_program(const struct hikaru_lock_adapter *adapter);
 const char *hikaru_locker_missing(const char *locker);
+/* Whether a process session (hikaru_shell_client_session) is the locker's. */
+bool hikaru_lock_is_locker(const struct hikaru_lock_adapter *adapter, pid_t session);
 /* Whether a lock client is attached. A session can be LOCKED without one,
  * while its locker starts or after it died. */
 bool hikaru_lock_has_client(const struct hikaru_lock_adapter *adapter);

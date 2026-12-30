@@ -88,10 +88,14 @@ static void handle_locker_client_destroy(struct wl_listener *listener, void *dat
  * started. Giving the locker a connection of its own (WAYLAND_SOCKET) would
  * be simpler, but waylock 1.6 and 1.7 crash with it before they unlock (ADR
  * 0029). */
+bool hikaru_lock_is_locker(const struct hikaru_lock_adapter *adapter, pid_t session) {
+    return adapter != NULL && adapter->locker_pid > 0 && session == adapter->locker_pid;
+}
+
 static void handle_client_created(struct wl_listener *listener, void *data) {
     struct hikaru_lock_adapter *adapter = wl_container_of(listener, adapter, client_created);
     struct wl_client *client = data;
-    if (adapter->locker_pid <= 0 || hikaru_shell_client_session(client) != adapter->locker_pid) {
+    if (!hikaru_lock_is_locker(adapter, hikaru_shell_client_session(client))) {
         return;
     }
     forget_locker_client(adapter);

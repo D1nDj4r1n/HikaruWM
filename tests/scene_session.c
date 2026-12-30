@@ -2,6 +2,7 @@
 
 #include <assert.h>
 #include "hikaru_evdev.h"
+#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,13 @@ void session_configure(struct session *session, const char *config) {
         abort();
     }
     assert(hikaru_config_apply_state(&session->config, &session->core));
+}
+
+void session_reload(struct session *session, const char *config) {
+    const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
+    session_configure(session, config);
+    hikaru_shell_reconcile(&session->shell, &changes);
+    hikaru_jails_follow(&session->jails);
 }
 
 void session_act(struct session *session, enum hikaru_action_type type, int target) {
@@ -103,6 +111,7 @@ void session_start(struct session *session, const char *config, int width, int h
     memset(session, 0, sizeof(*session));
     snprintf(session->directory, sizeof(session->directory), "/tmp/hikaru-scene-XXXXXX");
     assert(mkdtemp(session->directory) != NULL && setenv("XDG_RUNTIME_DIR", session->directory, 1) == 0);
+    assert(setenv("XDG_STATE_HOME", session->directory, 1) == 0);
     assert(unsetenv("WAYLAND_DISPLAY") == 0 && unsetenv("WAYLAND_SOCKET") == 0);
     hikaru_state_init(&session->core);
     session_configure(session, config);
@@ -138,6 +147,16 @@ void session_start(struct session *session, const char *config, int width, int h
     wl_signal_emit_mutable(&session->backend->events.new_input, &session->touch.base);
     session->socket = wl_display_add_socket_auto(session->display);
     assert(session->socket != NULL);
+    hikaru_jails_init(&session->jails, &session->shell);
+    session->shell.jails = &session->jails;
+    hikaru_jails_follow(&session->jails);
+}
+
+static int remove_entry(const char *path, const struct stat *metadata, int kind, struct FTW *walk) {
+    (void)metadata;
+    (void)kind;
+    (void)walk;
+    return remove(path);
 }
 
 void session_finish(struct session *session) {
@@ -147,6 +166,7 @@ void session_finish(struct session *session) {
     wlr_keyboard_finish(&session->keyboard);
     hikaru_input_finish(&session->input);
     hikaru_lock_finish(&session->lock);
+    hikaru_jails_finish(&session->jails);
     hikaru_shell_finish(&session->shell);
     hikaru_processes_finish(&session->processes);
     assert(session->core.client_count == 0 && session->core.surface_count == 0 && session->core.view_count == 0);
@@ -157,5 +177,5 @@ void session_finish(struct session *session) {
     wlr_renderer_destroy(session->renderer);
     wl_display_destroy(session->display);
     hikaru_output_adapter_destroy_scene(&session->outputs);
-    assert(rmdir(session->directory) == 0);
+    assert(nftw(session->directory, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
 }

@@ -289,21 +289,24 @@ hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
 hikaru_process_dep = declare_dependency(link_with: hikaru_process,
   include_directories: hikaru_inc, dependencies: wayland_server_dep)
 
-hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep]
+hikaru_peer = static_library('hikaru_peer', 'hikaru_peer.c', dependencies: hikaru_dep)
+hikaru_peer_dep = declare_dependency(link_with: hikaru_peer, dependencies: hikaru_dep)
+
+hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep, hikaru_peer_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
 
 hikaru_shell = static_library('hikaru_shell',
   ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c',
-   'hikaru_screencopy.c'],
+   'hikaru_screencopy.c', 'hikaru_jail.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
   screencopy_protocol_code,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
-  dependencies: [hikaru_output_dep, hikaru_process_dep], sources: xdg_server_header)
+  dependencies: [hikaru_output_dep, hikaru_process_dep, hikaru_peer_dep], sources: xdg_server_header)
 
 hikaru_ipc = static_library(
   'hikaru_ipc',

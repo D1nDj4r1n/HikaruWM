@@ -3,6 +3,7 @@
  */
 #include "hikaru_shell.h"
 #include "hikaru_lock.h"
+#include "hikaru_peer.h"
 #include "hikaru_process.h"
 #include "hikaru_xwayland.h"
 
@@ -70,12 +71,15 @@ struct hikaru_surface_binding {
     struct wlr_xdg_surface *xdg;
     struct wlr_scene_tree *tree;
     struct wlr_scene_tree *content;
-    /* The window's own surfaces, without its popups: what clip_content cuts. */
+    /* The window's own surfaces, without its popups: what clip_content cuts.
+     * NULL for a menu, unless it is from a jail. */
     struct wlr_scene_tree *surface_tree;
     bool clip_enabled;
     int clip_width;
     int clip_height;
     struct wlr_scene_rect *border;
+    /* Of a window or menu from a jail: the band between border and content. */
+    struct wlr_scene_rect *frame;
     struct wl_resource *content_type_resource;
     int content_pending;
     int content_applied;
@@ -533,6 +537,11 @@ static int border_inset(const struct hikaru_state *state, const struct hikaru_bo
     return hikaru_border_inset(state, geometry->width, geometry->height);
 }
 
+/* The border, and the frame of a window from a jail. */
+static int view_inset(const struct hikaru_state *state, int view_id, const struct hikaru_box *geometry) {
+    return hikaru_state_view_inset(state, view_id, geometry->width, geometry->height);
+}
+
 static void color_components(struct hikaru_color color, float out[4]) {
     out[0] = (float)color.r / 255.0f;
     out[1] = (float)color.g / 255.0f;
@@ -723,6 +732,71 @@ static void place_view_node(struct hikaru_shell_adapter *adapter, struct hikaru_
     wlr_scene_node_set_enabled(&binding->tree->node, true);
 }
 
+/* The band that shows which jail a window or a menu is from. It is a hint for
+ * the person in front of the screen and NOT a trust boundary: Hikaru draws
+ * it, the program in the jail does not, but nothing depends on it. */
+static void place_frame(struct hikaru_surface_binding *binding, const struct wlr_box *band, bool shown) {
+    const char *jail = hikaru_state_client_jail(binding->adapter->core, binding->client_id);
+    float color[4];
+    if (jail == NULL) {
+        return;
+    }
+    color_components(hikaru_state_jail_color(binding->adapter->core, jail), color);
+    wlr_scene_node_set_position(&binding->frame->node, band->x, band->y);
+    wlr_scene_rect_set_size(binding->frame, band->width, band->height);
+    wlr_scene_rect_set_color(binding->frame, color);
+    wlr_scene_node_set_enabled(&binding->frame->node, shown);
+}
+
+/* A menu may be anywhere and as large as its program likes. One from a jail is
+ * cut to where its frame is in sight all around it, so that it cannot pass
+ * for something else, and is not drawn at all where that leaves nothing. */
+static void frame_menu(struct hikaru_surface_binding *binding) {
+    if (!xdg_is_popup(binding->xdg) || binding->content == NULL || binding->surface_tree == NULL) {
+        return;
+    }
+    const hikaru_state *core = binding->adapter->core;
+    struct hikaru_surface_tree tree;
+    struct hikaru_view_presentation presentation;
+    struct hikaru_box output;
+    if (!hikaru_state_surface_tree(core, binding->surface_id, &tree) ||
+        !hikaru_state_view_presentation(core, tree.view_id, &presentation) ||
+        !hikaru_state_output_geometry(core, presentation.output_id, &output)) {
+        wlr_scene_node_set_enabled(&binding->surface_tree->node, false);
+        wlr_scene_node_set_enabled(&binding->frame->node, false);
+        return;
+    }
+    /* From the menu's corner: the scene moves the node of a commit later. */
+    const struct wlr_box geometry = binding->xdg->geometry;
+    const int inset = view_inset(core, tree.view_id, &presentation.geometry);
+    int x = 0, y = 0;
+    for (const struct wlr_xdg_surface *menu = binding->xdg; xdg_is_popup(menu);
+            menu = wlr_xdg_surface_try_from_wlr_surface(menu->popup->parent)) {
+        x += menu->popup->current.geometry.x;
+        y += menu->popup->current.geometry.y;
+    }
+    const struct wlr_box room = {
+        .x = output.x + HIKARU_JAIL_FRAME_PX - (presentation.geometry.x + inset + x),
+        .y = output.y + HIKARU_JAIL_FRAME_PX - (presentation.geometry.y + inset + y),
+        .width = output.width - HIKARU_JAIL_FRAME_PX * 2, .height = output.height - HIKARU_JAIL_FRAME_PX * 2
+    };
+    const struct wlr_box whole = { .width = geometry.width, .height = geometry.height };
+    struct wlr_box seen;
+    const bool shown = wlr_box_intersection(&seen, &whole, &room);
+    if (shown) {
+        const struct wlr_box clip = {
+            .x = geometry.x + seen.x, .y = geometry.y + seen.y, .width = seen.width, .height = seen.height
+        };
+        wlr_scene_subsurface_tree_set_clip(&binding->surface_tree->node, &clip);
+    }
+    wlr_scene_node_set_enabled(&binding->surface_tree->node, shown);
+    const struct wlr_box band = {
+        .x = seen.x - HIKARU_JAIL_FRAME_PX, .y = seen.y - HIKARU_JAIL_FRAME_PX,
+        .width = seen.width + HIKARU_JAIL_FRAME_PX * 2, .height = seen.height + HIKARU_JAIL_FRAME_PX * 2
+    };
+    place_frame(binding, &band, shown);
+}
+
 void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
         const struct hikaru_change_set *changes) {
     if (changes == NULL) {
@@ -796,16 +870,17 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             continue;
         }
         place_view_node(adapter, binding, presentation.geometry.x, presentation.geometry.y);
-        const int border = view != NULL && xdg_is_toplevel(binding->xdg) ?
-            border_inset(adapter->core, &presentation.geometry) : 0;
-        const int content_width = presentation.geometry.width - border * 2;
-        const int content_height = presentation.geometry.height - border * 2;
+        const bool bordered = view != NULL && xdg_is_toplevel(binding->xdg);
+        const int border = bordered ? border_inset(adapter->core, &presentation.geometry) : 0;
+        const int inset = bordered ? view_inset(adapter->core, binding->view_id, &presentation.geometry) : 0;
+        const int content_width = presentation.geometry.width - inset * 2;
+        const int content_height = presentation.geometry.height - inset * 2;
         binding->clip_enabled = presentation.clip_content;
         binding->clip_width = content_width;
         binding->clip_height = content_height;
         apply_content_clip(binding);
         if (binding->content != NULL) {
-            wlr_scene_node_set_position(&binding->content->node, border, border);
+            wlr_scene_node_set_position(&binding->content->node, inset, inset);
             if (view != NULL) {
                 apply_dim(binding, presentation.activated);
             }
@@ -818,6 +893,14 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             wlr_scene_rect_set_color(binding->border, color);
             wlr_scene_node_set_enabled(&binding->border->node, presentation.visible && border > 0);
             wlr_scene_node_lower_to_bottom(&binding->border->node);
+        }
+        if (binding->frame != NULL) {
+            const struct wlr_box band = {
+                .x = border, .y = border,
+                .width = presentation.geometry.width - border * 2,
+                .height = presentation.geometry.height - border * 2
+            };
+            place_frame(binding, &band, inset > border);
         }
         if (binding->xdg != NULL && binding->xdg->initialized && xdg_is_toplevel(binding->xdg) && view != NULL) {
             if (binding->xdg->toplevel->scheduled.activated != presentation.activated) {
@@ -869,6 +952,11 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             focused = binding->surface;
         }
     }
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        if (binding->frame != NULL && binding->view_id < 0) {
+            frame_menu(binding);
+        }
+    }
     arm_animation(adapter);
     hikaru_shell_raise_stack(adapter);
     hikaru_shell_layers_restack(adapter);
@@ -917,6 +1005,8 @@ static void handle_tree_destroy(struct wl_listener *listener, void *data) {
     binding->tree = NULL;
     binding->content = NULL;
     binding->surface_tree = NULL;
+    binding->border = NULL;
+    binding->frame = NULL;
     binding->clip_enabled = false;
 }
 
@@ -1008,7 +1098,18 @@ static void handle_new_client(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, new_client);
     struct wl_client *client = data;
     struct hikaru_client_binding *binding = calloc(1, sizeof(*binding));
-    const int client_id = binding != NULL ? hikaru_state_connect_client(adapter->core) : -1;
+    char jail[HIKARU_NAME_LEN], kernel_jail[HIKARU_NAME_LEN];
+    pid_t pid = 0;
+    wl_client_get_credentials(client, &pid, NULL, NULL);
+    const enum hikaru_peer_place place = hikaru_peer_place(pid, kernel_jail);
+    hikaru_jail_label(jail, adapter->connecting_jail, place, kernel_jail);
+    const pid_t session = hikaru_shell_client_session(client);
+    int client_id = -1;
+    if (binding != NULL) {
+        client_id = jail[0] != '\0' ? hikaru_state_connect_jailed(adapter->core, jail) :
+            hikaru_lock_is_locker(adapter->lock, session) ? hikaru_state_connect_locker(adapter->core) :
+            hikaru_state_connect_client(adapter->core);
+    }
     if (client_id < 0) {
         free(binding);
         wl_client_post_no_memory(client);
@@ -1020,8 +1121,8 @@ static void handle_new_client(struct wl_listener *listener, void *data) {
     binding->destroy.notify = handle_client_destroy;
     wl_client_add_destroy_listener(client, &binding->destroy);
     wl_list_insert(adapter->clients.prev, &binding->link);
-    fprintf(stderr, "Hikaru: client %d connected\n", client_id);
-    if (hikaru_process_session_may_capture(adapter->processes, hikaru_shell_client_session(client))) {
+    fprintf(stderr, "Hikaru: client %d connected%s%s\n", client_id, jail[0] != '\0' ? " from jail " : "", jail);
+    if (hikaru_process_session_may_capture(adapter->processes, session)) {
         hikaru_state_grant_capture(adapter->core, client_id);
     }
 }
@@ -1092,11 +1193,12 @@ static void configure_popup(struct hikaru_surface_binding *binding) {
     }
     struct hikaru_box output;
     if (hikaru_state_output_geometry(binding->adapter->core, presentation.output_id, &output)) {
-        const int border = border_inset(binding->adapter->core, &presentation.geometry);
+        const int inset = view_inset(binding->adapter->core, tree.view_id, &presentation.geometry);
+        const int frame = binding->frame != NULL ? HIKARU_JAIL_FRAME_PX : 0;
         const struct wlr_box bounds = {
-            .x = output.x - (presentation.geometry.x + border),
-            .y = output.y - (presentation.geometry.y + border),
-            .width = output.width, .height = output.height
+            .x = output.x + frame - (presentation.geometry.x + inset),
+            .y = output.y + frame - (presentation.geometry.y + inset),
+            .width = output.width - frame * 2, .height = output.height - frame * 2
         };
         wlr_xdg_popup_unconstrain_from_box(binding->xdg->popup, &bounds);
     }
@@ -1145,14 +1247,17 @@ static void handle_commit(struct wl_listener *listener, void *data) {
                     WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE);
             }
             if (hikaru_state_view_presentation(binding->adapter->core, binding->view_id, &presentation)) {
-                const int border = border_inset(binding->adapter->core, &presentation.geometry);
+                const int inset = view_inset(binding->adapter->core, binding->view_id, &presentation.geometry);
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
-                    presentation.geometry.width - border * 2, presentation.geometry.height - border * 2);
+                    presentation.geometry.width - inset * 2, presentation.geometry.height - inset * 2);
             }
         } else {
             configure_popup(binding);
             wlr_xdg_surface_schedule_configure(binding->xdg);
         }
+    }
+    if (binding->frame != NULL && binding->view_id < 0) {
+        frame_menu(binding);
     }
     if (binding->view_id >= 0 && binding->surface->mapped && xdg_is_toplevel(binding->xdg)) {
         const struct wlr_box geometry = binding->xdg->geometry;
@@ -1218,14 +1323,34 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     wl_list_insert(adapter->surfaces.prev, &binding->link);
 }
 
+/* A window that asks for the whole output takes the focus along. One that may
+ * not have the focus stays as it is and is marked; the protocol wants a
+ * configure all the same. */
+static bool may_cover_output(struct hikaru_surface_binding *binding) {
+    struct hikaru_change_set changes;
+    if (hikaru_state_view_may_take_focus(binding->adapter->core, binding->view_id)) {
+        const struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
+        hikaru_state_apply_action(binding->adapter->core, &action, &changes);
+        return true;
+    }
+    if (hikaru_state_view_set_urgent(binding->adapter->core, binding->view_id, true, &changes)) {
+        hikaru_shell_reconcile(binding->adapter, &changes);
+    }
+    if (binding->xdg->initialized) {
+        wlr_xdg_surface_schedule_configure(binding->xdg);
+    }
+    return false;
+}
+
 static void handle_maximize(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_maximize);
     (void)data;
     struct hikaru_change_set changes;
-    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
-    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
     const bool maximized = xdg_is_toplevel(binding->xdg) &&
         binding->xdg->toplevel->requested.maximized;
+    if (maximized && !may_cover_output(binding)) {
+        return;
+    }
     hikaru_state_view_arrangement(binding->adapter->core, binding->view_id,
         maximized ? HIKARU_ARRANGE_MAXIMIZED : HIKARU_ARRANGE_TILED, &changes);
     reconcile_all(binding->adapter);
@@ -1235,15 +1360,18 @@ static void handle_fullscreen(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, request_fullscreen);
     (void)data;
     struct hikaru_change_set changes;
-    struct hikaru_action action = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = binding->view_id };
-    hikaru_state_apply_action(binding->adapter->core, &action, &changes);
     const bool fullscreen = xdg_is_toplevel(binding->xdg) &&
         binding->xdg->toplevel->requested.fullscreen;
+    if (fullscreen && !may_cover_output(binding)) {
+        return;
+    }
     if (fullscreen && binding->xdg->toplevel->requested.fullscreen_output != NULL) {
         struct hikaru_output_binding *output = hikaru_output_binding_from_wlr(
             binding->adapter->outputs, binding->xdg->toplevel->requested.fullscreen_output);
         if (output != NULL) {
-            action = (struct hikaru_action){ .type = HIKARU_ACTION_MOVE_OUTPUT, .target_id = output->output_id };
+            const struct hikaru_action action = {
+                .type = HIKARU_ACTION_MOVE_OUTPUT, .target_id = output->output_id
+            };
             hikaru_state_apply_action(binding->adapter->core, &action, &changes);
         }
     }
@@ -1403,7 +1531,8 @@ static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg
         wl_client_post_no_memory(xdg->client->client);
         return;
     }
-    if (role == HIKARU_SURFACE_TOPLEVEL) {
+    const bool jailed = hikaru_state_client_jail(adapter->core, binding->client_id) != NULL;
+    if (role == HIKARU_SURFACE_TOPLEVEL || jailed) {
         /* wlr_scene_xdg_surface_create (wlroots 0.20 types/scene/xdg_shell.c)
          * makes the window's subsurface tree its first and, until a popup
          * opens, only child; popups are added after it. Clipping that child
@@ -1414,6 +1543,23 @@ static void handle_xdg_role(struct hikaru_shell_adapter *adapter, struct wlr_xdg
                 binding->surface_tree = wlr_scene_tree_from_node(first);
             }
         }
+    }
+    if (jailed) {
+        /* A window's frame is below its content; a menu's moves with it. */
+        const float color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        binding->frame = wlr_scene_rect_create(role == HIKARU_SURFACE_TOPLEVEL ? binding->tree : binding->content,
+            1, 1, color);
+        if (binding->frame == NULL) {
+            wlr_scene_node_destroy(&binding->tree->node);
+            remove_listener(&binding->xdg_destroy);
+            binding->xdg = NULL;
+            wl_client_post_no_memory(xdg->client->client);
+            return;
+        }
+        wlr_scene_node_lower_to_bottom(&binding->frame->node);
+        wlr_scene_node_set_enabled(&binding->frame->node, false);
+    }
+    if (role == HIKARU_SURFACE_TOPLEVEL) {
         struct hikaru_change_set changes;
         binding->view_id = hikaru_state_manage_view(adapter->core, binding->surface_id, &changes);
         if (binding->view_id < 0) {
@@ -1505,6 +1651,10 @@ void hikaru_shell_log_capture(struct hikaru_shell_adapter *adapter, struct wl_cl
             "Hikaru: client %d (process %ld) may not copy the screen; see capture in hikaru.conf\n",
             binding->client_id, (long)pid);
     }
+}
+
+const char *hikaru_shell_client_jail(struct hikaru_shell_adapter *adapter, struct wl_client *client) {
+    return hikaru_state_client_jail(adapter->core, hikaru_shell_client_id(adapter, client));
 }
 
 int hikaru_shell_client_id(struct hikaru_shell_adapter *adapter, struct wl_client *wl_client) {
@@ -1699,7 +1849,9 @@ void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter) {
 static void handle_start_drag(struct wl_listener *listener, void *data) {
     struct hikaru_shell_adapter *adapter = wl_container_of(listener, adapter, start_drag);
     struct wlr_drag *drag = data;
-    if (drag == NULL || drag->icon == NULL) {
+    /* The picture has no frame, may have any size, and is over everything. */
+    if (drag == NULL || drag->icon == NULL ||
+        hikaru_shell_client_jail(adapter, drag->seat_client->client) != NULL) {
         return;
     }
     adapter->drag_icon = wlr_scene_drag_icon_create(adapter->outputs->content, drag->icon);
@@ -1787,8 +1939,9 @@ static void handle_request_activate(struct wl_listener *listener, void *data) {
     }
     struct hikaru_change_set changes;
     /* A token with no seat passed wlroots commit checks but was not tied to
-     * this seat's input. Mark the view and leave the keyboard alone. */
-    if (event->token->seat == NULL) {
+     * this seat's input. Mark the view and leave the keyboard alone. So for a
+     * window from a jail: any input that its program ever had gives a token. */
+    if (event->token->seat == NULL || !hikaru_state_view_may_take_focus(adapter->core, binding->view_id)) {
         if (hikaru_state_view_set_urgent(adapter->core, binding->view_id, true, &changes)) {
             hikaru_shell_reconcile(adapter, &changes);
         }
@@ -1944,9 +2097,9 @@ static void hikaru_position_im_popups(struct hikaru_shell_adapter *adapter) {
             if (binding->view_id >= 0 &&
                 hikaru_state_view_presentation(adapter->core, binding->view_id, &presentation) &&
                 presentation.visible) {
-                const int border = border_inset(adapter->core, &presentation.geometry);
-                origin_x += border;
-                origin_y += border;
+                const int inset = view_inset(adapter->core, binding->view_id, &presentation.geometry);
+                origin_x += inset;
+                origin_y += inset;
             }
         }
         if (text_input->current.features & WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) {
@@ -2200,9 +2353,43 @@ struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     return adapter->input_method->keyboard_grab;
 }
 
+/* What a client from a jail sees: what an application needs for windows,
+ * menus, input while it has the focus, and pictures. Everything else, and
+ * whatever Hikaru offers in the future, is hidden until it is put here. Not
+ * here are the ways to draw outside a window (layer-shell), to lock, to copy
+ * the screen, to see or stop keys (input methods, shortcuts-inhibit), to learn
+ * that nobody is there (idle-notify), and to change outputs. */
+static bool jail_may_see(const char *interface) {
+    static const char *const visible[] = {
+        "wl_compositor", "wl_subcompositor", "wl_shm", "zwp_linux_dmabuf_v1", "wl_drm",
+        "wp_linux_drm_syncobj_manager_v1", "wl_fixes", "wl_seat", "wl_output", "zxdg_output_manager_v1",
+        "xdg_wm_base", "zxdg_decoration_manager_v1", "org_kde_kwin_server_decoration_manager",
+        "xdg_activation_v1", "wl_data_device_manager", "zwp_primary_selection_device_manager_v1",
+        "wp_viewporter", "wp_fractional_scale_manager_v1", "wp_single_pixel_buffer_manager_v1",
+        "wp_presentation", "wp_content_type_manager_v1", "wp_color_manager_v1",
+        "wp_cursor_shape_manager_v1", "zwp_pointer_constraints_v1", "zwp_relative_pointer_manager_v1",
+        "zwp_pointer_gestures_v1", "zwp_tablet_manager_v2", "zwp_text_input_manager_v3",
+        "zwp_idle_inhibit_manager_v1"
+    };
+    for (size_t index = 0; index < sizeof(visible) / sizeof(visible[0]); ++index) {
+        if (strcmp(interface, visible[index]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool hikaru_global_filter(const struct wl_client *client, const struct wl_global *global, void *data) {
     struct hikaru_shell_adapter *adapter = data;
-    if (adapter == NULL || adapter->security_context == NULL || client == NULL || global == NULL) {
+    if (adapter == NULL || client == NULL || global == NULL) {
+        return true;
+    }
+    const int client_id = hikaru_shell_client_id(adapter, (struct wl_client *)client);
+    /* One that Core has not taken in is about to be disconnected. */
+    if (client_id < 0 || hikaru_state_client_jail(adapter->core, client_id) != NULL) {
+        return jail_may_see(wl_global_get_interface(global)->name);
+    }
+    if (adapter->security_context == NULL) {
         return true;
     }
     const struct wlr_security_context_v1_state *context =

@@ -133,7 +133,7 @@ static int usage(void) {
     puts("Usage: hikaructl [--socket PATH] [--redact] COMMAND [ARG...]\n"
          "Inspect:  state outputs modes views focus workspaces sheets groups marks\n"
          "          subscribe (prints \"changed\" on every change until Hikaru exits)\n"
-         "          clients surfaces input renderer damage security\n"
+         "          clients surfaces jails input renderer damage security\n"
          "Control:  lock reload\n"
          "          output-disable ID output-enable ID\n"
          "          output-power off|on\n"

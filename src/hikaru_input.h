@@ -58,6 +58,12 @@ struct hikaru_input_adapter {
     struct wl_listener touch_frame;
     struct wl_listener request_cursor;
     struct wl_listener cursor_shape;
+    /* The cursor that a client from a jail set, while it may change. */
+    struct wlr_surface *jail_cursor;
+    int32_t jail_hotspot_x;
+    int32_t jail_hotspot_y;
+    struct wl_listener jail_cursor_commit;
+    struct wl_listener jail_cursor_destroy;
     struct wl_listener shell_changed;
     struct wl_listener new_constraint;
     struct wl_listener constraint_destroy;
