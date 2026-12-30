@@ -609,6 +609,35 @@ This keeps programs from watching quietly. It does not protect you from a
 program of yours that goes out of its way: it can read the pictures you
 saved, or change this file ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)).
 
+### 7.17 Windows from jails, guests, and containers
+
+```text
+jail browser #5f87af
+jail work #af875f
+```
+
+Each line gives a jail a socket of its own and its windows a frame in this
+color, inside the usual border. hikaru-bar shows the name before the title of
+the window in focus. A name has letters, digits, `.`, `_`, and `-`, up to 31;
+there can be 16.
+
+`hikaructl jails` shows where the sockets are. Each is alone in a directory
+that you mount into the jail: [FREEBSD.md](FREEBSD.md#windows-from-a-jail) has
+the steps. A container on Linux gets it the same way:
+
+```sh
+podman run -v ~/.local/state/hikaru/jails/work:/hikaru:ro \
+    -e WAYLAND_DISPLAY=/hikaru/wayland-0 ...
+```
+
+A program that comes through such a socket cannot draw outside its frame, copy
+the screen, lock the session, or take the keyboard by itself. A frame in the
+red of a window that wants attention is one from a jail that has no line here.
+
+The frame tells you where a window is from. **It is no protection**: that is the
+jail's work. And a window from a jail reads the clipboard while it has the
+focus, like every other ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)).
+
 ## 8. A complete small file
 
 A working file you can type in five minutes. It has its own `bind` lines,

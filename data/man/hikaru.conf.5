@@ -119,6 +119,26 @@ Default
 the samples have
 .BR "capture screenshot" .
 .TP
+.BI jail " name " # rrggbb
+A jail, a guest, or a container: its windows get a frame in this color, and it
+gets a Wayland socket of its own, alone in
+.IR ~/.local/state/hikaru/jails/ name
+(or below
+.BR $XDG_STATE_HOME ),
+which is to be mounted into it read\-only.
+Its programs cannot draw outside their frames, copy the screen, lock the
+session, or take the keyboard by themselves.
+The frame shows where a window is from.
+It is no protection; that is the work of the jail.
+.I name
+has up to 31 letters, digits, and
+.BR . ", " _ ", " \- ;
+there can be 16.
+The last line for a name counts.
+On a reload sockets come and go with the lines, and windows stay.
+.B hikaructl jails
+lists them.
+.TP
 .BI autostart " program" \fR|\fI path
 Run once when the session starts, either an unqualified program name or an
 absolute path.

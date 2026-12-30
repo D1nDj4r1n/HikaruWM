@@ -221,11 +221,43 @@ has one timer, armed for the time that is left. Input only notes its time.
 A mapped idle inhibitor on a visible surface holds the lock off until
 `idle-lock-limit` seconds after the last input.
 
+## Windows from jails
+
+[ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md) has the reasons.
+`src/hikaru_jail.c` listens on one socket for each `jail` line of the
+configuration and follows a reload. A client that connects gets its label in
+`handle_new_client`: `hikaru_peer_place` asks the kernel where the process
+runs, and `hikaru_jail_label` in Core weighs that against the socket. The label
+stays with the client and is all that the rest goes by:
+
+- `hikaru_global_filter` offers it the globals in `jail_may_see`.
+- `hikaru_state_view_inset` is the border and the frame of a view.
+  `place_frame` draws the frame, `frame_menu` that of a menu, which it also
+  cuts; `clip_content` is always set for a view.
+- `hikaru_state_view_may_take_focus` answers activation, fullscreen, and
+  maximize. A connecting client from a jail does not use up the focus that a
+  launch has announced.
+- `handle_cursor_request` in the input adapter checks size and hotspot of its
+  cursor, also when either changes later.
+- `hikaru_table_has_room` counts it against half of each table.
+
+## Menus, drags, and the seat
+
+wlroots lets a menu (`xdg_popup.grab`) and a drag hold the seat and asks them
+before it moves the focus or sends a key. Hikaru lets a program hold it while it
+has the keyboard or the pointer (`may_hold_input`), ends the hold when the focus
+moves to another surface, and takes everything back, fingers included, when the
+session locks (`take_input_back`). Key bindings work over an open menu, not
+during a drag. A window holds or confines the pointer only while it has the
+keyboard. When the window in focus goes away, the one that had the focus before
+gets it back.
+
 ## Diagnostics
 
-`hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600,
-SO_PEERCRED uid match). Inspect commands dump Core; `clients` and `surfaces`
-report lifecycle phases. `lock` locks the session and starts the locker, or
+`hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600; the
+kernel has to say that the peer has the same uid and runs where Hikaru runs,
+`src/hikaru_peer.c`). Inspect commands dump Core; `clients` and `surfaces`
+report lifecycle phases, and `jails` the sockets of jails. `lock` locks the session and starts the locker, or
 answers `ERR no-locker NAME` when it is not installed. `reload`
 applies the search-path file before the reply and reports `reload-applied` or
 `reload-rejected`. A present invalid file is not skipped for a later path.

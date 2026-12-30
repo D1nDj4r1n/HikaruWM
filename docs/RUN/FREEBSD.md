@@ -194,11 +194,79 @@ The same keys return, and each monitor shows what it showed before.
 - The default device rules for jails (`devfsrules_jail`, `devfsrules_jail_vnet`)
   hide `/dev/dri` and `/dev/input`. Keep it so. A jail that can read
   `/dev/input` reads every key you press, your password included.
-- Do not hand Hikaru's Wayland socket to a jail. Whoever has it is a program
-  of yours: it may draw over everything, a false lock screen too. It may not
-  copy the screen: `capture screenshot` in the sample leaves that to the Print
-  key ([CONFIGURATION.md](CONFIGURATION.md) 7.16; a `hikaru.conf` of yours from
-  before needs the line). Hikaru cannot tell a jail's windows from others yet.
+- A jail that needs windows gets a socket of its own from Hikaru, and its
+  windows a colored frame. The frame shows you where a window is from. It
+  protects nothing; that is the jail's work
+  ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)).
+
+### Windows from a jail
+
+1. Name the jail and pick a color, in `~/.config/hikaru/hikaru.conf`:
+
+   ```text
+   jail browser #5f87af
+   ```
+
+   Then `hikaructl reload` and `hikaructl jails`. The second shows the socket,
+   which is alone in `~/.local/state/hikaru/jails/browser/`.
+
+2. Give the jail this directory, read-only. In its `jail.conf`, with the paths
+   of your home and your jail:
+
+   ```text
+   browser {
+       # what it has already
+       mount += "/home/YOU/.local/state/hikaru/jails/browser /jails/browser/hikaru nullfs ro 0 0";
+   }
+   ```
+
+   Run `mkdir /jails/browser/hikaru` once and restart the jail. The mount stays
+   right when you log out and in again.
+
+3. Start the program, as root on the host:
+
+   ```sh
+   jexec -U USER browser env WAYLAND_DISPLAY=/hikaru/wayland-0 \
+       XDG_RUNTIME_DIR=/home/USER/.run HOME=/home/USER firefox
+   ```
+
+   `USER` is a user in the jail and need not have your uid. `.run` is a directory
+   of theirs with mode 700, for the sockets of their programs.
+
+A new window from a jail does not take the keyboard unless no other window
+has it. Its border turns red; go there with a key or a click.
+
+What to leave alone:
+
+- Do not mount `/var/run/xdg` or the socket in it into a jail. Hikaru would mark
+  the windows all the same and refuse the jail its control socket, but other
+  programs' sockets are there, too.
+- Do not share `/tmp/.X11-unix`. X11 programs cannot be told apart.
+- `/dev/dri` in a jail is a choice: programs draw faster, and the jail reaches
+  the GPU driver in the kernel. Without it they draw in software.
+
+A window from a jail can still read the clipboard while it has the focus,
+and put something there. So copy a password only when you are about to paste
+it. The rest of what is left open is in
+[CONTROLS.md](../SEC/CONTROLS.md#windows-from-jails).
+
+### Windows from a bhyve guest
+
+A guest has no directory to mount. What you see of it is a program on the
+host: a terminal with `ssh`, or a VNC viewer on the screen that bhyve offers
+(`fbuf`). Name the guest with a `jail` line, too, and start that program through
+the socket of that name:
+
+```sh
+guest=$HOME/.local/state/hikaru/jails/work/wayland-0
+WAYLAND_DISPLAY=$guest foot ssh USER@GUEST
+WAYLAND_DISPLAY=$guest wlvncc GUEST
+```
+
+The viewer has to be a Wayland program, as `wlvncc` is; an X11 one goes around
+the socket. Single windows of a guest could come through `waypipe`. It is in the
+ports tree without a package for FreeBSD 14 and 15 (December 2026), and has not
+been tried with Hikaru.
 
 ## What differs from Linux
 

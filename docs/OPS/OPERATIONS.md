@@ -102,7 +102,7 @@ XDG_RUNTIME_DIR="$runtime_dir" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
 
 ```text
 hikaructl state|outputs|views|focus|workspaces|sheets|groups|marks
-         clients|surfaces|input|renderer|damage|security|lock|reload
+         clients|surfaces|jails|input|renderer|damage|security|lock|reload
          output-disable ID|output-enable ID
          output-power off|on
          action ACTION [ARG]

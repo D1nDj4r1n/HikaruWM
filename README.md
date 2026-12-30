@@ -40,6 +40,8 @@ real locker, suspend/resume, or battery behavior.
 - Output layout, hotplug policy, and display power separate from logical disable
 - Session lock that holds without its locker, also after a time without input
   (`idle-lock`); the locker speaks `ext-session-lock-v1`
+- A colored frame and a restricted Wayland socket for each jail, guest, or
+  container that opens windows ([ADR 0031](docs/ADR/0031-WINDOWS-FROM-JAILS.md))
 - A local Unix socket and the `hikaructl` client
 - Optional XWayland, compiled only when wlroots provides it
 
@@ -532,8 +534,8 @@ run the same suite.
 Both then install with `scripts/hikaru-install` and start the installed
 `hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
 Two more jobs run whole sessions. On FreeBSD a user logs in on a console, and
-seatd, a virtual keyboard, foot, Neovim, Firefox, waylock, a jail, and
-`/etc/rc.suspend` take part (`.github/ci/freebsd-seat.sh`); the output is
+seatd, a virtual keyboard, foot, Neovim, Firefox, waylock, jails with windows
+of their own, and `/etc/rc.suspend` take part (`.github/ci/freebsd-seat.sh`); the output is
 headless. On Linux Hikaru drives a DRM device of the kernel without a monitor
 (vkms, `.github/ci/linux-drm.sh`), built with ASan and UBSan. Pixman renders
 everywhere. CI runs no GPU and no logind session.

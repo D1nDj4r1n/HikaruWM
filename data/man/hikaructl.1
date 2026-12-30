@@ -100,6 +100,15 @@ the focused output, workspace, sheet and view.
 .BR workspaces ", " sheets ", " groups ", " marks
 The corresponding objects.
 .TP
+.B jails
+The jails in the configuration: name, color of the frame, clients, windows,
+and the path of the socket, which is empty when another session has it. The
+last fields of
+.B views
+and
+.B clients
+are the jail that each is from and its color, empty for this system.
+.TP
 .BR clients ", " surfaces
 Wayland clients and surfaces with their lifecycle phase.
 .TP

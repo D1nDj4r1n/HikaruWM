@@ -29,6 +29,7 @@ exposure.
 | Console keys while locked | Ctrl+Alt+F1..F12 ask the seat manager for another console also while locked | The other console has its own login; the session stays locked and drives no output meanwhile. It is the way to a session whose locker does not work |
 | Drag while locked | Refused drag sources are destroyed; in-progress drags cancel on lock | Input protocol test: active drag cancelled on lock; `start_drag` while locked cancelled; not a substitute for seat isolation |
 | Capture | Hikaru-owned screencopy v3, SHM only; copies fail while lock is not NORMAL; with `capture` naming commands, for everybody but these, started by their key ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)); `capture_advertised` stays false; sandboxed clients cannot bind it | `any` without the line; the samples name `screenshot`. Not a wall against programs of the same user, see below. Not a portal. Cursor is not composited. DMA-BUF capture is not offered |
+| Jails, guests, containers | A socket for each, alone in a directory for mounting; its clients see a list of protocols, their windows have a frame, and the control socket refuses them ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)) | The frame is a hint, not a boundary; the clipboard is shared with the window in focus; see below |
 | Security context | Sandboxed clients cannot bind session lock, wlr-output-management, input-method, nested security-context, screencopy, or output-power | Not a full sandbox; layer-shell and ordinary application globals remain |
 | Clipboard / primary selection | Core stores owner client IDs only; native set-selection requires focused seat client, valid serial, and NORMAL lock; XWayland may own without native focus, still refused while locked | Payloads are not logged; not a clipboard manager; unfocused native clients cannot take ownership; hardware paste unvalidated |
 | Input method | One `input-method-v2` per seat; extras `unavailable`; filtered from sandboxed clients; IME activate/commit skipped while lock is not NORMAL; keyboard grab receives keys instead of compositor bindings only while unlocked; IM popups hidden while locked | Sensitive text is relayed, not logged; no in-process IME; input protocol Super+Tab grab skip while locked |
@@ -98,7 +99,8 @@ nobody else (`tests/test_idle_lock.sh`, `takeover`).
 What this does not hold off are programs that run as this user outside jails:
 
 - They can lock an open session with a false lock screen of their own and read
-  the password typed there. So can any program that has the Wayland socket.
+  the password typed there. So can any program that has the session's own
+  Wayland socket; one that has only the socket of a jail cannot.
 - Where the system allows debugging other processes of the same user (FreeBSD:
   `security.bsd.unprivileged_proc_debug`, Linux: `kernel.yama.ptrace_scope`)
   they can take over the locker or Hikaru.
@@ -134,11 +136,42 @@ naming commands, as in both samples, a program gets them only when a key
 started it for that, and only while it runs. The log names every process that
 copied the screen or was refused.
 
-For a program that has the Wayland socket and nothing else, such as one in a
-jail that was given it, this is the end of it. A program that runs as this user
+For a program that has the Wayland socket and nothing else this is the end of
+it, and a jail with a socket of its own cannot even ask. A program that runs as this user
 outside jails still has other ways: the saved pictures, a `grim` of its own
 earlier in `PATH`, `hikaru.conf` and a reload, and debugging the program that
 may.
+
+## Windows from jails
+
+Status: 2026-12-30 ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)). The jail is
+the boundary. The frame around its windows is for the person in front of them;
+Hikaru decides nothing by it.
+
+What a program gets that has only the socket of its jail:
+
+| It may | It may not |
+| --- | --- |
+| open windows and menus, inside their frames | draw anywhere else: no layer-shell, no large cursor, no picture with a drag |
+| have the keys and the pointer while the user has its window in focus | take the focus from another window, see keys as an input method, turn off Hikaru's keys, or hold the pointer after the focus has moved on |
+| read and set the clipboard while in focus | copy the screen, whatever `capture` says |
+| see the outputs, with the model and serial number of each monitor | change them, turn them off, or set their colors |
+| hold off the idle lock while in sight, up to `idle-lock-limit` | lock the session, unlock it, or learn that nobody is there |
+| fill half of Hikaru's tables | keep the locker from connecting |
+
+What this does not hold off:
+
+- **A mistake in the compositor.** Hikaru, wlroots, and Mesa read what the client
+  sends, with the rights of the user. A jail for somebody hostile is better
+  off without the socket. `/dev/dri` in the jail adds the GPU driver.
+- Memory and time: only numbers of clients, surfaces, and windows are limited.
+- A person who does not look at the frame.
+
+On FreeBSD the kernel's word on where a process runs counts before the socket
+(`src/hikaru_peer.c`). With `security.bsd.see_jail_proc=0` it says nothing, and
+such a process is taken for a jailed one: on the session's own socket its
+windows are marked `unknown`, and the control socket refuses it. Elsewhere only
+the socket tells, so do not give a container the session's own.
 
 ## Lock acknowledgement release blocker
 

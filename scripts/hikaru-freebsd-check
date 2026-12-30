@@ -143,6 +143,21 @@ if has hikaru; then
                 ;;
             ?*) ok "$capture" ;;
         esac
+        # Counted and not named: names of jails say what is in them.
+        jails=0 mounted=0
+        while read -r place; do
+            [ -n "$place" ] || continue
+            jails=$((jails + 1))
+            if mount -t nullfs 2>/dev/null | grep -qF "$place on "; then mounted=$((mounted + 1)); fi
+        done <<EOF
+$(printf '%s\n' "$reply" | sed -n 's/^.*: windows from jail .*; its socket is in //p')
+EOF
+        if [ "$jails" -gt "$mounted" ]; then
+            note "$jails named in the configuration for windows from jails, $mounted mounted into one:"
+            also "docs/RUN/FREEBSD.md, Windows from a jail (a guest needs no mount)"
+        elif [ "$jails" -gt 0 ]; then
+            ok "all $jails jails named in the configuration have their socket"
+        fi
     else
         lacks "its configuration is not valid: hikaru --check says"
         echo "$reply" | sed 's/^/           /'

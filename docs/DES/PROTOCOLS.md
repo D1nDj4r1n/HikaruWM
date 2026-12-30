@@ -45,6 +45,20 @@ Advertising a global is not the same as complete application acceptance.
 | wlr-output-power-management | RECOMMENDED | v1 via wlroots 0.20 | wlopm blanks displays | `set_mode` toggles Core `powered` without logical disable. `hikaructl output-power off\|on` is allowed while locked; `output-disable` remains refused while locked. Powered-off outputs stay ACTIVE with geometry and do not schedule frames | Unit tests preserve workspace/geometry; lifecycle test disables the CRTC; session client blanks two heads. Physical panel power is unvalidated |
 | XWayland integration | OPTIONAL | Isolated adapter when Meson `xwayland` is enabled and wlroots was built with XWayland | Legacy application compatibility | Additional client/isolation boundary | Lazy `wlr_xwayland_create`; fail-soft if the `Xwayland` binary is missing. Inherited `DISPLAY` is unset at session start; the reserved XWayland display is published immediately so the first X11 client can connect. Dissociate releases managed trees; arrangement/move/resize refused while locked. Native Wayland does not depend on it. Headless xeyes/xterm map/teardown recorded. Clipboard/primary UTF-8 bridged through XWM when an XWayland surface is focused. `hikaructl security` reports `xwayland=`. A surface Xwayland committed before association is mapped at association (wlroots maps only on a later commit; idle windows otherwise never showed). Override-redirect windows are not configured, maximized, or restacked by the window manager (wlroots asserts on restacking them); their view follows `set_geometry`. Test `override-redirect X11 window` |
 
+## What clients from jails see
+
+A client from a jail ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)) is offered
+these globals and no other: wl_compositor, wl_subcompositor, wl_shm,
+linux-dmabuf, wl_drm, linux-drm-syncobj, wl_fixes, wl_seat, wl_output,
+xdg-output, xdg-shell, xdg-decoration, org_kde_kwin_server_decoration,
+xdg-activation, wl_data_device_manager, primary selection, viewporter,
+fractional-scale, single-pixel buffer, presentation-time, content-type,
+color-management, cursor-shape, pointer constraints, relative pointer,
+pointer-gestures, tablet, text-input, and idle inhibit, as far as Hikaru has
+them. The list is `jail_may_see` in `src/hikaru_shell.c`. A protocol that is new
+here is hidden from jails, and `tests/test_jail.c` fails when one is on the
+list that it does not know.
+
 No staging protocol is enabled by assumption. Additions must specify actual
 versions, authorization, lifecycle, compatibility, tests, and failure behavior
 before changing this matrix. See [current evidence](../STATUS/GATES.md).

@@ -87,6 +87,7 @@ case $1 in
     --check) fact config && exit 1
         echo "/home/somebody/.config/hikaru/hikaru.conf: locks after $(fact idle) s without input" | grep -v "after  s"
         echo "/home/somebody/.config/hikaru/hikaru.conf: $(fact capture)"
+        fact jails
         echo "/home/somebody/.config/hikaru/hikaru.conf: OK" ;;
 esac
 EOF
@@ -214,6 +215,20 @@ rm "$HIKARU_TEST_FACTS/rc.hikaru_lock_enable"
 run
 [ "$status" = 0 ] || fail "an unlocked suspend is a note"
 says "it would sleep unlocked"
+complete_machine
+printf '%s\n' "x: windows from jail secret have a frame in #5f87af; its socket is in /home/somebody/s/secret" \
+    "x: windows from jail other have a frame in #af875f; its socket is in /home/somebody/s/other" \
+    > "$HIKARU_TEST_FACTS/jails"
+echo "/home/somebody/s/secret on /jails/secret/hikaru (nullfs, local, read-only)" >> "$HIKARU_TEST_FACTS/mounts"
+run
+[ "$status" = 0 ] || fail "a jail without its socket is a note"
+says "^NOTE     2 named in the configuration for windows from jails, 1 mounted into one"
+silent "secret"
+echo "/home/somebody/s/other on /jails/other/hikaru (nullfs, local, read-only)" >> "$HIKARU_TEST_FACTS/mounts"
+run
+says "^OK       all 2 jails named in the configuration have their socket"
+silent "secret"
+rm "$HIKARU_TEST_FACTS/jails"
 complete_machine
 echo "every program may copy the screen" > "$HIKARU_TEST_FACTS/capture"
 run
