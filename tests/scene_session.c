@@ -80,14 +80,23 @@ void session_touch(struct session *session, double x, double y) {
     wl_signal_emit_mutable(&session->touch.events.frame, NULL);
 }
 
+void session_key(struct session *session, uint32_t keycode, bool pressed) {
+    struct wlr_keyboard_key_event event = {
+        .time_msec = 10, .keycode = keycode, .update_state = true,
+        .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
+    };
+    wlr_keyboard_notify_key(&session->keyboard, &event);
+}
+
 void session_type(struct session *session, uint32_t keycode) {
-    for (int pressed = 1; pressed >= 0; --pressed) {
-        struct wlr_keyboard_key_event event = {
-            .time_msec = 10, .keycode = keycode, .update_state = true,
-            .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
-        };
-        wlr_keyboard_notify_key(&session->keyboard, &event);
-    }
+    session_key(session, keycode, true);
+    session_key(session, keycode, false);
+}
+
+void session_type_super(struct session *session, uint32_t keycode) {
+    session_key(session, KEY_LEFTMETA, true);
+    session_type(session, keycode);
+    session_key(session, KEY_LEFTMETA, false);
 }
 
 void session_start(struct session *session, const char *config, int width, int height) {

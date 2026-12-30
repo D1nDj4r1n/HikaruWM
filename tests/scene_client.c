@@ -298,6 +298,8 @@ void window_close(struct window *window) {
     xdg_surface_destroy(window->xdg);
     wl_surface_destroy(window->surface);
     wl_list_remove(&window->link);
+    wl_display_flush(window->client->display);
+    window->client->pump(window->client->data);
     free(window);
 }
 

@@ -45,7 +45,9 @@ void session_point(struct session *session, double x, double y);
 void session_press(struct session *session, bool pressed);
 /* A finger that comes down, moves, or, at (-1, -1), leaves. */
 void session_touch(struct session *session, double x, double y);
-/* Presses and releases a key. */
+void session_key(struct session *session, uint32_t keycode, bool pressed);
+/* Presses and releases a key, alone or with Super held. */
 void session_type(struct session *session, uint32_t keycode);
+void session_type_super(struct session *session, uint32_t keycode);
 
 #endif

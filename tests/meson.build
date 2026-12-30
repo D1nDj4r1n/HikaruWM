@@ -126,6 +126,9 @@ test('pointer on a changing scene', test_pointer_scene, timeout: 30)
 test_lock_input = executable('test_lock_input', 'test_lock_input.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('a lock takes the input from open menus and drags', test_lock_input, timeout: 30)
+test_open_menu = executable('test_open_menu', 'test_open_menu.c',
+  dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('keys and focus over an open menu', test_open_menu, timeout: 30)
 
 capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])

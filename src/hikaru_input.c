@@ -278,7 +278,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
     }
     struct hikaru_action action = {0};
     const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
-    if (pressed && !wlr_seat_keyboard_has_grab(adapter->shell->seat) && !locked &&
+    if (pressed && adapter->shell->seat->drag == NULL && !locked &&
         hikaru_shell_im_keyboard_grab(adapter->shell) == NULL &&
         !hikaru_shell_shortcuts_inhibited(adapter->shell) &&
         (resolve_mode(adapter, modifiers, symbol, &action) ||
@@ -429,6 +429,9 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
             }
         }
         }
+    }
+    if (surface != NULL && hikaru_shell_pointer_withheld(adapter->shell, surface)) {
+        surface = NULL;
     }
     if (core->lock != HIKARU_LOCK_NORMAL) {
         if (surface == NULL || adapter->shell->lock == NULL ||

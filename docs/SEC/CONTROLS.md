@@ -115,9 +115,16 @@ the menu, and the locker got nothing. The idle lock, the lock before suspend,
 and `hikaructl lock` all lock over an open menu. A drag without data and a
 finger left on the screen stayed with their program, too.
 
-A lock now ends every such hold and takes the fingers, and one that a program
-asks for during the lock ends at once, also when its menu is never shown
-(`end_grabs` in `src/hikaru_lock.c`, `tests/test_lock_input.c`).
+A lock now closes the menu, cancels the drag, and takes the fingers
+(`take_input_back` in `src/hikaru_shell.c`, `tests/test_lock_input.c`).
+
+wlroots grants the hold to any program that asks, without looking at the
+serial that comes with the request. So a program in the background could take
+clicks and keep the focus from moving, and while any menu was open Hikaru's own
+keys, the lock key among them, went to its program. Now only a program that has
+the keyboard or the pointer may hold the input, which during a lock is the
+locker, and its menu closes when the focus moves on. Hikaru's keys work over an
+open menu (`tests/test_open_menu.c`).
 
 ## Who may copy the screen
 

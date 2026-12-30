@@ -175,12 +175,66 @@ bool hikaru_shell_bind_managed_tree(struct hikaru_shell_adapter *adapter,
     return true;
 }
 
-static void hikaru_shell_cancel_drag(struct hikaru_shell_adapter *adapter) {
+void hikaru_shell_end_holds(struct hikaru_shell_adapter *adapter) {
     if (adapter->seat == NULL) {
         return;
     }
     if (adapter->seat->drag_source != NULL) {
         wlr_data_source_destroy(adapter->seat->drag_source);
+    }
+    wlr_seat_pointer_end_grab(adapter->seat);
+    wlr_seat_keyboard_end_grab(adapter->seat);
+    wlr_seat_touch_end_grab(adapter->seat);
+}
+
+bool hikaru_shell_pointer_withheld(const struct hikaru_shell_adapter *adapter, const struct wlr_surface *surface) {
+    struct wlr_seat *seat = adapter->seat;
+    if (seat->drag != NULL || !wlr_seat_pointer_has_grab(seat)) {
+        return false;
+    }
+    const struct wlr_xdg_popup_grab *menu = seat->pointer_state.grab->data;
+    return wl_resource_get_client(surface->resource) != menu->client;
+}
+
+/* A program may hold the input for a menu while it has the keyboard or the
+ * pointer, so only the locker may while the session is locked. The protocol
+ * wants a menu to answer something the user did; wlroots does not check. */
+static bool may_hold_input(const struct hikaru_shell_adapter *adapter, const struct wl_client *client) {
+    const struct wlr_seat_client *keyboard = adapter->seat->keyboard_state.focused_client;
+    const struct wlr_seat_client *pointer = adapter->seat->pointer_state.focused_client;
+    return (keyboard != NULL && keyboard->client == client) || (pointer != NULL && pointer->client == client);
+}
+
+/* What is typed to unlock is for the locker alone. A menu or a drag that held
+ * the input would get it instead, and a finger stays with what it came down
+ * on. None of them outlives the start of a lock. */
+static void take_input_back(struct hikaru_shell_adapter *adapter) {
+    hikaru_shell_end_holds(adapter);
+    struct wlr_touch_point *point, *next;
+    wl_list_for_each_safe(point, next, &adapter->seat->touch_state.touch_points, link) {
+        if (point->client != NULL) {
+            /* Forgets all fingers of the program, maybe the next one, too. */
+            wlr_seat_touch_notify_cancel(adapter->seat, point->client);
+            next = wl_container_of(adapter->seat->touch_state.touch_points.next, next, link);
+        }
+    }
+}
+
+/* wlroots starts the three grabs of a menu one after the other. */
+static void handle_hold_begin(struct wl_listener *listener, void *data) {
+    struct hikaru_hold_watch *watch = wl_container_of(listener, watch, begin);
+    struct hikaru_shell_adapter *adapter = watch->shell;
+    /* handle_request_drag has decided on this one, and to end a drag before
+     * it has begun would free it under wlroots. */
+    if (adapter->starting_drag) {
+        return;
+    }
+    const struct wlr_xdg_popup_grab *menu =
+        watch == &adapter->holds[0] ? ((const struct wlr_seat_pointer_grab *)data)->data :
+        watch == &adapter->holds[1] ? ((const struct wlr_seat_keyboard_grab *)data)->data :
+        ((const struct wlr_seat_touch_grab *)data)->data;
+    if (!may_hold_input(adapter, menu->client)) {
+        hikaru_shell_end_holds(adapter);
     }
 }
 
@@ -693,7 +747,7 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
 #endif
     }
     if (changes->flags & HIKARU_CHANGE_LOCK) {
-        hikaru_shell_cancel_drag(adapter);
+        take_input_back(adapter);
     }
     if (!(changes->flags & (HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS | HIKARU_CHANGE_LOCK))) {
         return;
@@ -829,6 +883,15 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
     }
     if (adapter->lock != NULL) {
         hikaru_lock_reconcile(adapter->lock);
+    }
+    const int keyboard_surface_id = focused != NULL ? hikaru_shell_surface_id(adapter, focused) : -1;
+    if (adapter->core->lock == HIKARU_LOCK_NORMAL && keyboard_surface_id != adapter->keyboard_surface_id) {
+        adapter->keyboard_surface_id = keyboard_surface_id;
+        /* A menu holds the keyboard as long as the focus stays. A drag goes
+         * on: nobody has the keyboard during one. */
+        if (adapter->seat->drag == NULL) {
+            hikaru_shell_end_holds(adapter);
+        }
     }
     if (!(wlr_seat_keyboard_has_grab(adapter->seat) || adapter->core->lock != HIKARU_LOCK_NORMAL) &&
         adapter->seat->keyboard_state.focused_surface != focused) {
@@ -1604,6 +1667,7 @@ static void handle_request_drag(struct wl_listener *listener, void *data) {
         return;
     }
     struct wlr_touch_point *point = NULL;
+    adapter->starting_drag = true;
     if (wlr_seat_validate_pointer_grab_serial(adapter->seat, event->origin, event->serial)) {
         wlr_seat_start_pointer_drag(adapter->seat, event->drag, event->serial);
     } else if (wlr_seat_validate_touch_grab_serial(adapter->seat, event->origin, event->serial, &point)) {
@@ -1611,6 +1675,7 @@ static void handle_request_drag(struct wl_listener *listener, void *data) {
     } else if (event->drag->source != NULL) {
         wlr_data_source_destroy(event->drag->source);
     }
+    adapter->starting_drag = false;
 }
 
 static void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
@@ -2253,6 +2318,13 @@ bool hikaru_shell_init(struct hikaru_shell_adapter *adapter, hikaru_state *core,
     wl_signal_add(&seat->events.set_primary_selection, &adapter->primary_changed);
     wl_signal_add(&seat->events.request_start_drag, &adapter->request_drag);
     wl_signal_add(&seat->events.start_drag, &adapter->start_drag);
+    struct wl_signal *holds[] = {
+        &seat->events.pointer_grab_begin, &seat->events.keyboard_grab_begin, &seat->events.touch_grab_begin
+    };
+    for (int index = 0; index < 3; ++index) {
+        adapter->holds[index] = (struct hikaru_hold_watch){ .shell = adapter, .begin.notify = handle_hold_begin };
+        wl_signal_add(holds[index], &adapter->holds[index].begin);
+    }
     if (adapter->decorations != NULL) {
         wl_signal_add(&adapter->decorations->events.new_toplevel_decoration, &adapter->new_decoration);
     }
@@ -2354,6 +2426,9 @@ void hikaru_shell_finish(struct hikaru_shell_adapter *adapter) {
     remove_listener(&adapter->request_drag);
     remove_listener(&adapter->start_drag);
     remove_listener(&adapter->drag_icon_destroy);
+    for (int index = 0; index < 3; ++index) {
+        remove_listener(&adapter->holds[index].begin);
+    }
     remove_listener(&adapter->new_decoration);
     remove_listener(&adapter->request_activate);
     remove_listener(&adapter->new_inhibitor);

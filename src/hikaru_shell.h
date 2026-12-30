@@ -30,6 +30,12 @@ struct wlr_tablet_manager_v2;
 struct hikaru_xwayland_adapter;
 struct wlr_layer_shell_v1;
 
+/* The pointer, the keyboard, or touch begins to be held, by a menu or a drag. */
+struct hikaru_hold_watch {
+    struct wl_listener begin;
+    struct hikaru_shell_adapter *shell;
+};
+
 struct hikaru_shell_adapter {
     hikaru_state *core;
     struct hikaru_output_adapter *outputs;
@@ -94,6 +100,11 @@ struct hikaru_shell_adapter {
     struct wl_signal published;
     bool applying_selection;
     bool applying_primary;
+    struct hikaru_hold_watch holds[3];
+    bool starting_drag;
+    /* The surface that has the keyboard after the last reconciliation, by
+     * Core's id, or -1. */
+    int keyboard_surface_id;
     /* The picture of the drag under way, or NULL. */
     struct wlr_scene_tree *drag_icon;
     struct wl_listener drag_icon_destroy;
@@ -135,6 +146,12 @@ bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter);
+/* An open menu (xdg_popup.grab) or a drag holds the input for its program:
+ * wlroots asks it before it moves the focus or sends a key. This closes the
+ * menu and cancels the drag. */
+void hikaru_shell_end_holds(struct hikaru_shell_adapter *adapter);
+/* Whether the open menu of another program keeps the pointer from this one. */
+bool hikaru_shell_pointer_withheld(const struct hikaru_shell_adapter *adapter, const struct wlr_surface *surface);
 /* The picture of a drag stays at the pointer. */
 void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter);
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter);

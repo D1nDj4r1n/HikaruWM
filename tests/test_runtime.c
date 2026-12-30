@@ -1879,14 +1879,7 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
     assert(wl_display_roundtrip(first_display) >= 0);
-    send_key(control, 0, KEY_LEFTMETA, true);
-    send_key(control, 0, KEY_TAB, true);
-    send_key(control, 0, KEY_TAB, false);
-    send_key(control, 0, KEY_LEFTMETA, false);
-    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
-    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
-    assert(reply.focus_view_id == first_view);
-    /* Click outside the grab. TEST_INPUT_MOTION is relative. After the grab
+    /* Keys over an open menu: tests/test_open_menu.c. Click outside the grab. TEST_INPUT_MOTION is relative. After the grab
      * click the pointer is at 32,32 on the 32x32 popup; move far below it. */
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 0, .y = 400 });
     assert(wl_display_roundtrip(first_display) >= 0);
