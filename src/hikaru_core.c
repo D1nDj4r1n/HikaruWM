@@ -925,8 +925,12 @@ static void hikaru_repair_view_focus(struct hikaru_state *state) {
     if (hikaru_view_can_focus(state, state->focus.view_index)) {
         return;
     }
+    /* The window that had the focus before; the newest where there is none. */
     int selected = -1;
-    if (state->focus.output_id >= 0) {
+    const int before = hikaru_state_view_index_from_id(state, state->focus_return_id);
+    if (state->focus.output_id >= 0 && hikaru_view_can_focus(state, before)) {
+        selected = before;
+    } else if (state->focus.output_id >= 0) {
         for (int index = state->view_count - 1; index >= 0; --index) {
             if (hikaru_view_can_focus(state, index)) {
                 selected = index;

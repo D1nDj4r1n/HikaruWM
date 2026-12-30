@@ -1376,6 +1376,35 @@ static void test_jail_views(void) {
     assert(!hikaru_state_is_valid(&state));
 }
 
+/* When the window in focus goes away, the one before it gets the keyboard,
+ * and not the newest, which may have opened just now. */
+static void test_focus_after_closing(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    int views[4], surfaces[4];
+    for (int index = 0; index < 4; ++index) {
+        const int client = hikaru_state_connect_client(&state);
+        surfaces[index] = hikaru_state_create_surface(&state, client);
+        assert(hikaru_state_surface_role(&state, surfaces[index], HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surfaces[index], &changes);
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surfaces[index], true, &changes));
+    }
+    const int order[] = { 1, 0, 2 };
+    for (int index = 0; index < 3; ++index) {
+        const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = views[order[index]] };
+        assert(hikaru_state_apply_action(&state, &focus, &changes));
+    }
+    /* Unmapped, as a program does that closes its window itself. */
+    assert(hikaru_state_surface_map(&state, surfaces[2], false, &changes));
+    assert(state.views[state.focus.view_index].id == views[0]);
+    assert(hikaru_state_destroy_surface(&state, surfaces[0], &changes));
+    /* That was all Core remembers; any window is better than none. */
+    assert(state.focus.view_index >= 0 && state.views[state.focus.view_index].mapped);
+    assert(hikaru_state_is_valid(&state));
+}
+
 /* What a panel keeps for itself it keeps from every window but a fullscreen
  * one, which has the output. */
 static void test_panels_and_arrangements(void) {
@@ -2974,6 +3003,7 @@ int main(void) {
     test_jail_views();
     test_jail_focus();
     test_panels_and_arrangements();
+    test_focus_after_closing();
     test_client_limits();
     test_jail_view_limit();
     test_seat_return_restores_outputs();

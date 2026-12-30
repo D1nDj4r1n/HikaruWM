@@ -120,6 +120,12 @@ static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surf
     if (adapter->shell->constraints == NULL) {
         return;
     }
+    /* A window holds the pointer while it has the keyboard. A key that moves
+     * the focus on sets the pointer free. */
+    const struct wlr_seat_client *keyboard = adapter->shell->seat->keyboard_state.focused_client;
+    if (surface != NULL && (keyboard == NULL || keyboard->client != wl_resource_get_client(surface->resource))) {
+        surface = NULL;
+    }
     struct wlr_pointer_constraint_v1 *next = surface != NULL ?
         wlr_pointer_constraints_v1_constraint_for_surface(adapter->shell->constraints, surface,
             adapter->shell->seat) : NULL;

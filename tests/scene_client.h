@@ -78,6 +78,10 @@ int client_touch_cancels(const struct client *client);
  * a program can change about it later. */
 void client_cursor(struct client *client, int width, int height, int hotspot_x, int hotspot_y);
 void client_cursor_change(struct client *client, int width, int height, int dx, int dy);
+/* Asks to hold the pointer in place while it is on this window, as games do,
+ * and whether the client holds it now. */
+void window_hold_pointer(struct window *window);
+bool client_holds_pointer(const struct client *client);
 /* Changes with every button that is pressed on a window of the client. */
 uint32_t client_button_serial(const struct client *client);
 /* While a button is held on one of the client's windows: a drag with a

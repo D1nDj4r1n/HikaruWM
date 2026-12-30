@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
+#include "pointer-constraints-unstable-v1-client-protocol.h"
 #define namespace name_space
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
@@ -44,6 +45,9 @@ struct client {
     int touch_events;
     int touch_cancels;
     bool has_pointer;
+    struct zwp_pointer_constraints_v1 *constraints;
+    struct zwp_locked_pointer_v1 *held;
+    bool holds_pointer;
     uint32_t enter_serial;
     struct wl_surface *cursor;
     bool has_keyboard;
@@ -727,6 +731,30 @@ void client_cursor_change(struct client *client, int width, int height, int dx, 
     assert(client_sync(client));
 }
 
+static void pointer_held(void *data, struct zwp_locked_pointer_v1 *held) {
+    (void)held;
+    ((struct client *)data)->holds_pointer = true;
+}
+
+static void pointer_freed(void *data, struct zwp_locked_pointer_v1 *held) {
+    (void)held;
+    ((struct client *)data)->holds_pointer = false;
+}
+
+static const struct zwp_locked_pointer_v1_listener held_listener = { .locked = pointer_held, .unlocked = pointer_freed };
+
+void window_hold_pointer(struct window *window) {
+    struct client *client = window->client;
+    client->held = zwp_pointer_constraints_v1_lock_pointer(client->constraints, window->surface, client->pointer,
+        NULL, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
+    assert(zwp_locked_pointer_v1_add_listener(client->held, &held_listener, client) == 0);
+    assert(client_sync(client));
+}
+
+bool client_holds_pointer(const struct client *client) {
+    return client->holds_pointer;
+}
+
 uint32_t client_button_serial(const struct client *client) {
     return client->button_serial;
 }
@@ -918,6 +946,8 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
     } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
         client->lock_manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+    } else if (strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0) {
+        client->constraints = wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1);
     } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         client->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
     } else if (strcmp(interface, zwlr_screencopy_manager_v1_interface.name) == 0) {
@@ -966,6 +996,8 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
 }
 
 void client_disconnect(struct client *client) {
+    if (client->held != NULL) zwp_locked_pointer_v1_destroy(client->held);
+    if (client->constraints != NULL) zwp_pointer_constraints_v1_destroy(client->constraints);
     struct window *window, *next_window;
     wl_list_for_each_safe(window, next_window, &client->windows, link) {
         window_close(window);

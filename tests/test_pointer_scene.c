@@ -1,5 +1,6 @@
 /* What the pointer meets on a scene that changes under it. */
 #include <assert.h>
+#include "hikaru_evdev.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <wlr/types/wlr_data_device.h>
@@ -33,6 +34,39 @@ static void test_click_without_motion(struct session *session, struct client *cl
     assert(client_sync(client) && client_button_serial(client) != before);
     session_press(session, false);
     window_close(first);
+    assert(client_sync(client));
+}
+
+/* A window holds the pointer while it has the keyboard, too. It used to keep
+ * it after a key had moved the focus on, with no way to get the pointer back
+ * but to make the window go away. */
+static void test_held_pointer(struct session *session, struct client *client) {
+    struct client *other = client_connect(session->socket, session_pump, session);
+    assert(other != NULL);
+    struct window *game = window_open(client, "game", GREEN);
+    struct window *window = window_open(other, "window", BLUE);
+    session_point(session, 200, 300);
+    session_press(session, true);
+    session_press(session, false);
+    window_hold_pointer(game);
+    assert(client_holds_pointer(client) && client_has_keyboard(client));
+    session_point(session, 210, 300);
+    assert(session->core.input.pointer_x == 200);
+
+    session_type_super(session, KEY_TAB);
+    assert(client_sync(client) && !client_holds_pointer(client) && client_sync(other) && client_has_keyboard(other));
+    session_point(session, 210, 300);
+    assert(session->core.input.pointer_x == 210 && client_sync(client) && !client_holds_pointer(client));
+    session_point(session, 600, 300);
+    session_point(session, 220, 300);
+    assert(session->core.input.pointer_x == 220 && client_sync(client) && client_has_pointer(client));
+    assert(!client_holds_pointer(client));
+    session_press(session, true);
+    session_press(session, false);
+    assert(client_sync(client) && client_holds_pointer(client));
+    window_close(game);
+    window_close(window);
+    client_disconnect(other);
     assert(client_sync(client));
 }
 
@@ -80,10 +114,11 @@ static void test_drag_icon(struct session *session, struct client *client) {
 int main(void) {
     static struct session session;
     alarm(25);
-    session_start(&session, "border 2\ngap-inner 0\ngap-outer 0\nanimation-ms 0\n", 800, 600);
+    session_start(&session, "border 2\ngap-inner 0\ngap-outer 0\nanimation-ms 0\nfocus-follows-mouse off\n", 800, 600);
     struct client *client = client_connect(session.socket, session_pump, &session);
     assert(client != NULL);
     test_click_without_motion(&session, client);
+    test_held_pointer(&session, client);
     test_drag_icon(&session, client);
     client_disconnect(client);
     session_finish(&session);

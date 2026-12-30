@@ -119,6 +119,7 @@ scene_client = static_library('scene_client', 'scene_client.c',
   xdg_client_header, xdg_protocol_code, screencopy_client_header, screencopy_protocol_code,
   session_lock_client_header, session_lock_protocol_code, activation_client_header, activation_protocol_code,
   layer_shell_client_header, layer_shell_protocol_code,
+  pointer_constraints_client_header, pointer_constraints_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
 scene_session = static_library('scene_session', 'scene_session.c',
   c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
