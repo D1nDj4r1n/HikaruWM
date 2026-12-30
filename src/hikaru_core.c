@@ -452,7 +452,8 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             return false;
         }
     }
-    if (state->security.capture_advertised) {
+    if (state->security.capture_advertised || state->security.capture < HIKARU_CAPTURE_ANY ||
+        state->security.capture > HIKARU_CAPTURE_OFF) {
         return false;
     }
     if (state->appearance.border_px < 0 || state->appearance.border_px > 32 ||
@@ -5006,6 +5007,24 @@ bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int grou
         hikaru_repair_view_focus(state);
     }
     return true;
+}
+
+bool hikaru_state_grant_capture(struct hikaru_state *state, int client_id) {
+    const int index = state != NULL ? hikaru_state_client_index_from_id(state, client_id) : -1;
+    if (index < 0) {
+        return false;
+    }
+    state->clients[index].capture_granted = true;
+    return true;
+}
+
+bool hikaru_state_may_capture(const struct hikaru_state *state, int client_id) {
+    const int index = state != NULL ? hikaru_state_client_index_from_id(state, client_id) : -1;
+    if (index < 0 || state->lock != HIKARU_LOCK_NORMAL) {
+        return false;
+    }
+    return state->security.capture == HIKARU_CAPTURE_ANY ||
+        (state->security.capture == HIKARU_CAPTURE_COMMANDS && state->clients[index].capture_granted);
 }
 
 void hikaru_state_note_input(struct hikaru_state *state, int64_t now_ms) {

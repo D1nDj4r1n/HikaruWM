@@ -158,6 +158,8 @@ struct hikaru_client {
     enum hikaru_client_phase phase;
     /* Set on the client that connects after terminal/exec. Cleared on its first map. */
     bool focus_on_map;
+    /* Belongs to a program that the user started to copy the screen. */
+    bool capture_granted;
 };
 
 enum hikaru_rule_arrangement {
@@ -512,9 +514,20 @@ struct hikaru_input_state {
     uint32_t resize_edges;
 };
 
+/* Who may copy the screen while the session is not locked (ADR 0030). */
+enum hikaru_capture_policy {
+    /* Every client that can bind the protocol; sandboxed ones cannot. */
+    HIKARU_CAPTURE_ANY = 0,
+    /* Clients with a grant: commands the configuration names, started by
+     * their key. */
+    HIKARU_CAPTURE_COMMANDS,
+    HIKARU_CAPTURE_OFF
+};
+
 struct hikaru_security_state {
     bool capture_advertised;
     bool session_contents_exposed;
+    enum hikaru_capture_policy capture;
 };
 
 typedef struct hikaru_state {
@@ -702,6 +715,10 @@ bool hikaru_state_clear_mark(struct hikaru_state *state, const char *name);
 int hikaru_state_mark_view(const struct hikaru_state *state, const char *name);
 int hikaru_state_ensure_group(struct hikaru_state *state, const char *name);
 bool hikaru_state_assign_group(struct hikaru_state *state, int view_id, int group_id);
+/* Lasts until the client disconnects. False for an unknown client. */
+bool hikaru_state_grant_capture(struct hikaru_state *state, int client_id);
+/* Whether this client may copy the screen now. */
+bool hikaru_state_may_capture(const struct hikaru_state *state, int client_id);
 void hikaru_state_note_input(struct hikaru_state *state, int64_t now_ms);
 /* Whether a window in sight asks to keep the screen awake. True when that is
  * news, which moves the time below. */

@@ -27,6 +27,8 @@ struct hikaru_exec {
     char name[HIKARU_NAME_LEN];
     char argv[HIKARU_MAX_ARGV][HIKARU_ARGV_LEN];
     int argc;
+    /* Named by a capture line: may copy the screen when its key starts it. */
+    bool capture;
 };
 
 /* One wildcard plus one profile per connected output. A named profile replaces
@@ -189,6 +191,7 @@ struct hikaru_config {
      * keeps the screen awake may ask for. 0: off, and without end. */
     int idle_lock;
     int idle_lock_limit;
+    enum hikaru_capture_policy capture;
     bool allow_tearing;
     enum hikaru_blur blur;
     struct hikaru_input_profile input_profiles[HIKARU_MAX_INPUT_PROFILES];

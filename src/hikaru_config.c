@@ -1156,6 +1156,30 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
 
 /* *line_number is the file line being parsed, or 0 once the line loop ends,
  * so the caller can tell a line error from a whole-file one. */
+/* any, off, or the exec commands that may copy the screen. */
+static bool resolve_capture(struct hikaru_config *config, char *names) {
+    if (strcmp(names, "any") == 0) {
+        config->capture = HIKARU_CAPTURE_ANY;
+        return true;
+    }
+    if (strcmp(names, "off") == 0) {
+        config->capture = HIKARU_CAPTURE_OFF;
+        return true;
+    }
+    config->capture = HIKARU_CAPTURE_COMMANDS;
+    char *rest = NULL;
+    for (char *name = strtok_r(names, " \t", &rest); name != NULL; name = strtok_r(NULL, " \t", &rest)) {
+        const int index = command_index(config, name);
+        if (index < 0) {
+            char message[sizeof(config->error)];
+            snprintf(message, sizeof(message), "capture: no exec command is called %.64s", name);
+            return fail_parse(config, message);
+        }
+        config->commands[index].capture = true;
+    }
+    return true;
+}
+
 static bool parse_text(struct hikaru_config *config, const char *text, int *line_number) {
     hikaru_config_defaults(config);
     config->binding_count = 0;
@@ -1164,6 +1188,7 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
         return fail_parse(config, "missing configuration text");
     }
     char line[512];
+    char capture[sizeof(line)] = "any";
     bool limit_given = false;
     const char *cursor = text;
     while (*cursor != '\0') {
@@ -1239,6 +1264,12 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             }
             hikaru_copy(command.name, sizeof(command.name), name);
             config->commands[index] = command;
+        } else if (strcmp(start, "capture") == 0) {
+            /* Names are looked up at the end: exec lines may follow. */
+            if (argument[0] == '\0' || strlen(argument) >= sizeof(capture)) {
+                return fail_parse(config, "capture needs any, off, or names of exec commands");
+            }
+            hikaru_copy(capture, sizeof(capture), argument);
         } else if (strcmp(start, "autostart") == 0) {
             if (!autostart_ok(argument)) {
                 return fail_parse(config, "invalid autostart command");
@@ -1495,6 +1526,9 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             return fail_parse(config, "window rule workspace is unknown");
         }
     }
+    if (!resolve_capture(config, capture)) {
+        return false;
+    }
     if (config->idle_lock_limit != 0 && config->idle_lock_limit < config->idle_lock) {
         if (limit_given) {
             return fail_parse(config, "idle-lock-limit is shorter than idle-lock");
@@ -1648,6 +1682,7 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     next.night_light_temperature = config->night_light_temperature;
     next.idle.lock_after = config->idle_lock;
     next.idle.lock_limit = config->idle_lock_limit;
+    next.security.capture = config->capture;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;

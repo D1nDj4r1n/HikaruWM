@@ -1273,6 +1273,47 @@ static void test_seat_pause_keeps_scratchpad_and_lock(void) {
     assert(state.focus.view_index == 2 && state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
 }
 
+/* Who may copy the screen: everybody, the clients that were granted it, or
+ * nobody. Never while the session is not NORMAL, and never an unknown one. */
+static void test_capture_policy(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    const int plain = hikaru_state_connect_client(&state);
+    const int chosen = hikaru_state_connect_client(&state);
+    assert(plain >= 0 && chosen >= 0 && state.security.capture == HIKARU_CAPTURE_ANY);
+    assert(hikaru_state_may_capture(&state, plain) && hikaru_state_may_capture(&state, chosen));
+    assert(!hikaru_state_may_capture(&state, -1) && !hikaru_state_may_capture(&state, 99));
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_is_valid(&state));
+    assert(!hikaru_state_may_capture(&state, plain) && !hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_grant_capture(&state, chosen) && !hikaru_state_grant_capture(&state, 99));
+    assert(!hikaru_state_may_capture(&state, plain) && hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_OFF;
+    assert(!hikaru_state_may_capture(&state, plain) && !hikaru_state_may_capture(&state, chosen));
+
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_ANY;
+    assert(!hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(hikaru_state_may_capture(&state, chosen));
+
+    /* The grant goes with the client. */
+    assert(hikaru_state_disconnect_client(&state, chosen, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    const int next = hikaru_state_connect_client(&state);
+    assert(next >= 0 && !hikaru_state_may_capture(&state, next));
+    state.security.capture = (enum hikaru_capture_policy)3;
+    assert(!hikaru_state_is_valid(&state) && !hikaru_state_may_capture(&state, plain));
+}
+
 /* When a session without input is to lock. Times are milliseconds of a clock
  * that only goes forward. */
 static void test_idle_lock_delay(void) {
@@ -2689,6 +2730,7 @@ int main(void) {
     test_output_focus_repair();
     test_hotplug_while_locked();
     test_idle_lock_delay();
+    test_capture_policy();
     test_seat_return_restores_outputs();
     test_seat_return_with_late_outputs();
     test_seat_return_without_an_output();

@@ -614,6 +614,8 @@ static void test_sample_configuration(const char *path) {
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     /* Stasis locks there, and it hears of films that Hikaru does not. */
     assert(config.idle_lock == 0);
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS && config.commands[2].capture);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0 && !config.commands[1].capture);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
@@ -836,6 +838,37 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    /* Who may copy the screen: every program unless said otherwise. */
+    assert(hikaru_config_parse(&config, "") && config.capture == HIKARU_CAPTURE_ANY);
+    assert(hikaru_config_parse(&config, "capture off\n") && config.capture == HIKARU_CAPTURE_OFF);
+    assert(hikaru_config_parse(&config, "capture screenshot\n") && config.capture == HIKARU_CAPTURE_COMMANDS);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(config.commands[index].capture == (strcmp(config.commands[index].name, "screenshot") == 0));
+    }
+    /* The order of the lines does not matter, and the last capture counts. */
+    assert(hikaru_config_parse(&config,
+        "capture any\ncapture record  shot\nexec shot grim\nexec record wf-recorder -f film\nexec shot grim -t jpeg\n"));
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(config.commands[index].capture == (strcmp(config.commands[index].name, "shot") == 0 ||
+            strcmp(config.commands[index].name, "record") == 0));
+    }
+    assert(hikaru_config_parse(&config, "capture screenshot\ncapture any\n") && config.capture == HIKARU_CAPTURE_ANY);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(!config.commands[index].capture);
+    }
+    assert(!hikaru_config_parse(&config, "capture\n"));
+    assert(!hikaru_config_parse(&config, "capture recorder\n") && strstr(config.error, "recorder") != NULL);
+    assert(!hikaru_config_parse(&config, "capture screenshot any\n"));
+    assert(!hikaru_config_parse(&config, "capture off screenshot\n"));
+    {
+        hikaru_state capture_state;
+        hikaru_state_init(&capture_state);
+        assert(hikaru_config_parse(&config, "capture screenshot\n"));
+        assert(hikaru_config_apply_state(&config, &capture_state));
+        assert(capture_state.security.capture == HIKARU_CAPTURE_COMMANDS);
+        assert(capture_state.security.session_contents_exposed);
+    }
     /* Lock without input: off unless asked for. */
     assert(hikaru_config_parse(&config, "") && config.idle_lock == 0 && config.idle_lock_limit == 10800);
     assert(hikaru_config_parse(&config, "idle-lock 300\n") && config.idle_lock == 300);
@@ -1012,6 +1045,8 @@ static void test_freebsd_configuration(const char *linux_path) {
     assert(strcmp(config.xkb_layout, "us") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
     assert(config.idle_lock == 300 && config.idle_lock_limit == 10800);
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS && config.commands[2].capture);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0 && !config.commands[1].capture);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(config.command_count == 9);
     assert(strcmp(config.commands[3].argv[0], "backlight") == 0);
