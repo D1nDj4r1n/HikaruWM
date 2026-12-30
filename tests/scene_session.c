@@ -152,6 +152,10 @@ void session_start(struct session *session, const char *config, int width, int h
     hikaru_jails_follow(&session->jails);
 }
 
+void session_start_x11(struct session *session) {
+    assert(hikaru_xwayland_init(&session->x11, &session->shell) && session->x11.server != NULL);
+}
+
 static int remove_entry(const char *path, const struct stat *metadata, int kind, struct FTW *walk) {
     (void)metadata;
     (void)kind;
@@ -165,6 +169,9 @@ void session_finish(struct session *session) {
     wlr_pointer_finish(&session->pointer);
     wlr_keyboard_finish(&session->keyboard);
     hikaru_input_finish(&session->input);
+    if (session->x11.server != NULL) {
+        hikaru_xwayland_finish(&session->x11);
+    }
     hikaru_lock_finish(&session->lock);
     hikaru_jails_finish(&session->jails);
     hikaru_shell_finish(&session->shell);

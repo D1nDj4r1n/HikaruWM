@@ -331,8 +331,6 @@ void hikaru_state_init(struct hikaru_state *state) {
     }
 
     memset(state, 0, sizeof(*state));
-    state->selection_client_id = -1;
-    state->primary_selection_client_id = -1;
     state->input.pointer_surface_id = -1;
     state->input.grab_view_id = -1;
     state->scratchpad_return_id = -1;
@@ -362,6 +360,58 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->focus.workspace_index = 0;
     state->focus.sheet_index = 0;
     state->focus.view_index = -1;
+}
+
+/* ---- clipboards: one for this system, one for each jail ---- */
+
+static int hikaru_clipboard_index(const struct hikaru_state *state, const char *jail) {
+    for (int index = 0; index < state->clipboard_count; ++index) {
+        if (strcmp(state->clipboards[index].jail, jail) == 0) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+static bool hikaru_clipboard_is_empty(const struct hikaru_clipboard *clipboard) {
+    return clipboard->owner[HIKARU_SELECTION_CLIPBOARD] == HIKARU_SELECTION_NONE &&
+        clipboard->owner[HIKARU_SELECTION_PRIMARY] == HIKARU_SELECTION_NONE;
+}
+
+static bool hikaru_place_has_client(const struct hikaru_state *state, const char *jail) {
+    for (int index = 0; index < state->client_count; ++index) {
+        if (strcmp(state->clients[index].jail, jail) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int hikaru_state_selection_owner(const struct hikaru_state *state, enum hikaru_selection selection,
+        const char *jail) {
+    const int index = hikaru_clipboard_index(state, jail != NULL ? jail : "");
+    return index >= 0 ? state->clipboards[index].owner[selection] : HIKARU_SELECTION_NONE;
+}
+
+/* Every entry is of a place with a client, so there is always room. */
+static void hikaru_clipboard_set_owner(struct hikaru_state *state, enum hikaru_selection selection,
+        const char *jail, int owner) {
+    int index = hikaru_clipboard_index(state, jail);
+    if (index < 0) {
+        if (owner == HIKARU_SELECTION_NONE) {
+            return;
+        }
+        index = state->clipboard_count++;
+        state->clipboards[index] = (struct hikaru_clipboard){
+            .owner = { HIKARU_SELECTION_NONE, HIKARU_SELECTION_NONE }
+        };
+        hikaru_copy_name(state->clipboards[index].jail, sizeof(state->clipboards[index].jail), jail);
+    }
+    state->clipboards[index].owner[selection] = owner;
+    if (hikaru_clipboard_is_empty(&state->clipboards[index])) {
+        state->clipboards[index] = state->clipboards[--state->clipboard_count];
+        memset(&state->clipboards[state->clipboard_count], 0, sizeof(state->clipboards[0]));
+    }
 }
 
 bool hikaru_state_is_valid(const struct hikaru_state *state) {
@@ -499,12 +549,23 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
             return false;
         }
     }
-    if (state->selection_client_id != -1 && hikaru_state_client_index_from_id(state, state->selection_client_id) < 0) {
+    if (state->clipboard_count < 0 || state->clipboard_count > HIKARU_MAX_CLIENTS) {
         return false;
     }
-    if (state->primary_selection_client_id != -1 &&
-        hikaru_state_client_index_from_id(state, state->primary_selection_client_id) < 0) {
-        return false;
+    for (int index = 0; index < state->clipboard_count; ++index) {
+        const struct hikaru_clipboard *clipboard = &state->clipboards[index];
+        if (hikaru_clipboard_index(state, clipboard->jail) != index || !hikaru_place_has_client(state, clipboard->jail) ||
+            hikaru_clipboard_is_empty(clipboard)) {
+            return false;
+        }
+        for (int selection = 0; selection < HIKARU_SELECTION_COUNT; ++selection) {
+            const int owner = clipboard->owner[selection];
+            const int client = hikaru_state_client_index_from_id(state, owner);
+            if (owner != HIKARU_SELECTION_NONE && owner != HIKARU_SELECTION_KEPT &&
+                (client < 0 || strcmp(state->clients[client].jail, clipboard->jail) != 0)) {
+                return false;
+            }
+        }
     }
     for (int index = 0; index < state->surface_count; ++index) {
         const struct hikaru_surface_node *surface = &state->surfaces[index];
@@ -1080,12 +1141,8 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
     if (index < 0 || changes == NULL) {
         return false;
     }
-    if (state->selection_client_id == client_id) {
-        state->selection_client_id = -1;
-    }
-    if (state->primary_selection_client_id == client_id) {
-        state->primary_selection_client_id = -1;
-    }
+    char jail[HIKARU_NAME_LEN];
+    hikaru_copy_name(jail, sizeof(jail), state->clients[index].jail);
     state->clients[index].phase = HIKARU_CLIENT_DESTROYING;
     for (int surface_index = state->surface_count - 1; surface_index >= 0; --surface_index) {
         if (state->surfaces[surface_index].client_id == client_id) {
@@ -1096,6 +1153,13 @@ bool hikaru_state_disconnect_client(struct hikaru_state *state, int client_id,
         state->clients[position] = state->clients[position + 1];
     }
     memset(&state->clients[--state->client_count], 0, sizeof(state->clients[0]));
+    /* Its copies go with it, and with the last client of a place all there is. */
+    const bool deserted = !hikaru_place_has_client(state, jail);
+    for (int selection = 0; selection < HIKARU_SELECTION_COUNT; ++selection) {
+        if (deserted || hikaru_state_selection_owner(state, selection, jail) == client_id) {
+            hikaru_clipboard_set_owner(state, selection, jail, HIKARU_SELECTION_NONE);
+        }
+    }
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     return true;
 }
@@ -1515,8 +1579,8 @@ bool hikaru_state_view_content_type(struct hikaru_state *state, int view_id, int
     return true;
 }
 
-bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, bool has_source,
-        struct hikaru_change_set *changes) {
+bool hikaru_state_request_selection(struct hikaru_state *state, enum hikaru_selection selection, int client_id,
+        bool has_source, struct hikaru_change_set *changes) {
     if (state == NULL || changes == NULL || state->focus.view_index < 0 || state->focus.output_id < 0 ||
         state->lock != HIKARU_LOCK_NORMAL || hikaru_state_client_index_from_id(state, client_id) < 0) {
         return false;
@@ -1526,60 +1590,39 @@ bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, b
     if (!view->mapped || !hikaru_state_surface_tree(state, view->surface_id, &tree) || tree.client_id != client_id) {
         return false;
     }
-    state->selection_client_id = has_source ? client_id : -1;
+    hikaru_clipboard_set_owner(state, selection, state->clients[hikaru_state_client_index_from_id(state, client_id)].jail,
+        has_source ? client_id : HIKARU_SELECTION_NONE);
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_SELECTION };
     return true;
 }
 
-void hikaru_state_clear_selection(struct hikaru_state *state) {
-    if (state != NULL) {
-        state->selection_client_id = -1;
-    }
-}
-
-bool hikaru_state_request_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
-        struct hikaru_change_set *changes) {
-    if (state == NULL || changes == NULL || state->focus.view_index < 0 || state->focus.output_id < 0 ||
-        state->lock != HIKARU_LOCK_NORMAL || hikaru_state_client_index_from_id(state, client_id) < 0) {
+bool hikaru_state_bridge_selection(struct hikaru_state *state, enum hikaru_selection selection, int client_id,
+        bool has_source, struct hikaru_change_set *changes) {
+    const int index = state != NULL ? hikaru_state_client_index_from_id(state, client_id) : -1;
+    if (index < 0 || changes == NULL || state->lock != HIKARU_LOCK_NORMAL ||
+        (!has_source && hikaru_state_selection_owner(state, selection, state->clients[index].jail) != client_id)) {
         return false;
     }
-    struct hikaru_surface_tree tree;
-    const struct hikaru_view *view = &state->views[state->focus.view_index];
-    if (!view->mapped || !hikaru_state_surface_tree(state, view->surface_id, &tree) || tree.client_id != client_id) {
-        return false;
-    }
-    state->primary_selection_client_id = has_source ? client_id : -1;
-    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_PRIMARY };
+    hikaru_clipboard_set_owner(state, selection, state->clients[index].jail,
+        has_source ? client_id : HIKARU_SELECTION_NONE);
+    *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_SELECTION };
     return true;
 }
 
-static bool hikaru_state_bridge_owner(struct hikaru_state *state, int client_id, bool has_source,
-        int *owner, enum hikaru_change_flag flag, struct hikaru_change_set *changes) {
-    if (state == NULL || owner == NULL || changes == NULL || state->lock != HIKARU_LOCK_NORMAL ||
-        hikaru_state_client_index_from_id(state, client_id) < 0) {
+void hikaru_state_clear_selection(struct hikaru_state *state, enum hikaru_selection selection, const char *jail) {
+    hikaru_clipboard_set_owner(state, selection, jail != NULL ? jail : "", HIKARU_SELECTION_NONE);
+}
+
+bool hikaru_state_keep_selection(struct hikaru_state *state, enum hikaru_selection selection, const char *jail) {
+    if (!hikaru_place_has_client(state, jail != NULL ? jail : "")) {
         return false;
     }
-    *owner = has_source ? client_id : -1;
-    *changes = (struct hikaru_change_set){ .flags = flag };
+    hikaru_clipboard_set_owner(state, selection, jail != NULL ? jail : "", HIKARU_SELECTION_KEPT);
     return true;
 }
 
-bool hikaru_state_bridge_selection(struct hikaru_state *state, int client_id, bool has_source,
-        struct hikaru_change_set *changes) {
-    return hikaru_state_bridge_owner(state, client_id, has_source, &state->selection_client_id,
-        HIKARU_CHANGE_SELECTION, changes);
-}
-
-bool hikaru_state_bridge_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
-        struct hikaru_change_set *changes) {
-    return hikaru_state_bridge_owner(state, client_id, has_source, &state->primary_selection_client_id,
-        HIKARU_CHANGE_PRIMARY, changes);
-}
-
-void hikaru_state_clear_primary_selection(struct hikaru_state *state) {
-    if (state != NULL) {
-        state->primary_selection_client_id = -1;
-    }
+const char *hikaru_state_focus_jail(const struct hikaru_state *state) {
+    return state->focus.view_index >= 0 ? hikaru_state_view_jail(state, state->views[state->focus.view_index].id) : NULL;
 }
 
 static int hikaru_active_sheet_for_workspace(const struct hikaru_state *state, int workspace_index) {

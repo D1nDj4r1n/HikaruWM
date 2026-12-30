@@ -304,7 +304,7 @@ endif
 
 hikaru_shell = static_library('hikaru_shell',
   ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c',
-   'hikaru_screencopy.c', 'hikaru_jail.c'],
+   'hikaru_screencopy.c', 'hikaru_jail.c', 'hikaru_clipboard.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
   screencopy_protocol_code,

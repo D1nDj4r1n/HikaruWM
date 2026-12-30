@@ -12,7 +12,6 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_session_lock_v1.h>
@@ -566,11 +565,7 @@ void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter) {
     if (seat->keyboard_state.focused_surface == surface) {
         return;
     }
-    struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
-    struct wlr_keyboard_modifiers modifiers = {0};
-    wlr_seat_keyboard_notify_enter(seat, surface,
-        adapter->shell->core->input.pressed_keys, adapter->shell->core->input.pressed_key_count,
-        keyboard != NULL ? &keyboard->modifiers : &modifiers);
+    hikaru_shell_enter_keyboard(adapter->shell, surface);
 }
 
 void hikaru_lock_finish(struct hikaru_lock_adapter *adapter) {

@@ -750,11 +750,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
         if (hikaru_shell_is_layer_surface(adapter->shell, under)) {
             if (hikaru_shell_layer_wants_keyboard(adapter->shell, under) &&
                 hikaru_shell_layer_keyboard(adapter->shell) == NULL) {
-                struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->shell->seat);
-                struct wlr_keyboard_modifiers modifiers = {0};
-                wlr_seat_keyboard_notify_enter(adapter->shell->seat, under,
-                    adapter->shell->core->input.pressed_keys, adapter->shell->core->input.pressed_key_count,
-                    keyboard != NULL ? &keyboard->modifiers : &modifiers);
+                hikaru_shell_enter_keyboard(adapter->shell, under);
             }
         } else {
             struct hikaru_surface_tree tree;

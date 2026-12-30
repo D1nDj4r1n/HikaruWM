@@ -1,6 +1,8 @@
 #include "scene_client.h"
 
 #include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +13,7 @@
 #include <wayland-client.h>
 #include "ext-session-lock-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
+#include "primary-selection-unstable-v1-client-protocol.h"
 #define namespace name_space
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
@@ -27,7 +30,33 @@ struct buffer {
     struct wl_list link;
 };
 
+/* Something the client can paste. One of the two protocol objects. */
+struct offer {
+    struct wl_data_offer *copied;
+    struct zwp_primary_selection_offer_v1 *marked;
+    char types[512];
+};
+
+/* Something the client offers. One of the two protocol objects. */
+struct clip {
+    struct client *client;
+    struct wl_data_source *copied;
+    struct zwp_primary_selection_source_v1 *marked;
+    char *bytes;
+    size_t size;
+    struct wl_list link;
+};
+
+/* On its way to a program that pastes. */
+struct sending {
+    int fd;
+    char *bytes;
+    size_t size, sent;
+    struct wl_list link;
+};
+
 struct client {
+    struct wl_list everyone;
     struct wl_display *display;
     struct wl_registry *registry;
     void (*pump)(void *data);
@@ -61,8 +90,23 @@ struct client {
     struct wl_data_device *data_device;
     struct wl_data_source *drag_source;
     struct wl_surface *drag_icon;
-    struct wl_data_offer *offers[MAX_OFFERS];
-    int offer_count;
+    struct wl_data_offer *drag_offers[MAX_OFFERS];
+    int drag_offer_count;
+    bool dragged_over;
+    struct zwp_primary_selection_device_manager_v1 *primary_manager;
+    struct zwp_primary_selection_device_v1 *primary_device;
+    uint32_t input_serial;
+    /* Named by the compositor, and not yet said what for. */
+    struct offer *introduced[2];
+    struct offer *offered[2];
+    struct offer *outdated[2];
+    char ever_offered[2048];
+    /* The newest of each pick, and all that were not cancelled yet. */
+    struct clip *copy[2];
+    bool copy_replaced[2];
+    struct wl_list clips;
+    bool ignores_pastes;
+    struct wl_list sendings;
     struct ext_session_lock_manager_v1 *lock_manager;
     struct ext_session_lock_v1 *lock;
     bool locked;
@@ -98,6 +142,9 @@ static int64_t now_ms(void) {
     assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
+
+/* The clients of the test, all in this process. */
+static struct wl_list everyone = { &everyone, &everyone };
 
 /* One turn for the compositor and one for the client. */
 static bool turn(struct client *client) {
@@ -463,14 +510,37 @@ static void keyboard_keymap(void *data, struct wl_keyboard *keyboard, uint32_t f
     close(fd);
 }
 
+static void offer_free(struct offer *offer) {
+    if (offer == NULL) return;
+    if (offer->copied != NULL) wl_data_offer_destroy(offer->copied);
+    if (offer->marked != NULL) zwp_primary_selection_offer_v1_destroy(offer->marked);
+    free(offer);
+}
+
+/* Something else can be pasted now, or NULL: nothing. The one before is kept
+ * for client_paste_outdated. */
+static void offer_replace(struct client *client, enum pick pick, struct offer *offer) {
+    if (client->offered[pick] != NULL) {
+        offer_free(client->outdated[pick]);
+        client->outdated[pick] = client->offered[pick];
+    }
+    client->offered[pick] = offer;
+}
+
+/* The compositor has said what the one it named last is for. */
+static void offer_introduced(struct client *client, enum pick pick, bool nothing) {
+    offer_replace(client, pick, nothing ? NULL : client->introduced[pick]);
+    client->introduced[pick] = NULL;
+}
+
 static void keyboard_enter(void *data, struct wl_keyboard *keyboard, uint32_t serial, struct wl_surface *surface,
         struct wl_array *keys) {
     struct client *client = data;
     (void)keyboard;
-    (void)serial;
     (void)surface;
     (void)keys;
     client->has_keyboard = true;
+    client->input_serial = serial;
 }
 
 static void keyboard_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial, struct wl_surface *surface) {
@@ -479,13 +549,16 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard, uint32_t se
     (void)serial;
     (void)surface;
     client->has_keyboard = false;
+    /* What it was offered is good as long as it has the keyboard. */
+    offer_replace(client, COPIED, NULL);
+    offer_replace(client, MARKED, NULL);
 }
 
 static void keyboard_key(void *data, struct wl_keyboard *keyboard, uint32_t serial, uint32_t time, uint32_t key,
         uint32_t state) {
     struct client *client = data;
+    client->input_serial = serial;
     (void)keyboard;
-    (void)serial;
     (void)time;
     (void)key;
     (void)state;
@@ -553,6 +626,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t seri
     (void)button;
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
         client->button_serial = serial;
+        client->input_serial = serial;
     }
 }
 
@@ -670,28 +744,333 @@ static const struct wl_data_source_listener source_listener = {
     .dnd_drop_performed = source_dropped, .dnd_finished = source_finished, .action = source_action
 };
 
-/* Kept until the end: destroying the offer of a drag cancels the drag. */
-static void device_offer(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
-    struct client *client = data;
+/* ---- copying and pasting ---- */
+
+static void append_line(char *lines, size_t size, const char *line) {
+    const size_t used = strlen(lines);
+    assert(used + strlen(line) + 2 <= size);
+    snprintf(lines + used, size - used, "%s\n", line);
+}
+
+static struct offer *offer_new(struct client *client, enum pick pick) {
+    assert(client->introduced[pick] == NULL);
+    client->introduced[pick] = calloc(1, sizeof(*client->introduced[pick]));
+    assert(client->introduced[pick] != NULL);
+    return client->introduced[pick];
+}
+
+static void offer_type(struct client *client, enum pick pick, const char *type) {
+    append_line(client->introduced[pick]->types, sizeof(client->introduced[pick]->types), type);
+    append_line(client->ever_offered, sizeof(client->ever_offered), type);
+}
+
+static void copied_type(void *data, struct wl_data_offer *offer, const char *type) {
+    (void)offer;
+    offer_type(data, COPIED, type);
+}
+
+static void copied_source_actions(void *data, struct wl_data_offer *offer, uint32_t actions) {
+    (void)data;
+    (void)offer;
+    (void)actions;
+}
+
+static void copied_action(void *data, struct wl_data_offer *offer, uint32_t action) {
+    (void)data;
+    (void)offer;
+    (void)action;
+}
+
+static const struct wl_data_offer_listener copied_listener = {
+    .offer = copied_type, .source_actions = copied_source_actions, .action = copied_action
+};
+
+static void marked_type(void *data, struct zwp_primary_selection_offer_v1 *offer, const char *type) {
+    (void)offer;
+    offer_type(data, MARKED, type);
+}
+
+static const struct zwp_primary_selection_offer_v1_listener marked_listener = { .offer = marked_type };
+
+static void primary_offer(void *data, struct zwp_primary_selection_device_v1 *device,
+        struct zwp_primary_selection_offer_v1 *offer) {
     (void)device;
-    assert(client->offer_count < MAX_OFFERS);
-    client->offers[client->offer_count++] = offer;
+    offer_new(data, MARKED)->marked = offer;
+    assert(zwp_primary_selection_offer_v1_add_listener(offer, &marked_listener, data) == 0);
+}
+
+static void primary_selection(void *data, struct zwp_primary_selection_device_v1 *device,
+        struct zwp_primary_selection_offer_v1 *offer) {
+    (void)device;
+    offer_introduced(data, MARKED, offer == NULL);
+}
+
+static const struct zwp_primary_selection_device_v1_listener primary_listener = {
+    .data_offer = primary_offer, .selection = primary_selection
+};
+
+static void clip_send(struct clip *clip, int fd) {
+    struct sending *sending = calloc(1, sizeof(*sending));
+    assert(sending != NULL && fcntl(fd, F_SETFL, O_NONBLOCK) == 0);
+    sending->fd = fd;
+    sending->size = clip->size;
+    sending->bytes = malloc(clip->size + 1);
+    assert(sending->bytes != NULL);
+    memcpy(sending->bytes, clip->bytes, clip->size);
+    wl_list_insert(&clip->client->sendings, &sending->link);
+}
+
+static void sending_end(struct sending *sending) {
+    close(sending->fd);
+    wl_list_remove(&sending->link);
+    free(sending->bytes);
+    free(sending);
+}
+
+static void send_more(struct client *client) {
+    struct sending *sending, *next;
+    wl_list_for_each_safe(sending, next, &client->sendings, link) {
+        ssize_t written = 0;
+        while (sending->sent < sending->size && written >= 0) {
+            written = write(sending->fd, sending->bytes + sending->sent, sending->size - sending->sent);
+            sending->sent += written > 0 ? (size_t)written : 0;
+        }
+        if (written >= 0 || errno != EAGAIN) {
+            sending_end(sending);
+        }
+    }
+}
+
+static void clip_free(struct clip *clip) {
+    if (clip->copied != NULL) wl_data_source_destroy(clip->copied);
+    if (clip->marked != NULL) zwp_primary_selection_source_v1_destroy(clip->marked);
+    wl_list_remove(&clip->link);
+    free(clip->bytes);
+    free(clip);
+}
+
+static void clip_cancelled(struct clip *clip, enum pick pick) {
+    if (clip->client->copy[pick] == clip) {
+        clip->client->copy[pick] = NULL;
+        clip->client->copy_replaced[pick] = true;
+    }
+    clip_free(clip);
+}
+
+static void clip_target(void *data, struct wl_data_source *source, const char *type) {
+    (void)data;
+    (void)source;
+    (void)type;
+}
+
+static void clip_copied_send(void *data, struct wl_data_source *source, const char *type, int32_t fd) {
+    (void)source;
+    (void)type;
+    clip_send(data, fd);
+}
+
+static void clip_copied_cancelled(void *data, struct wl_data_source *source) {
+    (void)source;
+    clip_cancelled(data, COPIED);
+}
+
+static const struct wl_data_source_listener clip_copied_listener = {
+    .target = clip_target, .send = clip_copied_send, .cancelled = clip_copied_cancelled,
+    .dnd_drop_performed = source_dropped, .dnd_finished = source_dropped, .action = source_action
+};
+
+static void clip_marked_send(void *data, struct zwp_primary_selection_source_v1 *source, const char *type, int32_t fd) {
+    (void)source;
+    (void)type;
+    clip_send(data, fd);
+}
+
+static void clip_marked_cancelled(void *data, struct zwp_primary_selection_source_v1 *source) {
+    (void)source;
+    clip_cancelled(data, MARKED);
+}
+
+static const struct zwp_primary_selection_source_v1_listener clip_marked_listener = {
+    .send = clip_marked_send, .cancelled = clip_marked_cancelled
+};
+
+static void clip_offer(struct clip *clip, const char *type) {
+    if (clip->copied != NULL) wl_data_source_offer(clip->copied, type);
+    else zwp_primary_selection_source_v1_offer(clip->marked, type);
+}
+
+static void clip_set(struct client *client, enum pick pick) {
+    const struct clip *clip = client->copy[pick];
+    client->copy_replaced[pick] = false;
+    if (pick == COPIED) {
+        wl_data_device_set_selection(client->data_device, clip != NULL ? clip->copied : NULL, client->input_serial);
+    } else {
+        zwp_primary_selection_device_v1_set_selection(client->primary_device, clip != NULL ? clip->marked : NULL,
+            client->input_serial);
+    }
+    assert(client_sync(client));
+}
+
+void client_copy_bytes(struct client *client, enum pick pick, const char *types, const void *bytes, size_t size) {
+    struct clip *clip = calloc(1, sizeof(*clip));
+    assert(clip != NULL);
+    clip->client = client;
+    clip->size = size;
+    clip->bytes = malloc(size + 1);
+    assert(clip->bytes != NULL);
+    memcpy(clip->bytes, bytes, size);
+    wl_list_insert(&client->clips, &clip->link);
+    if (pick == COPIED) {
+        clip->copied = wl_data_device_manager_create_data_source(client->data_manager);
+        assert(wl_data_source_add_listener(clip->copied, &clip_copied_listener, clip) == 0);
+    } else {
+        clip->marked = zwp_primary_selection_device_manager_v1_create_source(client->primary_manager);
+        assert(zwp_primary_selection_source_v1_add_listener(clip->marked, &clip_marked_listener, clip) == 0);
+    }
+    char *each = strdup(types), *rest = NULL;
+    assert(each != NULL);
+    for (char *type = strtok_r(each, "\n", &rest); type != NULL; type = strtok_r(NULL, "\n", &rest)) {
+        clip_offer(clip, type);
+    }
+    free(each);
+    client->copy[pick] = clip;
+    clip_set(client, pick);
+}
+
+void client_copy(struct client *client, enum pick pick, const char *text) {
+    client_copy_bytes(client, pick, "text/plain\ntext/plain;charset=utf-8", text, strlen(text));
+}
+
+void client_add_type(struct client *client, enum pick pick, const char *type) {
+    clip_offer(client->copy[pick], type);
+    assert(client_sync(client));
+}
+
+void client_copy_nothing(struct client *client, enum pick pick) {
+    client->copy[pick] = NULL;
+    clip_set(client, pick);
+}
+
+void client_drop_copy(struct client *client, enum pick pick) {
+    clip_free(client->copy[pick]);
+    client->copy[pick] = NULL;
+    assert(client_sync(client));
+}
+
+bool client_copy_replaced(const struct client *client, enum pick pick) {
+    return client->copy_replaced[pick];
+}
+
+void client_ignore_pastes(struct client *client) {
+    client->ignores_pastes = true;
+}
+
+const char *client_offered(const struct client *client, enum pick pick) {
+    return client->offered[pick] != NULL ? client->offered[pick]->types : NULL;
+}
+
+const char *client_ever_offered(const struct client *client) {
+    return client->ever_offered;
+}
+
+void clients_turn(void) {
+    struct client *client;
+    wl_list_for_each(client, &everyone, everyone) {
+        turn(client);
+        if (!client->ignores_pastes) {
+            send_more(client);
+        }
+    }
+}
+
+static int offer_receive(const struct offer *offer, const char *type) {
+    int ends[2];
+    assert(pipe(ends) == 0 && fcntl(ends[0], F_SETFL, O_NONBLOCK) == 0);
+    if (offer->copied != NULL) wl_data_offer_receive(offer->copied, type, ends[1]);
+    else zwp_primary_selection_offer_v1_receive(offer->marked, type, ends[1]);
+    close(ends[1]);
+    return ends[0];
+}
+
+static char *offer_paste(const struct offer *offer, const char *type, size_t *size) {
+    if (offer == NULL) {
+        return NULL;
+    }
+    const int fd = offer_receive(offer, type);
+    const int64_t deadline = now_ms() + 5000;
+    char *bytes = NULL;
+    size_t used = 0;
+    for (ssize_t count = 1; count != 0;) {
+        assert(now_ms() < deadline);
+        clients_turn();
+        do {
+            bytes = realloc(bytes, used + 65537);
+            assert(bytes != NULL);
+            count = read(fd, bytes + used, 65536);
+            assert(count >= 0 || errno == EAGAIN);
+            used += count > 0 ? (size_t)count : 0;
+        } while (count > 0);
+    }
+    close(fd);
+    bytes[used] = '\0';
+    if (size != NULL) *size = used;
+    return bytes;
+}
+
+char *client_paste_as(struct client *client, enum pick pick, const char *type, size_t *size) {
+    return offer_paste(client->offered[pick], type, size);
+}
+
+char *client_paste(struct client *client, enum pick pick) {
+    return client_paste_as(client, pick, "text/plain;charset=utf-8", NULL);
+}
+
+char *client_paste_outdated(struct client *client, enum pick pick) {
+    return offer_paste(client->outdated[pick], "text/plain;charset=utf-8", NULL);
+}
+
+bool client_paste_and_leave(struct client *client, enum pick pick) {
+    assert(client->offered[pick] != NULL);
+    close(offer_receive(client->offered[pick], "text/plain;charset=utf-8"));
+    for (int round = 0; round < 10; ++round) {
+        clients_turn();
+    }
+    return client_sync(client);
+}
+
+bool client_dragged_over(const struct client *client) {
+    return client->dragged_over;
+}
+
+/* ---- the clipboard's device, which also tells about drags ---- */
+
+static void device_offer(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
+    (void)device;
+    offer_new(data, COPIED)->copied = offer;
+    assert(wl_data_offer_add_listener(offer, &copied_listener, data) == 0);
 }
 
 static void device_enter(void *data, struct wl_data_device *device, uint32_t serial, struct wl_surface *surface,
         wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *offer) {
-    (void)data;
+    struct client *client = data;
     (void)device;
     (void)serial;
     (void)surface;
     (void)x;
     (void)y;
-    (void)offer;
+    client->dragged_over = offer != NULL;
+    if (offer != NULL) {
+        /* Kept until the end: destroying the offer of a drag cancels it. */
+        assert(client->drag_offer_count < MAX_OFFERS && client->introduced[COPIED]->copied == offer);
+        client->drag_offers[client->drag_offer_count++] = offer;
+        free(client->introduced[COPIED]);
+        client->introduced[COPIED] = NULL;
+    }
 }
 
 static void device_leave(void *data, struct wl_data_device *device) {
-    (void)data;
     (void)device;
+    ((struct client *)data)->dragged_over = false;
 }
 
 static void device_motion(void *data, struct wl_data_device *device, uint32_t time, wl_fixed_t x, wl_fixed_t y) {
@@ -708,9 +1087,8 @@ static void device_drop(void *data, struct wl_data_device *device) {
 }
 
 static void device_selection(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
-    (void)data;
     (void)device;
-    (void)offer;
+    offer_introduced(data, COPIED, offer == NULL);
 }
 
 static const struct wl_data_device_listener device_listener = {
@@ -950,6 +1328,9 @@ static void global_added(void *data, struct wl_registry *registry, uint32_t name
         assert(xdg_wm_base_add_listener(client->wm_base, &wm_listener, NULL) == 0);
     } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
         client->data_manager = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+    } else if (strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name) == 0) {
+        client->primary_manager = wl_registry_bind(registry, name,
+            &zwp_primary_selection_device_manager_v1_interface, 1);
     } else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
         client->lock_manager = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
     } else if (strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0) {
@@ -983,6 +1364,9 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
     client->data = data;
     wl_list_init(&client->buffers);
     wl_list_init(&client->windows);
+    wl_list_init(&client->sendings);
+    wl_list_init(&client->clips);
+    wl_list_insert(&everyone, &client->everyone);
     client->registry = wl_display_get_registry(client->display);
     assert(wl_registry_add_listener(client->registry, &registry_listener, client) == 0);
     if (client_sync(client) && client->seat != NULL) {
@@ -995,6 +1379,12 @@ struct client *client_connect(const char *socket, void (*pump)(void *data), void
         if (client->data_manager != NULL) {
             client->data_device = wl_data_device_manager_get_data_device(client->data_manager, client->seat);
             assert(wl_data_device_add_listener(client->data_device, &device_listener, client) == 0);
+        }
+        if (client->primary_manager != NULL) {
+            client->primary_device =
+                zwp_primary_selection_device_manager_v1_get_device(client->primary_manager, client->seat);
+            assert(zwp_primary_selection_device_v1_add_listener(client->primary_device, &primary_listener,
+                client) == 0);
         }
         client_sync(client);
     }
@@ -1012,9 +1402,24 @@ void client_disconnect(struct client *client) {
     if (client->cursor != NULL) wl_surface_destroy(client->cursor);
     if (client->activation != NULL) xdg_activation_v1_destroy(client->activation);
     if (client->subcompositor != NULL) wl_subcompositor_destroy(client->subcompositor);
-    for (int index = 0; index < client->offer_count; ++index) {
-        wl_data_offer_destroy(client->offers[index]);
+    for (int index = 0; index < client->drag_offer_count; ++index) {
+        wl_data_offer_destroy(client->drag_offers[index]);
     }
+    struct clip *clip, *next_clip;
+    wl_list_for_each_safe(clip, next_clip, &client->clips, link) {
+        clip_free(clip);
+    }
+    for (int pick = COPIED; pick <= MARKED; ++pick) {
+        offer_free(client->introduced[pick]);
+        offer_free(client->offered[pick]);
+        offer_free(client->outdated[pick]);
+    }
+    struct sending *sending, *next_sending;
+    wl_list_for_each_safe(sending, next_sending, &client->sendings, link) {
+        sending_end(sending);
+    }
+    if (client->primary_device != NULL) zwp_primary_selection_device_v1_destroy(client->primary_device);
+    if (client->primary_manager != NULL) zwp_primary_selection_device_manager_v1_destroy(client->primary_manager);
     struct buffer *buffer, *next_buffer;
     wl_list_for_each_safe(buffer, next_buffer, &client->buffers, link) {
         buffer_release(buffer, buffer->proxy);
@@ -1041,6 +1446,7 @@ void client_disconnect(struct client *client) {
         free(client->globals[index]);
     }
     client->pump(client->data);
+    wl_list_remove(&client->everyone);
     free(client);
 }
 

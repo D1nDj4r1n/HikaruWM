@@ -3,6 +3,7 @@
 
 #include "hikaru_output.h"
 
+struct hikaru_clipboards;
 struct hikaru_jail_adapter;
 struct hikaru_lock_adapter;
 struct wlr_compositor;
@@ -83,10 +84,6 @@ struct hikaru_shell_adapter {
     struct wl_listener new_xdg;
     struct wl_listener new_xdg_popup;
     struct wl_listener outputs_changed;
-    struct wl_listener request_selection;
-    struct wl_listener selection_changed;
-    struct wl_listener request_primary;
-    struct wl_listener primary_changed;
     struct wl_listener request_drag;
     struct wl_listener start_drag;
     struct wl_listener new_decoration;
@@ -103,8 +100,7 @@ struct hikaru_shell_adapter {
     /* Every reconciled Core change, titles and modes included. The control
      * socket tells its subscribers from here (hikaructl subscribe). */
     struct wl_signal published;
-    bool applying_selection;
-    bool applying_primary;
+    struct hikaru_clipboards *clipboards;
     struct hikaru_hold_watch holds[3];
     bool starting_drag;
     /* The surface that has the keyboard after the last reconciliation, by
@@ -159,8 +155,9 @@ void hikaru_shell_restack(struct hikaru_shell_adapter *adapter);
  * wlroots asks it before it moves the focus or sends a key. This closes the
  * menu and cancels the drag. */
 void hikaru_shell_end_holds(struct hikaru_shell_adapter *adapter);
-/* Whether the open menu of another program keeps the pointer from this one. */
-bool hikaru_shell_pointer_withheld(const struct hikaru_shell_adapter *adapter, const struct wlr_surface *surface);
+/* Whether the open menu of another program, or a drag from another place (this
+ * system or a jail), keeps the pointer from this surface. */
+bool hikaru_shell_pointer_withheld(struct hikaru_shell_adapter *adapter, const struct wlr_surface *surface);
 /* The picture of a drag stays at the pointer. */
 void hikaru_shell_place_drag_icon(struct hikaru_shell_adapter *adapter);
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter);
@@ -170,5 +167,13 @@ bool hikaru_shell_layer_wants_keyboard(const struct hikaru_shell_adapter *adapte
 void hikaru_shell_layer_popup(struct hikaru_shell_adapter *adapter, struct wlr_xdg_popup *popup);
 bool hikaru_screencopy_init(struct hikaru_shell_adapter *adapter);
 void hikaru_screencopy_finish(struct hikaru_shell_adapter *adapter);
+
+/* hikaru_clipboard.c */
+bool hikaru_clipboards_init(struct hikaru_shell_adapter *adapter);
+void hikaru_clipboards_finish(struct hikaru_shell_adapter *adapter);
+void hikaru_clipboards_reconcile(struct hikaru_shell_adapter *adapter);
+/* The only way to give the keyboard to a surface: what its client can paste
+ * goes with it. An open menu or a drag may keep the keyboard. */
+void hikaru_shell_enter_keyboard(struct hikaru_shell_adapter *adapter, struct wlr_surface *surface);
 
 #endif

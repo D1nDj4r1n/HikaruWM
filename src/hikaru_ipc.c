@@ -438,7 +438,8 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
             hikaru_state_is_valid(core), lock_name(core->lock), mode_name(core->mode),
             core->client_count, core->surface_count, core->view_count, core->output_count,
             core->workspace_count, core->sheet_count, core->group_count, core->mark_count,
-            core->selection_client_id, core->primary_selection_client_id);
+            hikaru_state_selection_owner(core, HIKARU_SELECTION_CLIPBOARD, hikaru_state_focus_jail(core)),
+            hikaru_state_selection_owner(core, HIKARU_SELECTION_PRIMARY, hikaru_state_focus_jail(core)));
     } else if (strcmp(command, "outputs") == 0) {
         for (int index = 0; index < core->output_count; ++index) {
             const struct hikaru_output *output = &core->outputs[index];

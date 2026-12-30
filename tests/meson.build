@@ -124,6 +124,7 @@ scene_client = static_library('scene_client', 'scene_client.c',
   session_lock_client_header, session_lock_protocol_code, activation_client_header, activation_protocol_code,
   layer_shell_client_header, layer_shell_protocol_code,
   pointer_constraints_client_header, pointer_constraints_protocol_code,
+  primary_selection_client_header, primary_selection_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
 scene_session = static_library('scene_session', 'scene_session.c',
   c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
@@ -144,6 +145,9 @@ test('windows and panels', test_panels, timeout: 30)
 test_jail = executable('test_jail', 'test_jail.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('windows from jails', test_jail, timeout: 60)
+test_clipboard = executable('test_clipboard', 'test_clipboard.c',
+  dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+test('a clipboard for each place', test_clipboard, timeout: 60)
 
 capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
@@ -356,6 +360,9 @@ if hikaru_has_xwayland and xwayland.found() and xclip.found() and xeyes.found()
     dependencies: [hikaru_input_dep, dependency('wayland-client', version: '>=1.22')],
     c_args: xopen_args + ['-UNDEBUG'])
   test('xwayland clipboard bridge', test_x11_clipboard, timeout: 40, env: x11_env)
+  test_x11_places = executable('test_x11_places', 'test_x11_places.c',
+    dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
+  test('X11 programs and the clipboards of jails', test_x11_places, timeout: 60, env: x11_env)
 endif
 
 mandoc = find_program('mandoc', required: false)

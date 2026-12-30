@@ -360,7 +360,6 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_LOCK = 1 << 8,
     HIKARU_CHANGE_MODE = 1 << 9,
     HIKARU_CHANGE_RELOAD = 1 << 10,
-    HIKARU_CHANGE_PRIMARY = 1 << 11,
     HIKARU_CHANGE_LOCKER = 1 << 12,
     HIKARU_CHANGE_OUTPUT_LAYOUT = 1 << 13,
     HIKARU_CHANGE_MARKS = 1 << 14,
@@ -368,6 +367,27 @@ enum hikaru_change_flag {
     HIKARU_CHANGE_OUTPUT_POWER = 1 << 16,
     /* A title or app_id changed: nothing to lay out, only to report. */
     HIKARU_CHANGE_TITLE = 1 << 17
+};
+
+/* Copied, for Ctrl+V, and marked, for the middle button. */
+enum hikaru_selection {
+    HIKARU_SELECTION_CLIPBOARD,
+    HIKARU_SELECTION_PRIMARY,
+    HIKARU_SELECTION_COUNT
+};
+
+#define HIKARU_SELECTION_NONE -1
+/* Not a client's: a text that Hikaru itself has. */
+#define HIKARU_SELECTION_KEPT -2
+
+/* What is pasted in one place, which is this system or a jail. A window is
+ * offered what was copied in its own place and nothing else. A place where
+ * nothing is offered has no entry. The contents are never in Core. */
+struct hikaru_clipboard {
+    /* Empty: this system. */
+    char jail[HIKARU_NAME_LEN];
+    /* A client from there, or one of the above. */
+    int owner[HIKARU_SELECTION_COUNT];
 };
 
 struct hikaru_change_set {
@@ -619,8 +639,8 @@ typedef struct hikaru_state {
     int jail_count;
     bool allow_tearing;
     enum hikaru_blur blur;
-    int selection_client_id;
-    int primary_selection_client_id;
+    struct hikaru_clipboard clipboards[HIKARU_MAX_CLIENTS];
+    int clipboard_count;
     enum hikaru_input_mode mode;
     int mode_target;
     enum hikaru_lock_phase lock;
@@ -719,18 +739,23 @@ bool hikaru_state_set_output_serial(struct hikaru_state *state, int output_id, c
 bool hikaru_shortcut_inhibit_allowed(const struct hikaru_state *state, bool fullscreen);
 bool hikaru_state_view_presentation(const struct hikaru_state *state, int view_id,
     struct hikaru_view_presentation *presentation);
-bool hikaru_state_request_selection(struct hikaru_state *state, int client_id, bool has_source,
-    struct hikaru_change_set *changes);
-bool hikaru_state_request_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
-    struct hikaru_change_set *changes);
+/* A client copied something, or without a source takes back what is offered in
+ * its place. Only the one whose window has the focus may. */
+bool hikaru_state_request_selection(struct hikaru_state *state, enum hikaru_selection selection, int client_id,
+    bool has_source, struct hikaru_change_set *changes);
 /* XWayland may own selection without native keyboard focus. Unknown clients and
- * non-NORMAL lock still refuse. Payloads are never stored. */
-bool hikaru_state_bridge_selection(struct hikaru_state *state, int client_id, bool has_source,
-    struct hikaru_change_set *changes);
-bool hikaru_state_bridge_primary_selection(struct hikaru_state *state, int client_id, bool has_source,
-    struct hikaru_change_set *changes);
-void hikaru_state_clear_selection(struct hikaru_state *state);
-void hikaru_state_clear_primary_selection(struct hikaru_state *state);
+ * non-NORMAL lock still refuse. It takes back only its own. */
+bool hikaru_state_bridge_selection(struct hikaru_state *state, enum hikaru_selection selection, int client_id,
+    bool has_source, struct hikaru_change_set *changes);
+/* What was offered in this jail, NULL: on this system, is gone. */
+void hikaru_state_clear_selection(struct hikaru_state *state, enum hikaru_selection selection, const char *jail);
+/* Hikaru has a text to offer there, and will not need another program for it. */
+bool hikaru_state_keep_selection(struct hikaru_state *state, enum hikaru_selection selection, const char *jail);
+/* The client whose copy is pasted there, or HIKARU_SELECTION_NONE or _KEPT. */
+int hikaru_state_selection_owner(const struct hikaru_state *state, enum hikaru_selection selection,
+    const char *jail);
+/* The jail of the window in focus, or NULL. */
+const char *hikaru_state_focus_jail(const struct hikaru_state *state);
 bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
     struct hikaru_change_set *changes);
 bool hikaru_action_parse(const char *name, struct hikaru_action *action);

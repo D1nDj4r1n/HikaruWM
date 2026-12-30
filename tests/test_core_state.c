@@ -170,12 +170,12 @@ static void test_client_ownership(void) {
     assert(tree.root_id == root && tree.view_id == root_view && tree.client_id == first_client);
     assert(hikaru_state_surface_map(&state, root, true, &changes));
     assert(state.clients[0].phase == HIKARU_CLIENT_MAPPED || state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
-    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
-    assert(state.selection_client_id == first_client);
-    assert(hikaru_state_request_primary_selection(&state, first_client, true, &changes));
-    assert(state.primary_selection_client_id == first_client);
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, first_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, NULL) == first_client);
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, first_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == first_client);
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, second_client, true, &changes));
     assert(hikaru_state_surface_map(&state, dialog, true, &changes));
     assert(state.focus.view_index == 1);
     assert(hikaru_state_set_mark(&state, "dialog", dialog_view));
@@ -196,12 +196,12 @@ static void test_client_ownership(void) {
     assert(state.views[1].id == dialog_view && state.focus.view_index == 1);
     assert(hikaru_state_surface_map(&state, foreign, true, &changes));
     assert(state.focus.view_index == 1);
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, second_client, true, &changes));
     assert(hikaru_state_set_focus(&state, state.views[2].workspace_index, state.views[2].sheet_index, 2));
-    assert(!hikaru_state_request_selection(&state, first_client, false, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, first_client, false, &changes));
     assert(hikaru_state_disconnect_client(&state, first_client, &changes));
-    assert(state.selection_client_id == -1);
-    assert(state.primary_selection_client_id == -1);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, NULL) == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == HIKARU_SELECTION_NONE);
     assert(state.client_count == 1 && state.surface_count == 1 && state.view_count == 1);
     assert(state.views[0].id == foreign_view && state.focus.view_index == 0 && state.mark_count == 0);
     assert(hikaru_state_is_valid(&state));
@@ -223,33 +223,150 @@ static void test_selection_bridge(void) {
     struct hikaru_change_set changes;
     assert(hikaru_state_manage_view(&state, root, &changes) >= 0);
     assert(hikaru_state_surface_map(&state, root, true, &changes));
-    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
-    assert(hikaru_state_bridge_selection(&state, second_client, true, &changes));
-    assert(state.selection_client_id == second_client);
-    assert(hikaru_state_bridge_primary_selection(&state, second_client, true, &changes));
-    assert(state.primary_selection_client_id == second_client);
-    assert(!hikaru_state_bridge_selection(&state, 9999, true, &changes));
+    const enum hikaru_selection clipboard = HIKARU_SELECTION_CLIPBOARD, primary = HIKARU_SELECTION_PRIMARY;
+    assert(hikaru_state_request_selection(&state, clipboard, first_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, clipboard, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, primary, second_client, true, &changes));
+    /* An X11 program that quits takes back its own copy, not a newer one. */
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == first_client);
+    assert(hikaru_state_bridge_selection(&state, clipboard, second_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == second_client);
+    assert(hikaru_state_bridge_selection(&state, primary, second_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, primary, NULL) == second_client);
+    assert(!hikaru_state_bridge_selection(&state, clipboard, 9999, true, &changes));
     struct hikaru_action action = { .type = HIKARU_ACTION_LOCK };
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_LOCKING);
-    assert(!hikaru_state_bridge_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_bridge_primary_selection(&state, first_client, false, &changes));
-    assert(!hikaru_state_request_selection(&state, first_client, true, &changes));
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, true, &changes));
+    assert(!hikaru_state_bridge_selection(&state, primary, second_client, false, &changes));
+    assert(!hikaru_state_request_selection(&state, clipboard, first_client, true, &changes));
     action.type = HIKARU_ACTION_LOCK_READY;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_LOCKED);
-    assert(!hikaru_state_bridge_selection(&state, second_client, false, &changes));
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
     action.type = HIKARU_ACTION_UNLOCK;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_NORMAL);
-    assert(hikaru_state_bridge_selection(&state, second_client, false, &changes));
-    assert(state.selection_client_id == -1);
-    assert(hikaru_state_bridge_primary_selection(&state, second_client, false, &changes));
-    assert(state.primary_selection_client_id == -1);
+    assert(hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_bridge_selection(&state, primary, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, primary, NULL) == HIKARU_SELECTION_NONE);
     assert(hikaru_state_is_valid(&state));
+}
+
+/* A client from there, NULL: from here, and the window it opens. */
+struct test_place {
+    int client;
+    int view;
+};
+
+static struct test_place place_in(hikaru_state *state, const char *jail) {
+    struct hikaru_change_set changes;
+    struct test_place place;
+    place.client = jail == NULL ? hikaru_state_connect_client(state) : hikaru_state_connect_jailed(state, jail);
+    const int surface = hikaru_state_create_surface(state, place.client);
+    assert(surface >= 0 && hikaru_state_surface_role(state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    place.view = hikaru_state_manage_view(state, surface, &changes);
+    assert(place.view >= 0 && hikaru_state_surface_map(state, surface, true, &changes));
+    return place;
+}
+
+static void focus_place(hikaru_state *state, struct test_place place) {
+    struct hikaru_change_set changes;
+    const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = place.view };
+    assert(hikaru_state_apply_action(state, &focus, &changes));
+}
+
+/* This system and each jail have a clipboard and a primary selection. */
+static void test_clipboards(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), two = place_in(&state, "a"),
+        other = place_in(&state, "b");
+    assert(hikaru_state_focus_jail(&state) == NULL || strcmp(hikaru_state_focus_jail(&state), "b") == 0);
+    for (int number = 0; number < HIKARU_SELECTION_COUNT; ++number) {
+        const enum hikaru_selection selection = (enum hikaru_selection)number;
+        focus_place(&state, here);
+        assert(hikaru_state_focus_jail(&state) == NULL);
+        assert(hikaru_state_request_selection(&state, selection, here.client, true, &changes));
+        assert(changes.flags == HIKARU_CHANGE_SELECTION);
+        assert(!hikaru_state_request_selection(&state, selection, one.client, true, &changes));
+        focus_place(&state, one);
+        assert(strcmp(hikaru_state_focus_jail(&state), "a") == 0);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_request_selection(&state, selection, one.client, true, &changes));
+        focus_place(&state, two);
+        assert(hikaru_state_request_selection(&state, selection, two.client, true, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, NULL) == here.client);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == two.client);
+        assert(hikaru_state_selection_owner(&state, selection, "b") == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_selection_owner(&state, selection, "nowhere") == HIKARU_SELECTION_NONE);
+        /* X11 programs are part of this system, whatever has the focus. */
+        assert(hikaru_state_bridge_selection(&state, selection, here.client, false, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, NULL) == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == two.client);
+        assert(hikaru_state_is_valid(&state));
+        focus_place(&state, one);
+        assert(hikaru_state_request_selection(&state, selection, one.client, false, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, "a") == HIKARU_SELECTION_NONE);
+    }
+    assert(state.clipboard_count == 0);
+
+    /* The two do not mix. */
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, one.client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_NONE);
+    focus_place(&state, other);
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, other.client, true, &changes));
+    assert(state.clipboard_count == 2 && hikaru_state_is_valid(&state));
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, "b");
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, NULL);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, "a") == one.client);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "b") == other.client);
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, "a");
+    assert(state.clipboard_count == 1);
+
+    /* A text that Hikaru keeps for a place does not go with one client, and
+     * goes with the last. A place without clients has nothing. */
+    assert(hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "a"));
+    assert(hikaru_state_keep_selection(&state, HIKARU_SELECTION_PRIMARY, NULL));
+    assert(!hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "nowhere"));
+    assert(hikaru_state_disconnect_client(&state, one.client, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, two.client, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "b") == other.client);
+    assert(!hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "a"));
+    assert(hikaru_state_is_valid(&state));
+
+    /* What cannot be: a copy of another place, of nobody, or two clipboards
+     * for one place. */
+    const hikaru_state good = state;
+    for (int index = 0; index < state.clipboard_count; ++index) {
+        state = good;
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] =
+            state.clipboards[index].jail[0] == '\0' ? other.client : here.client;
+        assert(!hikaru_state_is_valid(&state));
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] = 9999;
+        assert(!hikaru_state_is_valid(&state));
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] = HIKARU_SELECTION_NONE;
+        state.clipboards[index].owner[HIKARU_SELECTION_CLIPBOARD] = HIKARU_SELECTION_NONE;
+        assert(!hikaru_state_is_valid(&state));
+    }
+    state = good;
+    state.clipboards[state.clipboard_count++] = state.clipboards[0];
+    assert(!hikaru_state_is_valid(&state));
+    state = good;
+    snprintf(state.clipboards[0].jail, sizeof(state.clipboards[0].jail), "nowhere");
+    assert(!hikaru_state_is_valid(&state));
+    state = good;
+    state.clipboard_count = HIKARU_MAX_CLIENTS + 1;
+    assert(!hikaru_state_is_valid(&state));
 }
 
 static void test_input_actions(void) {
@@ -2993,6 +3110,7 @@ int main(void) {
     test_directional_resize_and_gaps();
     test_client_ownership();
     test_selection_bridge();
+    test_clipboards();
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();

@@ -8,6 +8,7 @@
 #include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_process.h"
+#include "hikaru_xwayland.h"
 
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
@@ -27,6 +28,7 @@ struct session {
     struct hikaru_lock_adapter lock;
     struct hikaru_input_adapter input;
     struct hikaru_jail_adapter jails;
+    struct hikaru_xwayland_adapter x11;
     struct wlr_keyboard keyboard;
     struct wlr_pointer pointer;
     struct wlr_touch touch;
@@ -36,6 +38,8 @@ struct session {
 };
 
 void session_start(struct session *session, const char *config, int width, int height);
+/* X11 programs find the session in DISPLAY from here on. */
+void session_start_x11(struct session *session);
 void session_finish(struct session *session);
 /* One turn of the event loop. data is the session. */
 void session_pump(void *data);

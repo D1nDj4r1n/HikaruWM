@@ -5,6 +5,7 @@
 #define HIKARU_SCENE_CLIENT_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct client;
@@ -23,6 +24,8 @@ void client_disconnect(struct client *client);
 /* Until the compositor has answered everything so far. False once it has
  * ended the connection. */
 bool client_sync(struct client *client);
+/* One turn for every client of the test, and for the compositor in between. */
+void clients_turn(void);
 /* Whether the compositor has not ended the connection. */
 bool client_alive(const struct client *client);
 /* How many globals the compositor offers, and the interface of each. */
@@ -89,6 +92,39 @@ uint32_t client_button_serial(const struct client *client);
 void client_drag(struct client *client, struct window *from, bool data, int width, int height, uint32_t color);
 /* The client forgets a drag that ended without telling it. */
 void client_end_drag(struct client *client);
+
+/* A paste gets what was copied last (COPIED, as with Ctrl+C) or marked last
+ * (MARKED, for the middle button). To offer something takes a key, a button,
+ * or a window that got the keyboard: the client uses the last of them. */
+enum pick { COPIED, MARKED };
+void client_copy(struct client *client, enum pick pick, const char *text);
+/* The same with bytes that may be anything, offered as one type or several,
+ * each on a line of its own. */
+void client_copy_bytes(struct client *client, enum pick pick, const char *types, const void *bytes, size_t size);
+/* Offers what it already offers as one more type. */
+void client_add_type(struct client *client, enum pick pick, const char *type);
+void client_copy_nothing(struct client *client, enum pick pick);
+/* Has nothing to offer any more, and does not say so to the seat. */
+void client_drop_copy(struct client *client, enum pick pick);
+/* Whether the compositor told it that its copy is no longer offered. */
+bool client_copy_replaced(const struct client *client, enum pick pick);
+/* From now on who pastes waits for this client. */
+void client_ignore_pastes(struct client *client);
+/* The types of what the client could paste now, or NULL when that is nothing,
+ * and those of everything that it was ever offered. */
+const char *client_offered(const struct client *client, enum pick pick);
+const char *client_ever_offered(const struct client *client);
+/* Pastes text, or something as this type: all of it, to be freed. NULL when
+ * nothing is offered, and empty when the compositor refuses. */
+char *client_paste(struct client *client, enum pick pick);
+char *client_paste_as(struct client *client, enum pick pick, const char *type, size_t *size);
+/* The same with an offer that is no longer valid, as a program that does not
+ * keep to the protocol would. */
+char *client_paste_outdated(struct client *client, enum pick pick);
+/* Pastes, closes its end without reading, and says how it went on. */
+bool client_paste_and_leave(struct client *client, enum pick pick);
+/* Whether a drag with data is over one of its windows. */
+bool client_dragged_over(const struct client *client);
 
 /* As a locker does: asks for the lock, covers the output, unlocks. */
 void client_lock(struct client *client);

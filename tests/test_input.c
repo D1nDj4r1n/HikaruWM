@@ -453,7 +453,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .views = runtime->core.view_count,
         .focus_view_id = focus_index >= 0 ? runtime->core.views[focus_index].id : -1,
         .pointer_surface_id = runtime->core.input.pointer_surface_id,
-        .selection_client_id = runtime->core.selection_client_id,
+        .selection_client_id =
+            hikaru_state_selection_owner(&runtime->core, HIKARU_SELECTION_CLIPBOARD, NULL),
         .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
         .pressed_keys = (int)runtime->core.input.pressed_key_count,
         .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell),
@@ -465,7 +466,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
             runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED,
         .ime = hikaru_shell_input_method_bound(&runtime->shell),
         .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL,
-        .primary_selection_client_id = runtime->core.primary_selection_client_id,
+        .primary_selection_client_id =
+            hikaru_state_selection_owner(&runtime->core, HIKARU_SELECTION_PRIMARY, NULL),
         .vt_requests = runtime->vt_requests, .last_vt = runtime->last_vt
     };
     wl_display_flush_clients(runtime->display);
