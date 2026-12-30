@@ -335,6 +335,7 @@ void hikaru_state_init(struct hikaru_state *state) {
     state->input.grab_view_id = -1;
     state->scratchpad_return_id = -1;
     state->scratchpad_recent_id = -1;
+    state->clipboard_return_id = -1;
     state->focus_return_id = -1;
     state->workspace_return_index = -1;
     state->night_light_from = 20 * 60;
@@ -479,6 +480,8 @@ bool hikaru_state_is_valid(const struct hikaru_state *state) {
         state->scratchpad_recent_id < -1 ||
         (state->scratchpad_recent_id >= 0 &&
             hikaru_state_view_index_from_id(state, state->scratchpad_recent_id) < 0) ||
+        state->clipboard_return_id < -1 || (state->clipboard_return_id >= 0 &&
+            hikaru_state_view_index_from_id(state, state->clipboard_return_id) < 0) ||
         state->focus_return_id < -1 ||
         (state->focus_return_id >= 0 &&
             hikaru_state_view_index_from_id(state, state->focus_return_id) < 0) ||
@@ -981,6 +984,15 @@ static bool hikaru_view_can_focus(const struct hikaru_state *state, int view_ind
         view->sheet_index == state->focus.sheet_index && !hikaru_group_hides_view(state, view);
 }
 
+/* wl-copy and wl-paste (wl-clipboard) need the keyboard for a moment, because
+ * only the client that has it may copy or paste. For that they open a window
+ * of one pixel. Without the keyboard they would wait forever, and Neovim, which
+ * runs them, with them. The name is the program's own word, so from a jail it
+ * takes the keyboard only from a window of the same jail. */
+static bool hikaru_view_only_wants_clipboard(const struct hikaru_view *view) {
+    return strcmp(view->app_id, "io.github.bugaevc.wl-clipboard") == 0;
+}
+
 static void hikaru_repair_view_focus(struct hikaru_state *state) {
     if (state->lock != HIKARU_LOCK_NORMAL) {
         if (state->focus.view_index >= 0) {
@@ -993,7 +1005,8 @@ static void hikaru_repair_view_focus(struct hikaru_state *state) {
     }
     /* The window that had the focus before; the newest where there is none. */
     int selected = -1;
-    const int before = hikaru_state_view_index_from_id(state, state->focus_return_id);
+    const int before = hikaru_state_view_index_from_id(state,
+        state->clipboard_return_id >= 0 ? state->clipboard_return_id : state->focus_return_id);
     if (state->focus.output_id >= 0 && hikaru_view_can_focus(state, before)) {
         selected = before;
     } else if (state->focus.output_id >= 0) {
@@ -1038,12 +1051,23 @@ int hikaru_state_manage_view(struct hikaru_state *state, int surface_id,
     return view->id;
 }
 
-/* wl-copy and wl-paste (wl-clipboard) need the keyboard for a moment, because
- * only the client that has it may copy or paste. For that they open a window
- * of one pixel. Without the keyboard they would wait forever, and Neovim, which
- * runs them, with them. */
-static bool hikaru_view_only_wants_clipboard(const struct hikaru_view *view) {
-    return strcmp(view->app_id, "io.github.bugaevc.wl-clipboard") == 0;
+/* It has its turn when the user is in a window that it may take the keyboard
+ * from. Once: one that never closes must not keep the user out of the others.
+ * It comes to where the user is, so nothing else changes on the screen. */
+static void hikaru_serve_clipboard_tool(struct hikaru_state *state) {
+    const int from = state->focus.view_index;
+    if (from < 0 || state->lock != HIKARU_LOCK_NORMAL || hikaru_view_only_wants_clipboard(&state->views[from])) {
+        return;
+    }
+    for (int index = 0; index < state->view_count; ++index) {
+        struct hikaru_view *view = &state->views[index];
+        if (view->clipboard_waits && view->mapped && hikaru_state_view_may_take_focus(state, view->id)) {
+            view->workspace_index = state->views[from].workspace_index;
+            view->sheet_index = state->views[from].sheet_index;
+            hikaru_state_set_focus(state, view->workspace_index, view->sheet_index, index);
+            return;
+        }
+    }
 }
 
 bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool mapped,
@@ -1067,6 +1091,12 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
             continue;
         }
         view->mapped = mapped;
+        if (mapped && hikaru_view_only_wants_clipboard(view)) {
+            /* The other windows do not make room for it. */
+            view->arrangement = HIKARU_ARRANGE_FLOATING;
+            view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+            view->clipboard_waits = true;
+        }
         if (mapped && state->focus.output_id >= 0 && state->lock == HIKARU_LOCK_NORMAL) {
             const int client_index = hikaru_state_client_index_from_id(state, surface->client_id);
             const bool launched = client_index >= 0 && state->clients[client_index].focus_on_map;
@@ -1078,19 +1108,10 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
                 const int parent = hikaru_state_view_index_from_id(state, view->parent_view_id);
                 parent_focused = parent >= 0 && parent == state->focus.view_index;
             }
-            bool clipboard = hikaru_view_only_wants_clipboard(view);
-            if (clipboard) {
-                /* The other windows do not make room for it. The name is its
-                 * own word: from a jail it takes the keyboard only from a
-                 * window of the same jail. */
-                view->arrangement = HIKARU_ARRANGE_FLOATING;
-                view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
-                clipboard = hikaru_state_view_may_take_focus(state, view->id);
-            }
             /* An empty seat takes the first window. A dialog of the focused view
              * and the client spawned by terminal/exec take the keyboard. Anything
              * else is marked urgent and leaves the keyboard where it is. */
-            if (state->focus.view_index < 0 || launched || parent_focused || clipboard) {
+            if (state->focus.view_index < 0 || launched || parent_focused) {
                 if (view->workspace_index != state->focus.workspace_index) {
                     struct hikaru_change_set switched = {0};
                     hikaru_switch_workspace(state, view->workspace_index, &switched);
@@ -1104,6 +1125,7 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
         }
     }
     hikaru_repair_view_focus(state);
+    hikaru_serve_clipboard_tool(state);
     for (int client_index = 0; client_index < state->client_count; ++client_index) {
         bool has_mapped = false;
         for (int surface_index = 0; surface_index < state->surface_count; ++surface_index) {
@@ -1153,6 +1175,7 @@ bool hikaru_state_destroy_surface(struct hikaru_state *state, int surface_id,
     }
     memset(&state->surfaces[--state->surface_count], 0, sizeof(state->surfaces[0]));
     hikaru_repair_view_focus(state);
+    hikaru_serve_clipboard_tool(state);
     *changes = (struct hikaru_change_set){ .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     return true;
 }
@@ -3705,7 +3728,7 @@ static bool hikaru_group_consume(struct hikaru_state *state, struct hikaru_chang
     return true;
 }
 
-bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
+static bool hikaru_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
         struct hikaru_change_set *changes) {
     if (state == NULL || action == NULL || changes == NULL) {
         return false;
@@ -4285,6 +4308,17 @@ bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_a
     return true;
 }
 
+bool hikaru_state_apply_action(struct hikaru_state *state, const struct hikaru_action *action,
+        struct hikaru_change_set *changes) {
+    if (!hikaru_apply_action(state, action, changes)) {
+        return false;
+    }
+    if (changes->flags & HIKARU_CHANGE_FOCUS) {
+        hikaru_serve_clipboard_tool(state);
+    }
+    return true;
+}
+
 bool hikaru_state_add_workspace(struct hikaru_state *state, const char *name) {
     if (state == NULL || !hikaru_name_is_valid(name) || state->workspace_count >= HIKARU_MAX_WORKSPACES) {
         return false;
@@ -4391,6 +4425,9 @@ bool hikaru_state_destroy_view(struct hikaru_state *state, int view_index) {
     if (state->scratchpad_recent_id == view_id) {
         state->scratchpad_recent_id = -1;
     }
+    if (state->clipboard_return_id == view_id) {
+        state->clipboard_return_id = -1;
+    }
     if (state->focus_return_id == view_id) {
         state->focus_return_id = -1;
     }
@@ -4492,8 +4529,11 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
         return false;
     }
 
-    const int previous_view_id = state->focus.view_index >= 0 ?
+    int previous_view_id = state->focus.view_index >= 0 ?
         state->views[state->focus.view_index].id : -1;
+    if (previous_view_id >= 0 && hikaru_view_only_wants_clipboard(&state->views[state->focus.view_index])) {
+        previous_view_id = state->clipboard_return_id;
+    }
     const int previous_workspace = state->focus.workspace_index;
 
     for (int i = 0; i < state->view_count; ++i) {
@@ -4503,6 +4543,7 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
     if (view_index >= 0) {
         state->views[view_index].focused = true;
         state->views[view_index].urgent = false;
+        state->views[view_index].clipboard_waits = false;
         if (state->next_stack_rank < INT_MAX) {
             state->views[view_index].stack_rank = state->next_stack_rank++;
         }
@@ -4528,8 +4569,14 @@ bool hikaru_state_set_focus(struct hikaru_state *state, int workspace_index, int
     state->focus.sheet_index = sheet_index;
     state->focus.view_index = view_index;
     const int arrived_id = view_index >= 0 ? state->views[view_index].id : -1;
-    if (previous_view_id >= 0 && arrived_id != previous_view_id) {
-        state->focus_return_id = previous_view_id;
+    if (view_index >= 0 && hikaru_view_only_wants_clipboard(&state->views[view_index])) {
+        /* It is not a window that the user goes to, or comes back from. */
+        state->clipboard_return_id = previous_view_id;
+    } else {
+        if (previous_view_id >= 0 && arrived_id != previous_view_id) {
+            state->focus_return_id = previous_view_id;
+        }
+        state->clipboard_return_id = -1;
     }
     if (workspace_index != previous_workspace) {
         state->workspace_return_index = previous_workspace;
@@ -5369,6 +5416,7 @@ bool hikaru_state_set_lock(struct hikaru_state *state, enum hikaru_lock_phase ph
         }
         hikaru_state_set_focus(state, state->focus.workspace_index, state->focus.sheet_index, view_index);
         hikaru_repair_view_focus(state);
+        hikaru_serve_clipboard_tool(state);
     } else {
         if (state->mode == HIKARU_MODE_MOVE || state->mode == HIKARU_MODE_RESIZE) {
             if (state->mode == HIKARU_MODE_MOVE) {

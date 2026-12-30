@@ -267,6 +267,8 @@ struct hikaru_view {
     bool minimized;
     bool close_requested;
     bool urgent;
+    /* A window of wl-copy or wl-paste that has not had the keyboard yet. */
+    bool clipboard_waits;
     int tile_order;
     int tile_span;
     int tile_span_y;
@@ -650,6 +652,8 @@ typedef struct hikaru_state {
     /* -1 when unset. A shown scratchpad restores this view id on hide. */
     int scratchpad_return_id;
     int scratchpad_recent_id;
+    /* The window that has lent the keyboard to a clipboard tool, or -1. */
+    int clipboard_return_id;
     /* -1 when unset. focus-back toggles to this view id. */
     int focus_return_id;
     /* -1 when unset. workspace-back toggles to this workspace index. */

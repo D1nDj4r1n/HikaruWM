@@ -83,6 +83,10 @@ hung, and Neovim with them, which uses both for its `+` register.
 - Any program can use this name. On this system that only makes it easier to
   do what it can do anyway. From a jail, such a window takes the keyboard only
   while a window of the same jail has it ([ADR 0031](0031-WINDOWS-FROM-JAILS.md)).
+- One that comes too early, from a jail that the user has just left or behind the
+  lock, waits. It has its turn when the user is back in a window that it may take
+  the keyboard from, once: one that never closes keeps nobody out.
+- It does not count as the window before for `focus-back`.
 - Rejected: `ext-data-control-v1`. It would let every program read the
   clipboard at any time, without the keyboard, and wlroots' implementation
   shows it whatever the seat has, which now may be the clipboard of a jail

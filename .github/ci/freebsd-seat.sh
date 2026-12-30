@@ -418,8 +418,17 @@ check "wl-copy and wl-paste reach the clipboard" \
 in_session timeout --foreground 20 nvim --headless -u NONE "'+let @+ = \"from Neovim\"'" "'+sleep 1'" +quit
 press_paste
 check "and so does Neovim" within 10 pasted "" from%20Neovim
-check "Firefox has the keyboard again" sh -c "su -m $user -c '$bin/hikaructl --socket $socket views' |
-    grep ' title=word1' | grep ' jail= ' | grep -q ' focused=1 '"
+firefox_is_back() { firefox_in "" | grep -q ' focused=1 '; }
+check "Firefox has the keyboard again" within 5 firefox_is_back
+# In the jail wl-copy has to wait until the user is there.
+in_jail sh -c 'printf waited | wl-copy' > /root/jail-wl-copy.log 2>&1 &
+sleep 2
+check "a tool in the jail does not take it" firefox_is_back
+focus_firefox guest
+press_paste
+check "and has its turn when the user is in the jail" within 10 pasted guest waited
+cat /root/jail-wl-copy.log
+focus_firefox ""
 
 step "a jail that was given more than its socket"
 # The mistake that the guide warns of: all of the runtime directory.

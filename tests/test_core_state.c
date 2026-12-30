@@ -426,11 +426,63 @@ static void test_clipboard_tools(void) {
     assert(hikaru_state_disconnect_client(&state, tool.client, &changes) && has_focus(&state, here));
     assert(hikaru_state_view_presentation(&state, here.view, &shown) && shown.geometry.height == 600);
     assert(state.views[state.focus.view_index].arrangement == HIKARU_ARRANGE_FULLSCREEN);
-    /* Other windows wait until they are asked for, and a locked session has
-     * no keyboard for anyone. */
-    assert(!has_focus(&state, clipboard_tool(&state, NULL, "org.example.wl-clipboard")));
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    /* Other windows wait until they are asked for. */
+    const struct test_place stranger = clipboard_tool(&state, NULL, "org.example.wl-clipboard");
+    assert(!has_focus(&state, stranger) && hikaru_state_disconnect_client(&state, stranger.client, &changes));
+
+    /* A slow command may end when the user is elsewhere, or away. Then its
+     * tool has the keyboard as soon as it may, where the user is by then. */
+    const struct hikaru_action second_sheet = { .type = HIKARU_ACTION_SHEET, .target_id = 1 };
+    assert(hikaru_state_ensure_sheets(&state, 0, 2) && hikaru_state_apply_action(&state, &second_sheet, &changes));
+    const struct test_place elsewhere = place_in(&state, NULL);
+    focus_place(&state, elsewhere);
+    const struct test_place late[2] = { clipboard_tool(&state, "a", name), clipboard_tool(&state, "a", name) };
+    assert(has_focus(&state, elsewhere) && state.focus.sheet_index == 1);
+    focus_place(&state, other);
+    assert(has_focus(&state, other));
+    focus_place(&state, one);
+    assert(has_focus(&state, late[0]) && state.focus.sheet_index == 0 && hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, late[0].client, &changes));
+    assert(has_focus(&state, late[1]) && state.focus.sheet_index == 0);
+    /* Once. One that does not close cannot keep the user out of other windows. */
+    focus_place(&state, one);
+    assert(has_focus(&state, one));
+    focus_place(&state, here);
+    focus_place(&state, one);
+    assert(has_focus(&state, one) && hikaru_state_disconnect_client(&state, late[1].client, &changes));
+
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
-    assert(!has_focus(&state, clipboard_tool(&state, NULL, name)) && hikaru_state_is_valid(&state));
+    const struct test_place asleep = clipboard_tool(&state, "a", name);
+    assert(!has_focus(&state, asleep) && hikaru_state_is_valid(&state));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(has_focus(&state, asleep) && hikaru_state_disconnect_client(&state, asleep.client, &changes));
+    assert(has_focus(&state, one));
+
+    /* The window before is still the window before. */
+    const struct hikaru_action back = { .type = HIKARU_ACTION_FOCUS_BACK };
+    focus_place(&state, here);
+    focus_place(&state, one);
+    const struct test_place quick = clipboard_tool(&state, "a", name);
+    assert(has_focus(&state, quick) && hikaru_state_disconnect_client(&state, quick.client, &changes));
+    assert(has_focus(&state, one) && hikaru_state_apply_action(&state, &back, &changes) && has_focus(&state, here));
+    const struct test_place slow = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, slow));
+    focus_place(&state, other);
+    assert(hikaru_state_apply_action(&state, &back, &changes) && has_focus(&state, here));
+    assert(hikaru_state_disconnect_client(&state, slow.client, &changes) && hikaru_state_is_valid(&state));
+    /* Two at once take turns. */
+    const struct test_place first = clipboard_tool(&state, NULL, name), second = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, first) && hikaru_state_disconnect_client(&state, first.client, &changes));
+    assert(has_focus(&state, second) && hikaru_state_disconnect_client(&state, second.client, &changes));
+    assert(has_focus(&state, here));
+    /* The window that lent the keyboard may close first. */
+    focus_place(&state, other);
+    const struct test_place last = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, last) && hikaru_state_disconnect_client(&state, other.client, &changes));
+    assert(has_focus(&state, last) && hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, last.client, &changes));
+    assert(has_focus(&state, here) && hikaru_state_is_valid(&state));
 }
 
 static bool carry(hikaru_state *state, enum hikaru_action_type type, struct test_place place, unsigned flags) {
