@@ -75,11 +75,17 @@ screenshot_saved() {
 }
 
 # Keys, by evdev code: 125 Super, 42 Shift, 29 Ctrl, 56 Alt, 28 Return, 57 Space,
-# 59 F1, 66 F8, 67 F9, 68 F10, 50 M, 39 semicolon, 1 Escape, 99 Print.
+# 59 F1, 66 F8, 67 F9, 68 F10, 50 M, 30 A, 46 C, 47 V, 39 semicolon, 1 Escape,
+# 99 Print.
 play() { for token; do echo "$token" >&3; done; }
 press_mark() { play +125 +67 -67 -125; }
 press_lock() { play +125 +42 +50 -50 -42 -125; }
 press_console_1() { play +29 +56 +59 -59 -56 -29; }
+# All of the page, and the two keys that carry a text between clipboards.
+press_copy() { play +29 +30 -30 +46 -46 -29; }
+press_paste() { play +29 +47 -47 -29; }
+press_take() { play +125 +29 +46 -46 -29 -125; }
+press_give() { play +125 +29 +47 -47 -29 -125; }
 type_password() { play "=$1" +28 -28; }
 # Back to Hikaru's console, and a moment before the next key, as with a person.
 return_to_session() {
@@ -101,7 +107,7 @@ report() {
 
 sh "$here/freebsd-packages.sh" meson ninja pkgconf wayland wayland-protocols pixman libxkbcommon \
     libinput wlroots020 evdev-proto fcft tllist dejavu seatd waylock dbus foot tmux wmenu mako swaybg \
-    neovim firefox grim || exit
+    neovim firefox grim wl-clipboard || exit
 
 step "build and install"
 sh scripts/hikaru-install --skip-packages --skip-tests --xwayland disabled \
@@ -132,8 +138,9 @@ mkdir -p "$home/.config/hikaru"
 printf '#!/bin/sh\necho mark >> "$HOME/marks"\n' > "$bin/hikaru-seat-mark"
 chmod 755 "$bin/hikaru-seat-mark"
 : > "$home/marks"
-# A page that shows in its title what is typed, in a Firefox that asks nothing.
-# At 9 it keeps the screen awake, as a film does, and at 0 it stops that.
+# A page that shows in its title what is typed, and after a space what was
+# pasted last, in a Firefox that asks nothing. At 9 it keeps the screen awake,
+# as a film does, and at 0 it stops that.
 mkdir -p "$home/firefox"
 cat > "$home/firefox/user.js" <<'EOF'
 user_pref("browser.aboutwelcome.enabled", false);
@@ -144,16 +151,19 @@ user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
 user_pref("app.normandy.enabled", false);
 EOF
 cat > "$home/page.html" <<'EOF'
-<!doctype html><title>ready</title><script>
+<!doctype html><title>ready</title><p>ready text</p><script>
 let awake;
 addEventListener("keydown", event => {
     if (event.key === "9") {
         navigator.wakeLock.request("screen").then(lock => { awake = lock; }, error => { document.title = error.name; });
     } else if (event.key === "0") {
         awake.release();
-    } else if (event.key.length === 1) {
+    } else if (event.key.length === 1 && !event.ctrlKey) {
         document.title = (document.title === "ready" ? "" : document.title) + event.key;
     }
+});
+addEventListener("paste", event => {
+    document.title = document.title.split(" ")[0] + " " + event.clipboardData.getData("text/plain").trim();
 });
 </script>
 EOF
@@ -345,6 +355,66 @@ sleep 1
 play '=word1'
 check "with the focus it gets them" within 10 view_of guest word1
 tail -5 /root/jail-firefox.log
+
+step "a clipboard for each"
+# Two Firefoxes with the same page, but for one word: on the host, where it
+# says "ready text", and in the jail, where it says "jailpage text".
+firefox_in() { in_session hikaructl views 2>/dev/null | grep ' title=word1' | grep " jail=$1 "; }
+focus_firefox() {
+    in_session hikaructl action focus-view "$(firefox_in "$1" | sed 's/^view id=\([0-9]*\) .*/\1/')"
+    sleep 1
+}
+# Whether that Firefox shows this text as pasted, with %20 for a space.
+pasted() { firefox_in "$1" | grep -q " title=word1%20$2%20"; }
+carries() { in_session hikaructl state 2>/dev/null | grep -q " carry=$1 "; }
+copied() { in_session hikaructl state 2>/dev/null | grep -q ' selection=[0-9]'; }
+focus_firefox ""
+press_copy
+check "Firefox on the host copies" within 10 copied
+press_paste
+check "and pastes that" within 10 pasted "" ready%20text
+focus_firefox guest
+check "nothing is copied in the jail" not copied
+press_paste
+sleep 2
+check "and its Firefox does not get the text of the host" not pasted guest ready%20text
+focus_firefox ""
+press_take
+check "Super+Ctrl+C takes it" within 5 carries taken
+focus_firefox guest
+press_give
+check "Super+Ctrl+V gives it to the jail" within 5 carries given
+press_paste
+check "where Firefox pastes it" within 10 pasted guest ready%20text
+press_copy
+sleep 1
+press_paste
+check "what the jail copies" within 10 pasted guest jailpage%20text
+focus_firefox ""
+press_paste
+sleep 2
+check "does not get to the host" pasted "" ready%20text
+focus_firefox guest
+press_take
+within 5 carries taken
+focus_firefox ""
+press_give
+press_paste
+check "but with the keys it does" within 10 pasted "" jailpage%20text
+check "the log says what went where" logged 'took a text from the clipboard of jail guest'
+check "and not what it was" not logged 'jailpage text'
+check "a program cannot do the same" not in_session hikaructl action clipboard-take
+# These two borrow the keyboard for a moment, and Neovim runs them. wl-copy
+# stays in the background with the text: timeout(1) is not to wait for that.
+printf 'from a script' > "$home/clip"
+in_session sh -c "'timeout --foreground 10 wl-copy < $home/clip'"
+check "wl-copy and wl-paste reach the clipboard" \
+    sh -c "[ \"\$(su -m $user -c 'env XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-0 timeout 10 $bin/wl-paste -n')\" = 'from a script' ]"
+in_session timeout --foreground 20 nvim --headless -u NONE "'+let @+ = \"from Neovim\"'" "'+sleep 1'" +quit
+press_paste
+check "and so does Neovim" within 10 pasted "" from%20Neovim
+check "Firefox has the keyboard again" sh -c "su -m $user -c '$bin/hikaructl --socket $socket views' |
+    grep ' title=word1' | grep ' jail= ' | grep -q ' focused=1 '"
 
 step "a jail that was given more than its socket"
 # The mistake that the guide warns of: all of the runtime directory.
