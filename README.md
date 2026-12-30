@@ -38,11 +38,15 @@ real locker, suspend/resume, or battery behavior.
 - Adaptive grid by default, plus split, stack, full, and scroll
 - Keyboard and pointer input, including resize mode
 - Output layout, hotplug policy, and display power separate from logical disable
-- Session lock through `ext-session-lock-v1`
+- Session lock that holds without its locker, also after a time without input
+  (`idle-lock`); the locker speaks `ext-session-lock-v1`
 - A local Unix socket and the `hikaructl` client
 - Optional XWayland, compiled only when wlroots provides it
 
-Idle is handled by [Stasis](docs/ADR/0006-STASIS-AND-LOGIND.md). Hikaru
+Hikaru locks by itself and starts an external program for the password
+([ADR 0029](docs/ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)). Switching screens off
+and sleeping when idle is left to
+[Stasis](docs/ADR/0006-STASIS-AND-LOGIND.md). Hikaru
 publishes logind `LockedHint` only after Core reaches LOCKED. Screen capture
 is a lock-gated SHM screencopy global. There is no panel, notification daemon,
 or portal inside Hikaru.
@@ -196,8 +200,9 @@ is [docs/RUN/SESSION.md](docs/RUN/SESSION.md). FreeBSD seat setup is
 
 On every system the compositor sample starts `hikaru-autostart` once
 `WAYLAND_DISPLAY` exists. That helper starts one `wbg`, one `stasis`, and one
-external `mako` when those programs are on `PATH`. Lock is `hikaru-lock`
-(waylock). The Linux laptop idle file `data/stasis.rune` still suspends after
+external `mako` when those programs are on `PATH`. The password on the lock
+screen is asked by `hikaru-lock` (waylock); without it the session does not
+lock. The Linux laptop idle file `data/stasis.rune` still suspends after
 lock. `data/stasis.desktop.rune` locks and blanks and does not suspend; copy
 it yourself on a desktop. Hikaru does not switch idle files from chassis
 detection.
@@ -268,7 +273,8 @@ sh scripts/hikaru-install --user-config --ly
 
 The package line requests `wlroots020`, `evdev-proto`, and `seatd`. seatd is
 installed and left disabled. Start seatd yourself before a DRM session.
-`--user-config` copies `data/hikaru.freebsd.conf` and
+`--user-config` copies `data/hikaru.freebsd.conf`, which locks after five
+minutes without input, and
 `data/stasis.freebsd.rune`. The install includes the service `hikaru_lock`,
 which locks before suspend; enable it with `sysrc hikaru_lock_enable=YES`.
 `--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
@@ -368,7 +374,7 @@ the same palette ([INSTALL.md](docs/RUN/INSTALL.md), ADR 0019).
 | Super+Ctrl+Shift+g | show only the focused group, or show the others again |
 | Super+Ctrl+Shift+v | join the focused view to the previous view's group |
 | Super+Shift+n | dismiss one mako notification. Super+n still minimizes |
-| Super+Shift+m | request the locker |
+| Super+Shift+m | lock the session |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
 

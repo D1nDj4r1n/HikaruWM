@@ -21,10 +21,10 @@ installs the programs below that your repositories have.
 | Terminal (Super+Return) | `foot` | yes | Super+Return does nothing |
 | Terminal sessions | `tmux` | yes, for the default `terminal` line | change `terminal` to plain `foot` |
 | Program menu (Super+d) | `wmenu` (run by `hikaru-menu`) | yes | Super+d does nothing |
-| Lock screen (Super+Shift+m, idle) | `waylock` (run by `hikaru-lock`) | yes, for a secure lock | the session cannot be locked; see 2.2 |
+| Password on the lock screen | `waylock` (run by `hikaru-lock`) | yes | the session does not lock, not even before sleep; see 2.2 |
 | Notifications | `mako` | recommended | notifications are not shown |
 | Bar on DP-1 or the 2560x1080 monitor | `hikaru-bar`, built with Hikaru when `fcft` and its header-only `tllist` are installed (build packages) | recommended | no bar |
-| Idle: lock, screen off, sleep | `stasis` | recommended | no automatic lock; lock by hand |
+| Idle: screen off, sleep, lock | `stasis` | recommended | the screens stay on; for the lock alone set `idle-lock` in `hikaru.conf` |
 | Wallpaper | `swaybg` or `wbg` (run by `hikaru-wallpaper`) | recommended | the plain background colour |
 | Screenshot (Print) | `grim` (`slurp` to pick an area yourself) | optional | Print does nothing |
 | Brightness keys | `brightnessctl` (FreeBSD: base `backlight`) | laptops | the keys do nothing |
@@ -69,8 +69,10 @@ repositories. A `-` means the system does not package it.
 Not in the repositories checked here:
 
 - **stasis** (idle). Build it from its upstream project, or look in your
-  distribution's user repository (the AUR on Arch). Without it nothing locks
-  or sleeps on its own; Super+Shift+m still locks.
+  distribution's user repository (the AUR on Arch). Without it the screens
+  stay on and nothing sleeps on its own. Hikaru can still lock by itself:
+  `idle-lock 300` in `hikaru.conf` ([CONFIGURATION.md](CONFIGURATION.md)
+  7.12; already set in the FreeBSD sample).
 - **waylock** on Debian and Ubuntu. Use `swaylock` instead: `locker` takes one
   program name without arguments, so write `~/.local/bin/my-lock`:
 

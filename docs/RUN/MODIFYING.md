@@ -59,6 +59,7 @@ Every setting, with recipes and error messages, is in
 | a program always on one workspace | `window-rule firefox workspace web` | 7.10 |
 | my own wallpaper | nothing: run `hikaru-wallpaper ~/Pictures/beach.jpg` | 7.11 |
 | another lock screen | `locker NAME` (one program, no arguments) | 7.12 |
+| lock after five minutes without input | `idle-lock 300` | 7.12 |
 | warmer colours at night | `night-light on` | 7.13 |
 | the bar on another monitor | `hikaru-bar --output NAME` from your own autostart script | 7.15 |
 
@@ -83,7 +84,7 @@ exec foot -e nvim "$HOME/notes.md"
 | Terminal look | `~/.config/foot/foot.ini` | new foot windows |
 | tmux | `~/.config/tmux/tmux.conf` | `tmux source-file ~/.config/tmux/tmux.conf` |
 | Notifications | `~/.config/mako/config` (`hikaru-theme mako` copies Hikaru's) | `makoctl reload` |
-| Idle: lock, screen off, sleep | `~/.config/hikaru/stasis.rune` | log out and in |
+| Idle: screen off, sleep, lock | `~/.config/hikaru/stasis.rune` | log out and in |
 | Wallpaper | `~/.config/hikaru/wallpaper` | `hikaru-wallpaper` |
 | Bar | none: options `--output`, `--size`; look in `src/bar/bar_render.c` | `pkill hikaru-bar; hikaru-bar &` |
 | Menu colours and font | a copy of `hikaru-menu` named in `exec launcher` | next Super+d |

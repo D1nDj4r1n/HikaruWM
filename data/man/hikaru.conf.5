@@ -60,11 +60,35 @@ The samples use
 so every terminal window attaches to one tmux session.
 .TP
 .BI locker " program"
-Started by the
-.B lock
-action.
+Asks for the password when the session is locked: one program name without
+arguments, which speaks
+.IR ext\-session\-lock\-v1 .
+Hikaru locks first and then starts it, and starts it again when it dies.
+A session whose locker is not installed does not lock.
+A program that is no such locker leaves the session locked for good; try a
+new one with nothing unsaved.
 Default
-.BR hikaru\-lock .
+.BR hikaru\-lock ,
+which runs
+.BR waylock (1).
+.TP
+.BI idle\-lock " seconds" \fR|\fP off
+Lock after this many seconds without input, at most 86400.
+A window in sight that asks to keep the screen awake, as for a film, holds
+this off, and the time starts again when it stops.
+Default
+.BR off ;
+the FreeBSD sample sets 300.
+.TP
+.BI idle\-lock\-limit " seconds" \fR|\fP off
+Lock this many seconds after the last input even while a window keeps the
+screen awake.
+Not less than
+.BR idle\-lock .
+With
+.B off
+such a window holds the lock off for as long as it likes.
+Default 10800 (three hours).
 .TP
 .BI exec " name program " \fR[\fIargument\fR ...]
 Define a named command for
@@ -119,7 +143,7 @@ Run the command defined by
 .BR exec .
 .TP
 .BR terminal ", " lock ", " reload ", " stop
-Start the terminal, start the locker, reload this file, end the session.
+Start the terminal, lock the session, reload this file, end the session.
 .TP
 .BR close ", " fullscreen ", " maximize ", " minimize ", " toggle\-float
 Act on the focused window.

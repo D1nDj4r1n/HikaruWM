@@ -110,7 +110,9 @@ that "also knows" the focused view, it is wrong even when it compiles.
     appears, in the input adapter.
 13. `hikaru_shell_init` is where client surfaces will be tracked.
     `hikaru_lock_init` and `hikaru_logind_init` follow. The lock is a
-    state machine in Core, not a black window.
+    state machine in Core, not a black window. Every lock that Hikaru
+    begins starts in `hikaru_lock_request`; the program that asks for the
+    password is started after that, and again when it dies.
 14. `hikaru_xwayland_init` is optional. If the build has no XWayland, the
     function succeeds and does nothing. Native Wayland does not depend on
     it.
@@ -219,6 +221,8 @@ destructor on an object that was never created.
 | Where do key names become actions? | `hikaru_action_parse`, `hikaru_config_parse` |
 | How does a drag move a window? | `handle_button` in `hikaru_input.c`, then `HIKARU_ACTION_POINTER_MOVE` |
 | How does lock hide clients? | `hikaru_state_set_lock`, then the shell reconcile |
+| When does an idle session lock? | `hikaru_state_idle_lock_delay`, asked by `handle_idle_timer` in `hikaru_lock.c` |
+| Who may unlock? | `handle_new_lock` and `handle_client_created` in `hikaru_lock.c` |
 | What may `hikaructl` do? | `ipc_action_allowed` in `src/hikaru_ipc.c` |
 
 Do not start by reading wlroots headers. Start at `main`, then the Core

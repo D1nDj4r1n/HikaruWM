@@ -13,7 +13,8 @@ CI runs these in VMs with the newest FreeBSD 14 and 15:
   and the installer (`.github/ci/freebsd-vm.sh`);
 - a session as a person has it (`.github/ci/freebsd-seat.sh`): login on a
   console through getty and PAM, seatd, a keyboard through evdev and
-  libinput, typing in foot with tmux, Neovim, and Firefox, waylock with a
+  libinput, typing in foot with tmux, Neovim, and Firefox, a session left alone
+  that locks but not while a page keeps the screen awake, waylock with a
   wrong and the right password, a locker that dies, another console and back,
   the system's `/etc/rc.suspend`, with bsdinstall's hardening options on and a
   jail running.
@@ -158,12 +159,28 @@ password: that of the user who runs it. So `/usr/local` must not be mounted
 `in _pam_exec(): pam_sm_setcred: ... authentication token not available` in
 `/var/log/messages` appears at each unlock and is harmless.
 
-**Nothing locks an idle session.** Hikaru starts `stasis` for that, and FreeBSD
-has no package of it. Lock before you leave: Super+Shift+m. If you build
-stasis yourself, `data/stasis.freebsd.rune` is its plan.
+**A session left alone locks after five minutes.** Hikaru does that by itself;
+the sample has `idle-lock 300`. A `hikaru.conf` of yours from before needs the
+line, for installing never changes it:
 
-When waylock dies, the session stays locked and blank. Start another one from
-a console: [SESSION.md](SESSION.md), "Recovery through a TTY".
+```sh
+echo 'idle-lock 300' >> ~/.config/hikaru/hikaru.conf    # then Super+Shift+c
+hikaru --check                                          # "locks after 300 s without input"
+```
+
+A film holds the lock off while its window is in sight, if its program asks
+to keep the screen awake. Firefox does. Three hours after the last key press
+the session locks even so ([CONFIGURATION.md](CONFIGURATION.md) 7.12). Time on
+another console counts as time without input. The monitors stay on; nothing
+in this setup switches them off.
+
+**When waylock dies,** the session stays locked and Hikaru starts another.
+Nobody else may take its place, no program in a jail either. **Without
+waylock,** the session does not lock at all, because nobody could unlock it:
+then `hikaru_lock` cancels a suspend, and the log says `not locking`.
+
+How it works and what it does not hold off:
+[ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md).
 
 ## Consoles
 
@@ -231,7 +248,9 @@ XDG_RUNTIME_DIR="$runtime_dir" \
 | Back at the login prompt at once | `~/hikaru.log` | `failed creating backend`: seatd is not running, or you are not in `video` in this login yet |
 | `XDG_RUNTIME_DIR must be an absolute, private directory` | `echo $XDG_RUNTIME_DIR` | you came by `su` or ssh; log in on the console, where `pam_xdg` makes it |
 | A picture, but no key works | `ls /dev/input`; over ssh, `hikaructl --socket /var/run/xdg/$USER/hikaru-wayland-0.sock input` counts the keyboards | a kernel of your own without `device evdev` |
-| The lock screen takes no password | `sh scripts/hikaru-freebsd-check` from another console | the setuid helper is missing or on a `nosuid` file system |
+| The lock screen takes no password | `sh scripts/hikaru-freebsd-check` from another console (Ctrl+Alt+F2) | the setuid helper is missing or on a `nosuid` file system. If nothing is missing: `pkill -x waylock` there, and Hikaru starts another |
+| It does not lock by itself | `hikaructl security` | `idle_lock=0`: the line is missing in your `hikaru.conf`. `idle_inhibited=1`: a window in sight keeps the screen awake |
+| It does not lock at all | `grep 'not locking' ~/hikaru.log` | waylock is not installed |
 | It does not suspend | `grep hikaru_lock /var/log/messages` | a session did not lock in time |
 | No notifications | `pgrep -x mako` | the session was started without `dbus-run-session` |
 | One monitor stays dark | `grep refused ~/hikaru.log`, `dmesg` | the driver refuses frames; Hikaru keeps trying. Go to another console and back |

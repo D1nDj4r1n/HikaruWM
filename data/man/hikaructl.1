@@ -116,19 +116,31 @@ Submitted, presented and direct-scanout frame counts.
 .B security
 Lock phase, whether a lock client is attached
 .RB ( locker=1 ),
-whether session contents are exposed, capture and XWayland state.
+whether session contents are exposed, capture and XWayland state, the
+seconds of
+.B idle\-lock
+and
+.B idle\-lock\-limit
+(0 is off), and whether a window in sight keeps the screen awake
+.RB ( idle_inhibited=1 ).
 .B lock=locked locker=0
-is a session whose locker died; a new one
-.RB ( hikaru\-lock )
-can unlock it.
+is a locked session whose locker is starting or died.
 .PP
 Names, titles and application IDs are percent-encoded so that every reply
 field is one printable token.
 .SH CONTROL COMMANDS
 .TP
 .B lock
-Start the configured locker.
-The session is locked once the locker connects.
+Lock the session and start the configured locker.
+The reply is
+.B OK locker\-requested
+or, when that program is not installed and the session therefore stays open,
+.BI "ERR no\-locker " program \fR.
+On a locked session without a locker it starts one at once.
+.B lock=locked
+in
+.B security
+says that nothing is visible any more.
 .TP
 .B reload
 Read and validate the configuration file again.
@@ -137,6 +149,8 @@ The reply is
 or
 .BR "ERR reload-rejected" ;
 a rejected file leaves the session unchanged.
+A locked session answers
+.BR "ERR reload\-locked" .
 .TP
 .BI output\-disable " id" ", output\-enable " id
 Disable or enable an output by the identifier shown by

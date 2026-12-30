@@ -2,8 +2,9 @@
 
 Date: 2026-09-22
 Status: Superseded by [0006-STASIS-AND-LOGIND](0006-STASIS-AND-LOGIND.md) for
-idle-manager choice and lock-before-sleep signalling. Kept as the record of the
-hypridle / `hyprland-lock-notify-v1` slice.
+idle-manager choice and lock-before-sleep signalling, and by
+[0029-LOCK-WITHOUT-ITS-LOCKER](0029-LOCK-WITHOUT-ITS-LOCKER.md) for who locks.
+Kept as the record of the hypridle / `hyprland-lock-notify-v1` slice.
 
 ## Context
 

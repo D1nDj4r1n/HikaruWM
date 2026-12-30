@@ -189,22 +189,47 @@ scene nodes are disabled.
 
 ## Locking
 
-`ext-session-lock-v1` drives Core `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`.
-Locked or locking sessions disable the common ordinary-content scene subtree
-and deny normal client input. `locked` waits for protected presentation on each
-active output; [SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
-the generation/sequence, opaque-fallback and cursor isolation contract.
-A lock client that dies while LOCKED leaves the session fail-closed. With no
-output that shows anything, `locked` follows at once
+Core goes `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`. Locked or locking
+sessions disable the common ordinary-content scene subtree and deny normal
+client input. LOCKED waits for protected presentation on each active output;
+[SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
+the generation/sequence, opaque-fallback and cursor isolation contract. With no
+output that shows anything it follows at once
 ([ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md)).
+
+Hikaru locks by itself ([ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)).
+The key, `hikaructl lock`, `PrepareForSleep`, and the idle time all call
+`hikaru_lock_request`, which goes to LOCKING first and then starts the
+configured locker. It refuses when that program is not installed, because
+nobody could unlock. Such a lock ends only with an unlock.
+
+The locker is a client like others in `ext-session-lock-v1`, but Hikaru starts
+it in a process session of its own and knows it by that when it connects
+(`handle_client_created`). In LOCKING and LOCKED only that client may take the
+lock, unless no locker is installed. `locker_timer` starts the program again
+when it is gone (after 0, 0.5, 1, 2 ... 30 s) and kills one that runs for 10 s
+without asking for the lock.
+
+A client may also lock an open session by itself (`client_began`). Then
+`locked` waits up to 1000 ms for its surfaces as well, and until `locked` its
+death opens the session again, unless Hikaru was asked to lock meanwhile.
+
+`idle-lock` seconds without input lock the session. Core holds the times and
+decides (`hikaru_state_idle_lock_delay`); the lock adapter reads the clock and
+has one timer, armed for the time that is left. Input only notes its time.
+A mapped idle inhibitor on a visible surface holds the lock off until
+`idle-lock-limit` seconds after the last input.
 
 ## Diagnostics
 
 `hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600,
 SO_PEERCRED uid match). Inspect commands dump Core; `clients` and `surfaces`
-report lifecycle phases. `lock` requests external locker spawn. `reload`
+report lifecycle phases. `lock` locks the session and starts the locker, or
+answers `ERR no-locker NAME` when it is not installed. `reload`
 applies the search-path file before the reply and reports `reload-applied` or
 `reload-rejected`. A present invalid file is not skipped for a later path.
+While the session is not NORMAL it answers `ERR reload-locked`: the file names
+the next locker.
 `action` applies an allowlisted Core action (the same pipeline as keyboard
 binds) and reconciles the shell. `output-disable ID` and `output-enable ID`
 apply Core output transactions and reconcile the backend; they are refused
@@ -516,7 +541,9 @@ Physical panel power is not certified by the headless tests. See
 
 `hikaru-autostart`, `hikaru-screenshot`, `hikaru-lock`, and `hikaru-suspend`
 are external scripts installed to the bindir. They are not a second idle
-daemon. Stasis, when autostart runs, uses sequential timeouts: lock at 300
+daemon. Hikaru itself has the one timer of `idle-lock` (Locking, above), which
+is off in the Linux sample. Stasis, when autostart runs, uses sequential
+timeouts: lock at 300
 seconds, display off 300 seconds later (10 minutes cumulative), and
 `hikaru-suspend` 1200 seconds after that (30 minutes cumulative).
 `hikaru-suspend` checks `hikaructl security` once and refuses unless
@@ -528,7 +555,7 @@ or sets `HIKARU_STASIS_CONF`.
 
 When libsystemd is present, `hikaru_logind` watches the system bus. While Core
 is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`
-requests the configured locker. `PrepareForSleep(false)` logs resume and does
+locks the session. `PrepareForSleep(false)` logs resume and does
 not unlock. `SetLockedHint(true)` runs only after Core LOCKED (protected
 presentation). Returning to NORMAL clears the hint and takes a new delay
 inhibitor. Locker death while LOCKED leaves the hint set. Stasis

@@ -83,7 +83,7 @@ Default bindings:
 | Super+Shift+` | Return to the previous workspace |
 | Super+Ctrl+] / Super+Ctrl+[ | Focus the next or previous output without moving the view |
 | Super+Shift+c | Reload configuration |
-| Super+Shift+m | Request the locker |
+| Super+Shift+m | Lock the session |
 | Super+Shift+Escape | Stop the compositor |
 | Super+Shift+n | Dismiss one mako notification. Super+n still minimizes |
 | Super+Ctrl+n / Super+Ctrl+p | Next or previous sheet on this workspace |
@@ -156,22 +156,27 @@ and no program-specific handling for them.
 
 ## Locking
 
-`Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
-`hikaru-lock`) and reply `locker-requested` unless Core lock is already not
-NORMAL. `hikaru-lock` execs waylock with init `0x0b0b0c`, input `0x2c2c30`,
+`Super+Shift+m`, `hikaructl lock`, a coming suspend, and `idle-lock` seconds
+without input lock the session. Hikaru does that itself, at once: Core hides
+normal clients and withholds their input while locking or locked, and the
+session is LOCKED when every output shows a protected frame. Then it starts
+the configured locker (default `hikaru-lock`) for the password, and starts it
+again when it dies. Nobody else may take over a locked session. When the
+locker is not installed the session does not lock and `hikaructl lock` answers
+`ERR no-locker NAME`. See
+[ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md) and
+[the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
+
+`hikaru-lock` execs waylock with init `0x0b0b0c`, input `0x2c2c30`,
 and failure `0xe0283c` (ADR 0026). It exits 0 without starting one when
 `hikaructl security` says `locker=1`: this session already has a lock client,
-and the compositor would refuse a second. It does not search the process list,
-because a process called waylock may belong to another user, a jail, or a
+and the compositor would refuse a second. Run by hand on a locked session that
+has none, it asks Hikaru to start the locker. It does not search the process
+list, because a process called waylock may belong to another user, a jail, or a
 container; until 2026-12-27 any of those kept the session from locking while
 the helper reported success.
-The compositor does not lock until an `ext-session-lock-v1` client connects
-and protected presentation is established. Core hides normal clients and
-withholds their input while locking or locked. See
-[the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Spawning waylock is not a completed lock. Stasis tracks a foreground locker
-and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
-`ext-session-lock-v1` `locked` (Core LOCKED, protected presentation).
+Stasis tracks a foreground locker and login1 `LockedHint`. Hikaru publishes
+`LockedHint=true` only when Core is LOCKED (protected presentation).
 
 ## External session programs
 
@@ -228,7 +233,7 @@ the same lock and display-off steps with no suspend. Copy it to
 `~/.config/hikaru/stasis.rune` or set `HIKARU_STASIS_CONF` on a desktop that
 must not sleep while idle. Closing the laptop lid is logind policy. A desktop
 has no lid switch; the example lid lines do not suspend a chassis that has
-none. Stasis `prepare_sleep_command` is `None`; Hikaru requests the locker on
+none. Stasis `prepare_sleep_command` is `None`; Hikaru locks on
 logind `PrepareForSleep`. Example drop-ins, greetd, and uwsm files live in
 [data/session](../../data/session) and are not applied by meson install.
 Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
@@ -362,16 +367,20 @@ does not remove Sway. If the graphical session will not return, start Sway
 from that console with the existing Sway configuration. Do not edit the Sway
 configuration as part of trying Hikaru.
 
-If the lock screen died (a blank locked session that takes no password),
-start another one from a console, as the same user:
+If the lock screen takes no password, end it from a console, as the same user:
+`pkill -x waylock`. Hikaru starts another within a second or two, the session
+stays locked meanwhile, and you go back and type the password there. When
+waylock cannot start at all (the log says `starting hikaru-lock again`), repair
+it: reinstall the package, or put a working locker of the same name into a
+directory of `PATH`. Hikaru tries again at least every 30 seconds. To make it
+try at once:
 
 ```sh
-XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 hikaru-lock    # Linux
-XDG_RUNTIME_DIR=/var/run/xdg/$USER WAYLAND_DISPLAY=wayland-0 hikaru-lock    # FreeBSD
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 hikaructl lock    # Linux
+XDG_RUNTIME_DIR=/var/run/xdg/$USER WAYLAND_DISPLAY=wayland-0 hikaructl lock    # FreeBSD
 ```
 
 `ls "$XDG_RUNTIME_DIR"` shows the display's name if it is not `wayland-0`.
-Then go back to Hikaru's console and type the password there.
 
 ## Known session limits
 

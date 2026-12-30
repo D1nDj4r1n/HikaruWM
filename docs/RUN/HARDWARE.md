@@ -98,7 +98,8 @@ the greeter default.
 - [ ] Correct password restores the previous workspace, sheets, and focus
 - [ ] Second lock request does not start a second waylock
 - [ ] Killing waylock while locked does not show the desktop
-- [ ] A replacement waylock can unlock
+- [ ] Hikaru starts another waylock by itself, and that one can unlock
+- [ ] With waylock renamed, Super+Shift+m does not lock and the log says why
 - [ ] Lock with two monitors; neither shows desktop content
 - [ ] Hotplug a monitor while locked; the new output does not show the desktop
 - [ ] Unplug a monitor while locked; the session stays locked
@@ -234,7 +235,8 @@ machine, follow [FREEBSD.md](FREEBSD.md), then:
 - [ ] `dbus-run-session hikaru` from `ttyv1`, with seatd as a service, opens the monitor, keyboard, and touchpad
 - [ ] foot, Neovim, and Firefox map and take the keyboard; workspace and sheet changes behave as on Linux
 - [ ] `backlight` brightness keys and `mixer` volume keys from the FreeBSD sample work
-- [ ] waylock locks and unlocks; killing it does not reveal the desktop
+- [ ] waylock locks and unlocks; killing it does not reveal the desktop, and another appears
+- [ ] Five minutes without input lock the session (`idle-lock 300`); a film in Firefox holds that off
 - [ ] `hikaru-suspend` refuses while unlocked, suspends with `acpiconf -s 3` while locked, and resumes locked
 - [ ] With `hikaru_lock_enable=YES`, closing the lid or `acpiconf -s 3` in an unlocked session locks first and resumes locked; with waylock renamed, the suspend is cancelled and `/var/log/messages` says so
 - [ ] An external monitor hotplug keeps workspaces
@@ -243,6 +245,7 @@ machine, follow [FREEBSD.md](FREEBSD.md), then:
 
 ## Recovery if the locker fails
 
-From a previously verified TTY: `loginctl terminate-session` or `pkill -x hikaru`.
-Start the known-good session. Do not kill waylock to unlock. Do not patch the
+From a previously verified TTY, `pkill -x waylock`: that does not unlock, but
+Hikaru starts another one. If none works, `loginctl terminate-session` or
+`pkill -x hikaru`, and start the known-good session. Do not patch the
 compositor to treat locker death as unlock.

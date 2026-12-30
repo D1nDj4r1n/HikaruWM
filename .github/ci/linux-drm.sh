@@ -162,6 +162,22 @@ type_password "$password"
 check "the password unlocks" within 10 unlocked
 check "and everything is as it was" within 3 same_as_before
 
+# Arch has the newest waylock, FreeBSD in freebsd-seat.sh an older one.
+step "a wrong password, and a locker that dies"
+in_session hikaructl lock
+check "locked" within 10 locked
+type_password wrong1
+sleep 4
+check "a wrong password does not unlock" locked
+old_locker=$(pgrep -o -u "$user" -x waylock)
+another_locker() { locked && ! kill -0 "$old_locker" 2>/dev/null; }
+pkill -9 -u "$user" -x waylock
+check "the session stays locked" security_has 'lock=locked '
+check "Hikaru starts another" within 10 another_locker
+type_password "$password"
+check "and that one unlocks" within 10 unlocked
+check "and everything is as it was" within 3 same_as_before
+
 step "back and forth, ten times"
 for round in 1 2 3 4 5 6 7 8 9 10; do
     chvt 3

@@ -94,8 +94,11 @@ touches no device, so you can run it anywhere, even over SSH.
 Possible answers:
 
 ```text
+/home/you/.config/hikaru/hikaru.conf: locks after 300 s without input
 /home/you/.config/hikaru/hikaru.conf: OK
 ```
+
+The first line is there when `idle-lock` is set (7.12).
 
 The file is fine. Hikaru will start with it.
 
@@ -130,7 +133,7 @@ reason.
 What a reload does:
 
 - Keys, programs, colours, borders, gaps, keyboard layout, key repeat,
-  touchpad, cursor, monitors and window rules change immediately.
+  touchpad, cursor, monitors, window rules and `idle-lock` change immediately.
 - Every sheet goes back to the `layout` from the file.
 - Workspaces are renamed in order, and new `workspace` lines add workspaces.
   Removing a `workspace` line does not remove that workspace until you
@@ -444,20 +447,46 @@ as it is.
 - Your own notification style: `~/.config/mako/config`.
 - Idle times (lock after N minutes, screen off, sleep):
   `~/.config/hikaru/stasis.rune` (copy `data/stasis.rune`, or
-  `data/stasis.freebsd.rune` on FreeBSD).
+  `data/stasis.freebsd.rune` on FreeBSD). Without `stasis`, Hikaru can lock
+  by itself: see 7.12.
 
 To run your own list of programs instead, write a small script, put it on
 your `PATH`, and name it: `autostart my-autostart`. An absolute path is also
 accepted here. Add `hikaru-wallpaper --if-none` to it to keep the wallpaper.
 
-### 7.12 Lock screen program
+### 7.12 Lock screen
 
 ```text
 locker hikaru-lock
+idle-lock 300
+idle-lock-limit 10800
 ```
 
-`hikaru-lock` runs `waylock`. Any program that speaks the
-`ext-session-lock-v1` protocol works, for example `swaylock`.
+**`idle-lock`** locks the screen after that many seconds without a key press
+or a mouse move. `off` (or no line) switches it off. It needs no other
+program. The FreeBSD sample has 300, five minutes. In the Linux sample it is a
+comment, because there `stasis` locks; use one of the two.
+
+A film does not get locked away: a window you can see may ask to keep the
+screen awake, and the time starts again when it stops asking. But three hours
+(`idle-lock-limit`) after the last key press the screen locks all the same, so
+that a forgotten browser tab cannot keep it open all night.
+`idle-lock-limit off` removes that end. `hikaructl security` shows both
+numbers, and `idle_inhibited=1` while a window keeps the screen awake.
+
+**`locker`** is the program that asks for your password. `hikaru-lock` runs
+`waylock`. Any program that speaks the `ext-session-lock-v1` protocol works,
+for example `swaylock`. It is one name without arguments; for options write a
+small script that ends with `exec swaylock ...`.
+
+Hikaru locks first and then starts this program. When it dies, Hikaru starts
+it again. So:
+
+- If the program is not installed, the screen does **not** lock, because you
+  could not get back in. `hikaru --check` warns you.
+- If the name is right but the program is no lock screen, the screen locks and
+  stays locked. Try a new `locker` once, with nothing unsaved.
+- While the screen is locked, `hikaructl reload` is refused.
 
 ### 7.13 Warmer colours in the evening
 

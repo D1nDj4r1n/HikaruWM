@@ -23,7 +23,9 @@ Or select `Hikaru (uwsm)` from greetd/tuigreet after reviewing
 greetd-hikaru.toml. Do not disable the current login manager automatically.
 
 FreeBSD: copy data/hikaru.freebsd.conf and data/stasis.freebsd.rune into
-~/.config/hikaru/. Start seatd before Hikaru. The installed service
+~/.config/hikaru/. Start seatd before Hikaru. Hikaru locks by itself after
+the time in `idle-lock`; the plan for Stasis is only of use if you build
+Stasis yourself. The installed service
 hikaru_lock locks before suspend after `sysrc hikaru_lock_enable=YES`.
 See docs/RUN/FREEBSD.md.
 

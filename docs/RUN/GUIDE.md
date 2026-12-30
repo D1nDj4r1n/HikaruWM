@@ -23,10 +23,10 @@ small programs do those things, and Hikaru starts some of them for you:
 | --- | --- | --- |
 | A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
 | A program menu | `wmenu`, through `hikaru-menu` | you, with Super+d |
-| A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
+| The password on the lock screen | `waylock`, through `hikaru-lock` | Hikaru, whenever it locks |
 | A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
-| Lock and sleep when idle | `stasis` | `hikaru-autostart` |
+| Screens off, sleep, and a lock when idle | `stasis` (for the lock alone, `idle-lock` in `hikaru.conf` is enough) | `hikaru-autostart` |
 | A bar on DP-1 (or the 2560x1080 monitor): workspaces, sheets, window, network, ZFS, clock | `hikaru-bar` (part of Hikaru) | `hikaru-autostart` |
 
 If one of these programs is not installed, Hikaru still works. That one
@@ -363,11 +363,15 @@ typing.
 
 ## 8. Locking and sleep
 
-- Super+Shift+m starts `hikaru-lock`, which runs `waylock`. Type your
-  password to unlock.
+- Super+Shift+m locks the screen. It is blank at first; type your password
+  (`waylock` turns grey as you type and red when it is wrong) and press
+  Return.
+- With `idle-lock 300` in `hikaru.conf` it also locks after five minutes
+  without a key press or a mouse move. A film holds that off.
 - While locked, no window gets keys and no window is visible. If the lock
-  program crashes, the screen stays locked and blank. Hikaru does not unlock
-  by itself.
+  program crashes, the screen stays locked and Hikaru starts it again.
+- Without an installed lock program the screen does not lock at all, for you
+  could not get back in. The log and `hikaru --check` say so.
 - If `stasis` is installed, `hikaru-autostart` starts it with
   `~/.config/hikaru/stasis.rune`: it locks after a while of no input, then
   turns screens off, then suspends (laptop plan). The desktop plan
@@ -386,6 +390,7 @@ Run these in a terminal inside Hikaru.
 | `hikaructl modes` | the sizes and refresh rates each monitor offers |
 | `hikaructl subscribe` | prints `changed` every time something changes, until Hikaru stops (what the bar listens to) |
 | `hikaructl input` | keyboards, mice, touchpads and their names |
+| `hikaructl security` | is it locked, when does it lock by itself, does a window keep it awake |
 | `hikaructl reload` | read the configuration file again |
 | `hikaructl lock` | lock the screen |
 | `hikaructl action sheet 2` | do any key action by name, here "show sheet 2" |
