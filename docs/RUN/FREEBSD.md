@@ -13,15 +13,16 @@ CI runs these in VMs with the newest FreeBSD 14 and 15:
   and the installer (`.github/ci/freebsd-vm.sh`);
 - a session as a person has it (`.github/ci/freebsd-seat.sh`): login on a
   console through getty and PAM, seatd, a keyboard through evdev and
-  libinput, waylock with a wrong and the right password, a locker that dies,
-  another console and back, the system's `/etc/rc.suspend`, with bsdinstall's
-  hardening options on and a jail running.
+  libinput, typing in foot with tmux, Neovim, and Firefox, waylock with a
+  wrong and the right password, a locker that dies, another console and back,
+  the system's `/etc/rc.suspend`, with bsdinstall's hardening options on and a
+  jail running.
 
-A VM has no DRM device that FreeBSD drives, so the picture is headless there.
-Console switches with a real DRM device run in CI on Linux (vkms). **A GPU
-under drm-kmod, a real suspend, a touchpad, and Firefox have not been run on
-FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the steps to record. Status stays
-NOT READY until then.
+A VM has no DRM device that FreeBSD drives, so the picture is headless there
+and drawn by the processor. Console switches with a real DRM device run in CI
+on Linux (vkms). **A GPU under drm-kmod, a real suspend, and a touchpad have
+not been run on FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the steps to
+record. Status stays NOT READY until then.
 
 ## Set up
 

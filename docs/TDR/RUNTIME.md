@@ -194,9 +194,9 @@ Locked or locking sessions disable the common ordinary-content scene subtree
 and deny normal client input. `locked` waits for protected presentation on each
 active output; [SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
 the generation/sequence, opaque-fallback and cursor isolation contract.
-A lock client that dies while LOCKED leaves the session fail-closed. A lock
-attempt with zero enabled outputs stays LOCKING until an output exists or the
-lock client disappears.
+A lock client that dies while LOCKED leaves the session fail-closed. With no
+output that shows anything, `locked` follows at once
+([ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md)).
 
 ## Diagnostics
 
