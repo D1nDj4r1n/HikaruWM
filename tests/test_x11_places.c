@@ -3,9 +3,9 @@
  * only room for one: what was copied in X11 has to be there again after a
  * visit to a window of the jail. */
 #include <assert.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +20,8 @@
 
 #define GREEN 0x20cc20u
 #define CONFIG "border 2\nfocus-follows-mouse off\njail browser #5f87af\n"
+
+extern char **environ;
 
 struct program {
     struct client *client;
@@ -54,22 +56,25 @@ static void expect(char *text, const char *expected, int line) {
 #define EXPECT_PASTE(program, pick, expected) expect(client_paste((program).client, pick), expected, __LINE__)
 #define EXPECT_X11_PASTE(selection, expected) expect(x11_paste(selection), expected, __LINE__)
 
-/* An X11 program, which the session has to serve while it runs. */
+/* An X11 program, which the session has to serve while it runs. Without input
+ * or output (-1) it has none. */
 static pid_t run(const char *const argv[], int input, int output) {
-    const pid_t child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        alarm(50);
-        signal(SIGPIPE, SIG_DFL);
-        const int null = open("/dev/null", O_RDWR);
-        if (dup2(input >= 0 ? input : null, 0) < 0 || dup2(output >= 0 ? output : null, 1) < 0 || dup2(null, 2) < 0) {
-            _exit(126);
-        }
-        for (int fd = 3; fd < 256; ++fd) close(fd);
-        execvp(argv[0], (char *const *)argv);
-        _exit(127);
-    }
+    posix_spawn_file_actions_t files;
+    assert(posix_spawn_file_actions_init(&files) == 0);
+    assert((input >= 0 ? posix_spawn_file_actions_adddup2(&files, input, 0) :
+        posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0)) == 0);
+    assert((output >= 0 ? posix_spawn_file_actions_adddup2(&files, output, 1) :
+        posix_spawn_file_actions_addopen(&files, 1, "/dev/null", O_WRONLY, 0)) == 0);
+    assert(posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0) == 0);
+    pid_t child;
+    assert(posix_spawnp(&child, argv[0], &files, NULL, (char *const *)argv, environ) == 0);
+    posix_spawn_file_actions_destroy(&files);
     return child;
+}
+
+/* Neither end is for the program, which gets a copy of the one it needs. */
+static void open_pipe(int ends[2]) {
+    assert(pipe(ends) == 0 && fcntl(ends[0], F_SETFD, FD_CLOEXEC) == 0 && fcntl(ends[1], F_SETFD, FD_CLOEXEC) == 0);
 }
 
 static bool succeeded(pid_t child) {
@@ -85,7 +90,8 @@ static bool succeeded(pid_t child) {
 static void x11_copy(const char *selection, const char *type, const char *text) {
     const char *const argv[] = { "xclip", "-selection", selection, "-t", type, "-i", NULL };
     int input[2];
-    assert(pipe(input) == 0 && write(input[1], text, strlen(text)) == (ssize_t)strlen(text));
+    open_pipe(input);
+    assert(write(input[1], text, strlen(text)) == (ssize_t)strlen(text));
     close(input[1]);
     const pid_t child = run(argv, input[0], -1);
     close(input[0]);
@@ -96,7 +102,7 @@ static void x11_copy(const char *selection, const char *type, const char *text) 
 static char *x11_paste(const char *selection) {
     const char *const argv[] = { "xclip", "-selection", selection, "-t", "UTF8_STRING", "-o", NULL };
     int output[2];
-    assert(pipe(output) == 0);
+    open_pipe(output);
     const pid_t child = run(argv, -1, output[1]);
     close(output[1]);
     const bool pasted = succeeded(child);

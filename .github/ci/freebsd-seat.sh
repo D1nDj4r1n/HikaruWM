@@ -152,18 +152,23 @@ user_pref("app.normandy.enabled", false);
 EOF
 cat > "$home/page.html" <<'EOF'
 <!doctype html><title>ready</title><p>ready text</p><script>
-let awake;
+let awake, typed = "", pasted = "";
+function show() {
+    document.title = typed + (pasted ? " " + pasted : "");
+}
 addEventListener("keydown", event => {
     if (event.key === "9") {
         navigator.wakeLock.request("screen").then(lock => { awake = lock; }, error => { document.title = error.name; });
     } else if (event.key === "0") {
         awake.release();
     } else if (event.key.length === 1 && !event.ctrlKey) {
-        document.title = (document.title === "ready" ? "" : document.title) + event.key;
+        typed += event.key;
+        show();
     }
 });
 addEventListener("paste", event => {
-    document.title = document.title.split(" ")[0] + " " + event.clipboardData.getData("text/plain").trim();
+    pasted = event.clipboardData.getData("text/plain").trim();
+    show();
 });
 </script>
 EOF
