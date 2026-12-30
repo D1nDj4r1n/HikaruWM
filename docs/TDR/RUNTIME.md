@@ -258,8 +258,9 @@ output swapchain (0 on Pixman headless). wlroots 0.20 keeps the old
 Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
 `$DISPLAY` is set to the reserved server name immediately (lazy start still
 waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
-unset. Terminal, locker, named `exec`, and autostart processes are started
-with `posix_spawnp` or `posix_spawn` and reaped by the specific PID Hikaru
+unset. Terminal, named `exec`, and autostart processes are started
+with `posix_spawnp` or `posix_spawn`, the locker with `fork`, `setsid`, and
+`execve` (Locking, above), and all are reaped by the specific PID Hikaru
 recorded. The compositor does not `waitpid(-1)` on SIGCHLD, which would reap
 wlroots' XWayland intermediate fork. See
 [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md),
