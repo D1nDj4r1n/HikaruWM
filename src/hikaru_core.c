@@ -1038,6 +1038,14 @@ int hikaru_state_manage_view(struct hikaru_state *state, int surface_id,
     return view->id;
 }
 
+/* wl-copy and wl-paste (wl-clipboard) need the keyboard for a moment, because
+ * only the client that has it may copy or paste. For that they open a window
+ * of one pixel. Without the keyboard they would wait forever, and Neovim, which
+ * runs them, with them. */
+static bool hikaru_view_only_wants_clipboard(const struct hikaru_view *view) {
+    return strcmp(view->app_id, "io.github.bugaevc.wl-clipboard") == 0;
+}
+
 bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool mapped,
         struct hikaru_change_set *changes) {
     const int index = hikaru_state_surface_index_from_id(state, surface_id);
@@ -1070,10 +1078,19 @@ bool hikaru_state_surface_map(struct hikaru_state *state, int surface_id, bool m
                 const int parent = hikaru_state_view_index_from_id(state, view->parent_view_id);
                 parent_focused = parent >= 0 && parent == state->focus.view_index;
             }
+            bool clipboard = hikaru_view_only_wants_clipboard(view);
+            if (clipboard) {
+                /* The other windows do not make room for it. The name is its
+                 * own word: from a jail it takes the keyboard only from a
+                 * window of the same jail. */
+                view->arrangement = HIKARU_ARRANGE_FLOATING;
+                view->restored_arrangement = HIKARU_ARRANGE_FLOATING;
+                clipboard = hikaru_state_view_may_take_focus(state, view->id);
+            }
             /* An empty seat takes the first window. A dialog of the focused view
              * and the client spawned by terminal/exec take the keyboard. Anything
              * else is marked urgent and leaves the keyboard where it is. */
-            if (state->focus.view_index < 0 || launched || parent_focused) {
+            if (state->focus.view_index < 0 || launched || parent_focused || clipboard) {
                 if (view->workspace_index != state->focus.workspace_index) {
                     struct hikaru_change_set switched = {0};
                     hikaru_switch_workspace(state, view->workspace_index, &switched);

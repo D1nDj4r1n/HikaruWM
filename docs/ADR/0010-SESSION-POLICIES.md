@@ -70,6 +70,25 @@ urgent, and the unspent credit went to whichever client connected next.
 - X11 programs do not read the token. They stay urgent unless they are the
   first window or a dialog of the focused view.
 
+## Amendment: wl-copy and wl-paste (2026-12-30)
+
+Hikaru has no data-control protocol, so the programs of wl-clipboard open a
+window of one pixel and wait until it has the keyboard: only that client may
+copy or paste. Under the rule above it never got it. `wl-copy` and `wl-paste`
+hung, and Neovim with them, which uses both for its `+` register.
+
+- A window whose `app_id` is `io.github.bugaevc.wl-clipboard` takes the
+  keyboard when it opens, floats, and gives the keyboard back when it closes.
+  The other windows do not move for it, and a fullscreen window stays.
+- Any program can use this name. On this system that only makes it easier to
+  do what it can do anyway. From a jail, such a window takes the keyboard only
+  while a window of the same jail has it ([ADR 0031](0031-WINDOWS-FROM-JAILS.md)).
+- Rejected: `ext-data-control-v1`. It would let every program read the
+  clipboard at any time, without the keyboard, and wlroots' implementation
+  shows it whatever the seat has, which now may be the clipboard of a jail
+  ([ADR 0032](0032-A-CLIPBOARD-FOR-EACH-JAIL.md)). Rejected as well: a
+  `focus` word for `window-rule`; nobody has asked for more than this one.
+
 ## Non-goals
 
 No portal, no per-device input language, no title match, no automatic DPI,

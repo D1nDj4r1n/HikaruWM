@@ -368,6 +368,71 @@ static void test_clipboards(void) {
     assert(!hikaru_state_is_valid(&state));
 }
 
+/* wl-copy and wl-paste open a window of one pixel, for a moment: without the
+ * keyboard they could not use the clipboard, and would wait for it forever. */
+static struct test_place clipboard_tool(hikaru_state *state, const char *jail, const char *app_id) {
+    struct hikaru_change_set changes;
+    struct test_place tool;
+    tool.client = jail == NULL ? hikaru_state_connect_client(state) : hikaru_state_connect_jailed(state, jail);
+    const int surface = hikaru_state_create_surface(state, tool.client);
+    assert(surface >= 0 && hikaru_state_surface_role(state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    tool.view = hikaru_state_manage_view(state, surface, &changes);
+    assert(tool.view >= 0 && hikaru_state_view_app_id(state, tool.view, app_id, &changes));
+    assert(hikaru_state_surface_map(state, surface, true, &changes));
+    return tool;
+}
+
+static bool has_focus(const hikaru_state *state, struct test_place place) {
+    return state->focus.view_index >= 0 && state->views[state->focus.view_index].id == place.view;
+}
+
+static void test_clipboard_tools(void) {
+    static const char name[] = "io.github.bugaevc.wl-clipboard";
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), other = place_in(&state, "b");
+    static const struct { const char *jail; bool here, one, other; } expected[] = {
+        { NULL, true, true, true }, { "a", false, true, false }, { "b", false, false, true }
+    };
+    for (int number = 0; number < 3; ++number) {
+        const struct test_place places[] = { here, one, other };
+        const bool takes[] = { expected[number].here, expected[number].one, expected[number].other };
+        for (int from = 0; from < 3; ++from) {
+            struct hikaru_view_presentation before, during, after;
+            focus_place(&state, places[from]);
+            assert(hikaru_state_view_presentation(&state, places[from].view, &before) && before.visible);
+            const struct test_place tool = clipboard_tool(&state, expected[number].jail, name);
+            assert(has_focus(&state, tool) == takes[from]);
+            /* No other window moves for it, */
+            assert(hikaru_state_view_presentation(&state, places[from].view, &during) && during.visible);
+            assert(memcmp(&before.geometry, &during.geometry, sizeof(before.geometry)) == 0);
+            assert(hikaru_state_disconnect_client(&state, tool.client, &changes));
+            /* and the keyboard goes back. */
+            assert(has_focus(&state, places[from]) && hikaru_state_is_valid(&state));
+            assert(hikaru_state_view_presentation(&state, places[from].view, &after));
+            assert(after.activated && memcmp(&before.geometry, &after.geometry, sizeof(before.geometry)) == 0);
+        }
+    }
+    /* Nor does it end a fullscreen. */
+    focus_place(&state, here);
+    const struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    const struct test_place tool = clipboard_tool(&state, NULL, name);
+    struct hikaru_view_presentation shown;
+    assert(has_focus(&state, tool) && hikaru_state_view_presentation(&state, here.view, &shown));
+    assert(shown.visible && shown.geometry.width == 800 && shown.geometry.height == 600);
+    assert(hikaru_state_disconnect_client(&state, tool.client, &changes) && has_focus(&state, here));
+    assert(hikaru_state_view_presentation(&state, here.view, &shown) && shown.geometry.height == 600);
+    assert(state.views[state.focus.view_index].arrangement == HIKARU_ARRANGE_FULLSCREEN);
+    /* Other windows wait until they are asked for, and a locked session has
+     * no keyboard for anyone. */
+    assert(!has_focus(&state, clipboard_tool(&state, NULL, "org.example.wl-clipboard")));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(!has_focus(&state, clipboard_tool(&state, NULL, name)) && hikaru_state_is_valid(&state));
+}
+
 static bool carry(hikaru_state *state, enum hikaru_action_type type, struct test_place place, unsigned flags) {
     struct hikaru_change_set changes;
     const struct hikaru_action action = { .type = type, .target_id = place.client };
@@ -3213,6 +3278,7 @@ int main(void) {
     test_selection_bridge();
     test_clipboards();
     test_carry();
+    test_clipboard_tools();
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();

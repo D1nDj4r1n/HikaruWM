@@ -356,6 +356,8 @@ typing.
 - A window you started yourself (Super+Return, Super+d, any `exec` key) gets
   the keyboard when it opens.
 - The very first window, and a dialog of the window you are in, get it too.
+- `wl-copy` and `wl-paste` borrow it for a moment, or they could not reach the
+  clipboard. You may see a dot in the middle of the screen.
 - Any other new window does **not** take the keyboard. It is marked
   **urgent** (red border, `color-urgent`). Press Super+u to go to it.
 - With `focus-follows-mouse on` the window under the mouse pointer gets the
