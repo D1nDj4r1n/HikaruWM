@@ -170,6 +170,9 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
 - [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view
 - [ ] wlsunset changes the panel through gamma control, and a security-context client cannot bind that global
+- [ ] `gamma-temperature 3000` and a reload turn the panel orange at once, `0` turns it back, and a screenshot is not orange; the same after the panel was off
+- [ ] `hikaructl renderer` says `drawing=gpu`, and the log names the GPU (`GL renderer:`) and not `llvmpipe`
+- [ ] After a GPU hang (`dmesg`, Intel: `GPU HANG`) the session goes on, every window and the wallpaper are there again, and `gpu_resets=` in `hikaructl renderer` has grown
 - [ ] `allow-tearing on` during fullscreen video does not fail the output if the backend rejects tearing
 - [ ] An `input` line for one device name changes that device and leaves another pointer alone
 - [ ] `animation-ms 0` does not schedule frames while the desktop is idle

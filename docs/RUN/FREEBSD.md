@@ -1,6 +1,6 @@
 # FreeBSD
 
-Date: 2026-12-30
+Date: 2026-12-31
 
 How to set up Hikaru as the daily session of a FreeBSD workstation, what
 differs from Linux, and what nobody has tried yet.
@@ -21,9 +21,10 @@ CI runs these in VMs with the newest FreeBSD 14 and 15:
 
 A VM has no DRM device that FreeBSD drives, so the picture is headless there
 and drawn by the processor. Console switches with a real DRM device run in CI
-on Linux (vkms). **A GPU under drm-kmod, a real suspend, and a touchpad have
-not been run on FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the steps to
-record. Status stays NOT READY until then.
+on Linux (vkms), and the session tests also run on the renderer for a GPU, with
+Mesa in the place of the card. **A GPU under drm-kmod, a real suspend, and a
+touchpad have not been run on FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the
+steps to record. Status stays NOT READY until then.
 
 ## Set up
 
@@ -35,16 +36,23 @@ any point below, as your user.
 
 ```sh
 pciconf -lv | grep -A3 class=0x03      # which GPU
+bectl create before-graphics           # with the system on ZFS: a way back
 pkg install drm-kmod                   # Intel and AMD
 ```
 
-The module is `i915kms` for Intel from HD 3000 on, `amdgpu` for AMD from
-HD 7000 on, and `radeonkms` for older AMD. NVIDIA has its own packages
-(`nvidia-drm-kmod`), the module `nvidia-drm`, and needs
-`hw.nvidiadrm.modeset=1` in `/boot/loader.conf`.
+| GPU | Module |
+| --- | --- |
+| Intel from HD 3000 on, UHD too | `i915kms` |
+| AMD from HD 7000 on | `amdgpu` |
+| older AMD | `radeonkms` |
+| NVIDIA | `nvidia-drm`, from `nvidia-drm-kmod`, with `hw.nvidiadrm.modeset=1` in `/boot/loader.conf` |
 
-Try it by hand before it is loaded at every start: a wrong module can hang the
-console, and from `rc.conf` it would do so each time.
+`drm-kmod` brings the driver for your release (`drm-515-kmod` on 14.x,
+`drm-612-kmod` from 15.1 on) and the firmware. Mesa, which draws with the GPU,
+comes with wlroots in step 3.
+
+Try the module by hand before it is loaded at every start: a wrong one can hang
+the console, and from `rc.conf` it would do so each time.
 
 ```sh
 kldload i915kms                        # your module
@@ -53,6 +61,28 @@ sysrc kld_list+=i915kms
 ```
 
 `evdev`, which delivers the keys, is part of the GENERIC kernel.
+
+- **The module has to be for your release.** One for another can take the kernel down,
+  as its package warns. The repository of kernel modules has one for each release
+  (`FreeBSD-ports-kmods`, on 14.x `FreeBSD-kmods`; both are on by default), and
+  `hikaru-freebsd-check` says when yours is for another. Before you upgrade
+  FreeBSD itself, take the module out with `sysrc kld_list-=i915kms`, and put it
+  back when `pkg upgrade` has brought the new one.
+- **The screen stays black at a start?** Press Esc in the boot menu, then type
+  `set kld_disable=1` and `boot`. That start loads nothing from `kld_list`, so
+  you can take the module out, or go back with `bectl activate`.
+- `kld_list` in `/etc/rc.conf` is the place for it, not `/boot/loader.conf`.
+- With `kern.securelevel` above 0 nobody loads a module by hand any more.
+  `kld_list` still works: FreeBSD reads it long before it raises the level.
+
+**Intel UHD 630 and its relatives on FreeBSD 15.** [PR
+298279](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=298279) reports that a
+UHD 630 hangs at random times on 15.0, 15.1, and 16-CURRENT; it was open in
+December 2026. `dmesg` then says `GPU HANG`. Hikaru goes on after that
+([ADR 0033](../ADR/0033-A-GPU-THAT-IS-RESET.md)), though a program that draws with
+the GPU may have to be started again. When it happens often, try the driver
+before it: `pkg install drm-66-kmod gpu-firmware-kmod`, which takes the place of
+`drm-612-kmod`, and restart the machine.
 
 ### 2. The seat
 
