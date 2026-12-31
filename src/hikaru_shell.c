@@ -83,6 +83,10 @@ struct hikaru_surface_binding {
     struct wl_resource *content_type_resource;
     int content_pending;
     int content_applied;
+    /* While the window is to draw itself again (hikaru_shell_ask_redraw): the
+     * configure that asks for it, and the height it has otherwise. */
+    uint32_t redraw_serial;
+    int redraw_height;
     struct wl_list link;
     struct wl_listener destroy;
     struct wl_listener map;
@@ -939,8 +943,11 @@ void hikaru_shell_reconcile(struct hikaru_shell_adapter *adapter,
             wlr_xdg_toplevel_set_fullscreen(binding->xdg->toplevel,
                 view->arrangement == HIKARU_ARRANGE_FULLSCREEN);
             wlr_xdg_toplevel_set_tiled(binding->xdg->toplevel, presentation.tiled_edges);
-            if (presentation.visible && (binding->xdg->toplevel->scheduled.width != content_width ||
+            const bool gets_it_back = binding->redraw_serial != 0 && binding->redraw_height == content_height &&
+                binding->xdg->toplevel->scheduled.width == content_width;
+            if (presentation.visible && !gets_it_back && (binding->xdg->toplevel->scheduled.width != content_width ||
                 binding->xdg->toplevel->scheduled.height != content_height)) {
+                binding->redraw_serial = 0;
                 wlr_xdg_toplevel_set_size(binding->xdg->toplevel, content_width, content_height);
             }
         }
@@ -1227,6 +1234,50 @@ static void configure_popup(struct hikaru_surface_binding *binding) {
     }
 }
 
+/* Wayland has no way to say "draw again". But a program draws everything when
+ * its size changes, so each window gets one row less, and that row back when
+ * it has drawn. An X11 window gets it back at once: the X server does one after
+ * the other. Menus close, for nobody sees what is in them. */
+void hikaru_shell_ask_redraw(struct hikaru_shell_adapter *adapter) {
+    struct hikaru_surface_binding *binding;
+    hikaru_shell_end_holds(adapter);
+    wl_list_for_each(binding, &adapter->surfaces, link) {
+        if (binding->view_id < 0 || !binding->surface->mapped) {
+            continue;
+        }
+        if (binding->xdg != NULL && binding->xdg->initialized && xdg_is_toplevel(binding->xdg)) {
+            const struct wlr_xdg_toplevel_configure *size = &binding->xdg->toplevel->scheduled;
+            if (binding->redraw_serial == 0 && size->height > 1) {
+                binding->redraw_height = size->height;
+                binding->redraw_serial = wlr_xdg_toplevel_set_size(binding->xdg->toplevel,
+                    size->width, size->height - 1);
+            }
+        }
+#ifdef HIKARU_HAS_XWAYLAND
+        struct wlr_xwayland_surface *xsurface = wlr_xwayland_surface_try_from_wlr_surface(binding->surface);
+        if (xsurface != NULL && !xsurface->override_redirect && xsurface->height > 1) {
+            const uint16_t height = xsurface->height;
+            wlr_xwayland_surface_configure(xsurface, xsurface->x, xsurface->y, xsurface->width,
+                (uint16_t)(height - 1));
+            wlr_xwayland_surface_configure(xsurface, xsurface->x, xsurface->y, xsurface->width, height);
+        }
+#endif
+    }
+    hikaru_shell_layers_ask_redraw(adapter);
+    if (adapter->lock != NULL) {
+        hikaru_lock_ask_redraw(adapter->lock);
+    }
+}
+
+static void give_height_back(struct hikaru_surface_binding *binding) {
+    if (binding->redraw_serial != 0 &&
+        hikaru_shell_answered(binding->xdg->current.configure_serial, binding->redraw_serial)) {
+        binding->redraw_serial = 0;
+        wlr_xdg_toplevel_set_size(binding->xdg->toplevel, binding->xdg->toplevel->scheduled.width,
+            binding->redraw_height);
+    }
+}
+
 static void handle_reposition(struct wl_listener *listener, void *data) {
     struct hikaru_surface_binding *binding = wl_container_of(listener, binding, reposition);
     (void)data;
@@ -1293,6 +1344,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
                 current->max_width, current->max_height, &changes)) {
             hikaru_shell_reconcile(binding->adapter, &changes);
         }
+        give_height_back(binding);
     }
 }
 

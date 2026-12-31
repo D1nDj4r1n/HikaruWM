@@ -42,7 +42,7 @@ static void test_ipc_commands(void) {
     assert(strstr(reply, "ime_grab=0") != NULL);
     assert(strstr(reply, " modifiers=none\nOK\n") != NULL);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "renderer", reply, sizeof(reply)) > 0);
-    assert(strstr(reply, "scanout=0") != NULL);
+    assert(strstr(reply, "scanout=0 failed=0 drawing=software gpu_resets=0\nOK\n") != NULL);
     assert(hikaru_state_connect_client(&state) >= 0);
     assert(hikaru_ipc_handle_command(&state, NULL, NULL, "clients", reply, sizeof(reply)) > 0);
     assert(strstr(reply, "phase=") != NULL);

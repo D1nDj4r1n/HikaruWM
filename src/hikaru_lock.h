@@ -51,6 +51,8 @@ struct hikaru_lock_adapter {
 bool hikaru_lock_init(struct hikaru_lock_adapter *adapter, struct hikaru_shell_adapter *shell);
 void hikaru_lock_finish(struct hikaru_lock_adapter *adapter);
 void hikaru_lock_reconcile(struct hikaru_lock_adapter *adapter);
+/* The picture of the lock screen was lost with the renderer. */
+void hikaru_lock_ask_redraw(struct hikaru_lock_adapter *adapter);
 bool hikaru_lock_owns_surface(struct hikaru_lock_adapter *adapter, struct wlr_surface *surface);
 struct wlr_surface *hikaru_lock_focus_surface(struct hikaru_lock_adapter *adapter);
 /* Locks the session, at once and whatever becomes of the locker: content is

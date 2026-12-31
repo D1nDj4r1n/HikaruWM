@@ -94,8 +94,8 @@ left it in pieces:
 - The output keeps what it could not show, logs once, and tries again after
   50 ms, then 100, 200, up to 1.6 s apart. When a frame gets through it logs
   how many were refused.
-- A lost renderer still ends the session, as do layout and modeset failures
-  that cannot be rolled back.
+- Layout and modeset failures that cannot be rolled back still end the session.
+  A lost renderer did, too, until [ADR 0033](0033-A-GPU-THAT-IS-RESET.md).
 - A lock is not acknowledged by a refused frame: `locked` still waits for a
   presented protected one.
 

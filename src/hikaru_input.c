@@ -1175,6 +1175,27 @@ static void handle_shell_changed(struct wl_listener *listener, void *data) {
     wlr_seat_pointer_notify_frame(adapter->shell->seat);
 }
 
+/* A program shows its cursor when the pointer comes to its window. So the
+ * pointer leaves the window and comes back, unless a button is held there:
+ * then the normal cursor has to do until it moves on. */
+void hikaru_input_redraw_cursor(struct hikaru_input_adapter *adapter) {
+    struct wlr_seat *seat = adapter->shell->seat;
+    forget_jail_cursor(adapter);
+    wlr_cursor_unset_image(adapter->cursor);
+    if (pointer_interactive(adapter->shell->core)) {
+        position_grab_cursor(adapter);
+        return;
+    }
+    if (adapter->shell->core->input.pointer_count > 0) {
+        wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+    }
+    if (seat->pointer_state.button_count == 0) {
+        wlr_seat_pointer_notify_clear_focus(seat);
+        reconcile_pointer(adapter, event_time());
+        wlr_seat_pointer_notify_frame(seat);
+    }
+}
+
 static uint32_t present_capabilities(const struct hikaru_input_adapter *adapter) {
     uint32_t capabilities = 0;
     struct hikaru_input_binding *binding;

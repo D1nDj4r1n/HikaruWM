@@ -126,8 +126,10 @@ scene_client = static_library('scene_client', 'scene_client.c',
   pointer_constraints_client_header, pointer_constraints_protocol_code,
   primary_selection_client_header, primary_selection_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])
+software_gpu = static_library('software_gpu', 'software_gpu.c',
+  c_args: ['-D_GNU_SOURCE', '-UNDEBUG'], dependencies: hikaru_output_dep)
 scene_session = static_library('scene_session', 'scene_session.c',
-  c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep)
+  c_args: xopen_args + ['-UNDEBUG'], dependencies: hikaru_input_dep, link_with: software_gpu)
 scene_dep = declare_dependency(link_with: [scene_client, scene_session],
   dependencies: [hikaru_input_dep, dependency('wayland-client', version: '>=1.22')])
 test_pointer_scene = executable('test_pointer_scene', 'test_pointer_scene.c',
@@ -148,6 +150,27 @@ test('windows from jails', test_jail, timeout: 60)
 test_clipboard = executable('test_clipboard', 'test_clipboard.c',
   dependencies: scene_dep, c_args: xopen_args + ['-UNDEBUG'])
 test('a clipboard for each place', test_clipboard, timeout: 60)
+test_gpu_reset = executable('test_gpu_reset', 'test_gpu_reset.c',
+  dependencies: [scene_dep, hikaru_ipc_dep], c_args: xopen_args + ['-UNDEBUG'])
+test('a GPU that is reset', test_gpu_reset, timeout: 60)
+# The tests above on the renderer that draws on a GPU: see tests/software_gpu.h.
+foreach name, program : {
+  'pointer on a changing scene': test_pointer_scene,
+  'a lock takes the input from open menus and drags': test_lock_input,
+  'keys and focus over an open menu': test_open_menu,
+  'windows and panels': test_panels,
+  'windows from jails': test_jail,
+  'a clipboard for each place': test_clipboard,
+}
+  test(name + ', with OpenGL', program, env: ['HIKARU_TEST_GPU=1'], timeout: 90)
+endforeach
+# The same stand-in for a GPU, for hikaru itself. Not with the sanitizers of
+# the build: it is loaded before their library.
+software_gpu_module = shared_module('software_gpu_module', 'software_gpu.c',
+  c_args: hikaru_wlroots_args + ['-D_GNU_SOURCE', '-UNDEBUG'], dependencies: [wlroots_dep, wayland_server_dep],
+  override_options: ['b_sanitize=none', 'b_lundef=false'])
+test('a GPU that is reset under hikaru', find_program('sh'),
+  args: [files('test_gpu_session.sh'), hikaru_runtime, hikaructl, software_gpu_module], timeout: 60)
 
 capture_probe = executable('capture_probe', 'capture_probe.c', screencopy_client_header, screencopy_protocol_code,
   c_args: xopen_args + ['-UNDEBUG'], dependencies: [dependency('wayland-client', version: '>=1.22')])

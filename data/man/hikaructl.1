@@ -131,7 +131,12 @@ or
 .BR modifiers=none .
 .TP
 .BR renderer ", " damage
-Submitted, presented and direct-scanout frame counts.
+Submitted, presented and direct-scanout frame counts, whether the GPU draws
+.RB ( drawing=gpu )
+or the processor
+.RB ( drawing=software ),
+and how often the driver has reset the GPU
+.RB ( gpu_resets= ).
 .TP
 .B security
 Lock phase, whether a lock client is attached

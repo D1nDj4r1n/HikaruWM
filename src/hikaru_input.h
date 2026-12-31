@@ -96,5 +96,7 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_pointer(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_cursor(struct hikaru_input_adapter *adapter);
+/* The picture of the cursor was lost with the renderer. */
+void hikaru_input_redraw_cursor(struct hikaru_input_adapter *adapter);
 
 #endif

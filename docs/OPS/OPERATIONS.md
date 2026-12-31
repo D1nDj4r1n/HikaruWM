@@ -138,8 +138,8 @@ screen). hikaructl exits 1 when the compositor replies `ERR`.
 ## Failure
 
 - SIGINT/SIGTERM stop the session after client teardown.
-- Renderer or backend loss terminates the process; GPU recovery is not
-  implemented.
+- Loss of the backend terminates the process. A lost renderer does not: see
+  below.
 - Lock-client death while LOCKED keeps the session locked with contents hidden,
   and Hikaru starts the locker again.
 - Missing `Xwayland` is non-fatal for native Wayland clients. Inherited
@@ -147,6 +147,17 @@ screen). hikaructl exits 1 when the compositor replies `ERR`.
 - Missing waylock, Stasis, wbg, wlopm, brightnessctl, or TLP is non-fatal for
   the compositor. Autostart logs the gap. Without waylock nothing locks; a
   session left alone also needs Stasis or `idle-lock`.
+
+### The screen flickers, and open menus are gone
+
+`Hikaru: the GPU was reset; drawing everything again` in the log: the GPU hung,
+and the driver reset it. `hikaructl renderer` counts them (`gpu_resets=`), and
+`dmesg` says more (Intel: `GPU HANG`). The session goes on. A program that draws
+with the GPU itself may have to be started again.
+
+With `drawing=software` the GPU did not come back. Save your work and log out;
+if it is still gone after that, restart the machine. When it happens often, try
+another version of the graphics driver.
 
 ## Session and power monitoring
 

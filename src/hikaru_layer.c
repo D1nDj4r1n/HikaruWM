@@ -24,6 +24,8 @@ struct hikaru_layer_surface {
     struct wl_listener new_popup;
     struct wl_listener output_destroy;
     bool mapped;
+    /* The configure that asks it to draw again, until it has. */
+    uint32_t redraw_serial;
 };
 
 /* A popup of a layer surface, or of such a popup. Drawn in the tree of its
@@ -128,6 +130,25 @@ static void set_output_layers_enabled(struct hikaru_shell_adapter *adapter, int 
     }
 }
 
+/* As hikaru_shell_ask_redraw does for windows. One pixel less both ways: the
+ * output may give a panel only its width, and the panel choose its height. */
+static void ask_redraw(struct hikaru_layer_surface *surface) {
+    const struct wlr_layer_surface_v1_state *current = &surface->layer->current;
+    if (current->actual_width > 1 && current->actual_height > 1) {
+        surface->redraw_serial = wlr_layer_surface_v1_configure(surface->layer,
+            current->actual_width - 1, current->actual_height - 1);
+    }
+}
+
+void hikaru_shell_layers_ask_redraw(struct hikaru_shell_adapter *adapter) {
+    struct hikaru_layer_surface *surface;
+    wl_list_for_each(surface, &adapter->layers, link) {
+        if (surface->mapped && surface->layer->initialized) {
+            ask_redraw(surface);
+        }
+    }
+}
+
 /* Places the output's surfaces that reserve space (reserving) or the
  * others, layer by layer from the background up; usable shrinks by each
  * mapped reserving surface. */
@@ -163,6 +184,10 @@ static void arrange_output_layers(struct hikaru_shell_adapter *adapter, struct h
                 continue;
             }
             wlr_scene_layer_surface_v1_configure(surface->scene, full, usable);
+            if (surface->redraw_serial != 0) {
+                /* A program that gets both sizes at once draws only the last. */
+                ask_redraw(surface);
+            }
         }
     }
 }
@@ -245,6 +270,11 @@ static void handle_layer_commit(struct wl_listener *listener, void *data) {
         hikaru_shell_layers_arrange(layer->adapter);
         focus_if_exclusive(layer);
     }
+    if (layer->redraw_serial != 0 &&
+        hikaru_shell_answered(layer->layer->current.configure_serial, layer->redraw_serial)) {
+        layer->redraw_serial = 0;
+        hikaru_shell_layers_arrange(layer->adapter);
+    }
 }
 
 static void handle_layer_map(struct wl_listener *listener, void *data) {
@@ -260,6 +290,7 @@ static void handle_layer_unmap(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_FOCUS };
     (void)data;
     layer->mapped = false;
+    layer->redraw_serial = 0;
     hikaru_shell_layers_arrange(layer->adapter);
     if (layer->adapter->core->lock == HIKARU_LOCK_NORMAL) {
         hikaru_shell_reconcile(layer->adapter, &changes);

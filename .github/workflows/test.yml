@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base
+    env:
+      # The tests on the renderer for a GPU (tests/software_gpu.h) must run here.
+      HIKARU_TEST_GPU_REQUIRED: "1"
     steps:
       - name: Install the versioned wlroots 0.20 toolchain
         run: |
@@ -17,7 +20,7 @@ jobs:
             git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
             xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm \
-            foot tmux weston ttf-dejavu mandoc fcft tllist
+            foot tmux weston ttf-dejavu mandoc fcft tllist mesa
           pkg-config --modversion wlroots-0.20
           pkg-config --exists 'wlroots-0.20 >= 0.20.2'
           pkg-config --exists 'wlroots-0.20 < 0.21'

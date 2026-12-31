@@ -139,6 +139,13 @@ const char *hikaru_shell_client_jail(struct hikaru_shell_adapter *adapter, struc
 pid_t hikaru_shell_client_session(struct wl_client *client);
 /* Logs once per client that it copied the screen, or that it may not. */
 void hikaru_shell_log_capture(struct hikaru_shell_adapter *adapter, struct wl_client *client, bool copied);
+/* The pictures of all windows went with the renderer. Every program is to draw
+ * its own again, also those that would not for hours, as a wallpaper. */
+void hikaru_shell_ask_redraw(struct hikaru_shell_adapter *adapter);
+/* Whether a surface that has this configure has the one that was asked about. */
+static inline bool hikaru_shell_answered(uint32_t has, uint32_t asked) {
+    return (int32_t)(has - asked) >= 0;
+}
 struct wlr_surface *hikaru_shell_view_surface(struct hikaru_shell_adapter *adapter, int view_id);
 struct wlr_input_method_keyboard_grab_v2 *hikaru_shell_im_keyboard_grab(
     struct hikaru_shell_adapter *adapter);
@@ -151,6 +158,7 @@ bool hikaru_shell_input_method_bound(const struct hikaru_shell_adapter *adapter)
 bool hikaru_shell_layers_init(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_finish(struct hikaru_shell_adapter *adapter);
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter);
+void hikaru_shell_layers_ask_redraw(struct hikaru_shell_adapter *adapter);
 /* Puts windows and layers in their order. From below: background and bottom,
  * windows, the top layer (panels), fullscreen windows, and the overlay. */
 void hikaru_shell_restack(struct hikaru_shell_adapter *adapter);

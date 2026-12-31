@@ -27,6 +27,10 @@ SIGPIPE is ignored. The program that pastes chooses the pipe, and when the text
 comes from X11 wlroots writes it: a pipe closed early is an error of that write
 and must not end the session. Programs that Hikaru starts get the default back.
 
+A renderer that is lost because the driver reset the GPU is replaced while the
+session runs ([ADR 0033](../ADR/0033-A-GPU-THAT-IS-RESET.md)). `hikaru_renderer`
+owns it; everybody else asks the output adapter for the one in use.
+
 ## Semantic pipeline
 
 ```
@@ -318,7 +322,8 @@ keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`
 `renderer`/`damage`/`outputs`
 include `scanout=` counted when a commit buffer is a client buffer outside the
 output swapchain (0 on Pixman headless). wlroots 0.20 keeps the old
-`prev_scanout` flag private.
+`prev_scanout` flag private. `renderer` ends with `drawing=gpu` or
+`drawing=software` and `gpu_resets=`, the number of renderers lost so far.
 
 ## XWayland and DISPLAY
 

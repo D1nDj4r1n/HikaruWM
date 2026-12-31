@@ -19,6 +19,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <wlr/render/pixman.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 
@@ -633,9 +634,12 @@ int hikaru_ipc_handle_command(hikaru_state *core, struct hikaru_output_adapter *
                 scanout += binding->scanout_frames;
             }
         }
-        APPEND("submitted=%llu presented=%llu scanout=%llu failed=%d\nOK\n",
+        const bool with_gpu = outputs != NULL && outputs->renderer != NULL &&
+            !wlr_renderer_is_pixman(outputs->renderer);
+        APPEND("submitted=%llu presented=%llu scanout=%llu failed=%d drawing=%s gpu_resets=%u\nOK\n",
             (unsigned long long)submitted, (unsigned long long)presented,
-            (unsigned long long)scanout, outputs != NULL && outputs->failed);
+            (unsigned long long)scanout, outputs != NULL && outputs->failed,
+            with_gpu ? "gpu" : "software", outputs != NULL ? outputs->renderer_changes : 0);
     } else if (strcmp(command, "security") == 0) {
         APPEND("lock=%s locker=%d contents_exposed=%d capture_advertised=%d screencopy=controlled socket_private=1 sandbox_filter=1 xwayland=%s"
             " idle_lock=%d idle_lock_limit=%d idle_inhibited=%d capture=%s jails=%d\nOK\n",

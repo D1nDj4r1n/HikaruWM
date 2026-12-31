@@ -26,6 +26,10 @@ struct client *client_connect_seatless(const char *socket, void (*pump)(void *da
 void client_take_seat(struct client *client);
 void client_release_seat(struct client *client);
 void client_disconnect(struct client *client);
+/* As most programs do: from now on the client draws once for all that came
+ * together, a window only when its size is new, and its cursor when the pointer
+ * comes to one of its windows. */
+void client_draw_sparingly(struct client *client);
 /* Until the compositor has answered everything so far. False once it has
  * ended the connection. */
 bool client_sync(struct client *client);
@@ -50,8 +54,9 @@ void window_draw(struct window *window, int width, int height);
 
 /* A surface along the top edge of the output (layer-shell): a panel, which
  * keeps its height for itself, a notification over everything, or a menu,
- * which takes the keyboard. */
-enum panel_kind { PANEL_BAR, PANEL_NOTIFICATION, PANEL_MENU };
+ * which takes the keyboard. Or a wallpaper, behind everything and as large as
+ * the output. */
+enum panel_kind { PANEL_BAR, PANEL_NOTIFICATION, PANEL_MENU, PANEL_WALLPAPER };
 struct window *window_panel(struct client *client, enum panel_kind kind, int height, uint32_t color);
 /* The part of what it draws that counts as the window, without shadows. */
 void window_geometry(struct window *window, int x, int y, int width, int height);
@@ -77,6 +82,8 @@ bool window_dismissed(const struct window *window);
  * a key was pressed or released there. */
 bool client_has_keyboard(const struct client *client);
 bool client_has_pointer(const struct client *client);
+/* How often the pointer came to one of its windows. */
+int client_pointer_visits(const struct client *client);
 int client_key_events(const struct client *client);
 /* Fingers that came, moved, or left on its surfaces, and how often the
  * compositor took them away. */

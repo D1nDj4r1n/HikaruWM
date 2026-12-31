@@ -8,6 +8,7 @@
 #include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_process.h"
+#include "hikaru_renderer.h"
 #include "hikaru_xwayland.h"
 
 #include <wlr/types/wlr_keyboard.h>
@@ -18,8 +19,7 @@ struct session {
     hikaru_state core;
     struct wl_display *display;
     struct wlr_backend *backend;
-    struct wlr_renderer *renderer;
-    struct wlr_allocator *allocator;
+    struct hikaru_renderer renderer;
     struct wlr_seat *seat;
     struct hikaru_config config;
     struct hikaru_processes processes;

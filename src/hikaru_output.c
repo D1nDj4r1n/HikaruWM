@@ -365,6 +365,18 @@ static void save_backend_state(struct wlr_output *output, struct wlr_output_stat
     }
 }
 
+/* A new mode begins with a picture, so this may be the first to notice a GPU
+ * that was reset while the screen was dark. The screen must not stay dark for
+ * that: the mode is tried again with a new renderer. */
+static bool test_state(struct hikaru_output_binding *binding, const struct wlr_output_state *state) {
+    struct hikaru_output_adapter *adapter = binding->adapter;
+    bool accepted = wlr_output_test_state(binding->output, state);
+    while (!accepted && adapter->renew_renderer != NULL && adapter->renew_renderer(adapter->renew_data)) {
+        accepted = wlr_output_test_state(binding->output, state);
+    }
+    return accepted;
+}
+
 static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
         struct wlr_output_configuration_v1 *config, bool commit) {
     if (adapter == NULL || config == NULL || adapter->failed) {
@@ -430,7 +442,7 @@ static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
     /* Numeric/Core validation of every head precedes all backend tests, and
      * all backend tests precede the first commit. Test never publishes Core. */
     for (size_t index = 0; index < count; ++index) {
-        if (!wlr_output_test_state(entries[index].binding->output, &entries[index].pending)) {
+        if (!test_state(entries[index].binding, &entries[index].pending)) {
             goto done;
         }
     }
@@ -513,7 +525,7 @@ static bool configure_backend(struct hikaru_output_binding *binding,
     struct wlr_output_state pending;
     wlr_output_state_init(&pending);
     const bool accepted = build_backend_state(binding, config, &pending) &&
-        wlr_output_test_state(binding->output, &pending) && wlr_output_commit_state(binding->output, &pending);
+        test_state(binding, &pending) && wlr_output_commit_state(binding->output, &pending);
     wlr_output_state_finish(&pending);
     return accepted;
 }
@@ -646,6 +658,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
     }
     if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
         binding->submitted_frames += 1;
+        binding->adapter->renderer_frames += 1;
         /* wlroots 0.20 keeps the previous direct-scanout flag private. A
          * committed client buffer that is not a swapchain slot is the public
          * equivalent of that successful scanout. */
@@ -814,8 +827,8 @@ static int handle_retry(void *data) {
 /* The backend refused a frame: the kernel is still busy with another one, the
  * GPU is waking up, a cable is being reseated. The session, and the work in
  * its programs, must not end for that. The scene keeps what was not shown, so
- * a later frame draws it; tries are 50 ms apart at first and 1.6 s at most. A
- * lost renderer does end the session (hikaru_runtime.c). */
+ * a later frame draws it; tries are 50 ms apart at first and 1.6 s at most.
+ * After a GPU reset this frame waits for the new renderer. */
 static void retry_frame(struct hikaru_output_binding *binding) {
     if (binding->refused_frames == 0) {
         fprintf(stderr, "Hikaru: output %s refused a frame; trying again\n", binding->output->name);
@@ -1233,6 +1246,32 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     wl_list_init(&adapter->new_output.link);
     wl_list_remove(&adapter->backend_destroy.link);
     wl_list_init(&adapter->backend_destroy.link);
+}
+
+bool hikaru_output_use_renderer(struct hikaru_output_adapter *adapter,
+        struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
+    struct hikaru_output_binding *binding;
+    adapter->allocator = allocator;
+    adapter->renderer = renderer;
+    adapter->renderer_changes += 1;
+    adapter->renderer_frames = 0;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        struct hikaru_box geometry;
+        /* The scene's part for an output is made for one renderer: with fences
+         * when that has them, and a frame would wait for those forever if the
+         * next has none. A new part also draws the whole output. */
+        wlr_scene_output_destroy(binding->scene_output);
+        binding->scene_output = wlr_output_init_render(binding->output, allocator, renderer) ?
+            wlr_scene_output_create(adapter->scene, binding->output) : NULL;
+        if (binding->scene_output == NULL) {
+            fail_adapter(adapter, "changing the renderer of an output");
+            return false;
+        }
+        if (hikaru_state_output_geometry(adapter->core, binding->output_id, &geometry)) {
+            wlr_scene_output_set_position(binding->scene_output, geometry.x, geometry.y);
+        }
+    }
+    return true;
 }
 
 bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled) {

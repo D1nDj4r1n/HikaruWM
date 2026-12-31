@@ -44,6 +44,8 @@ real locker, suspend/resume, or battery behavior.
   container that opens windows ([ADR 0031](docs/ADR/0031-WINDOWS-FROM-JAILS.md)),
   with a clipboard of its own and two keys that carry text across
   ([ADR 0032](docs/ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md))
+- A session that goes on when the driver resets the GPU
+  ([ADR 0033](docs/ADR/0033-A-GPU-THAT-IS-RESET.md))
 - A local Unix socket and the `hikaructl` client
 - Optional XWayland, compiled only when wlroots provides it
 

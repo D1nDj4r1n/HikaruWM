@@ -29,8 +29,11 @@ struct hikaru_lock_surface {
     struct wlr_session_lock_surface_v1 *lock_surface;
     struct wlr_scene_tree *tree;
     uint32_t configured_width, configured_height;
+    /* The configure that asks it to draw again, until it has. */
+    uint32_t redraw_serial;
     struct wl_list link;
     struct wl_listener map;
+    struct wl_listener commit;
     struct wl_listener destroy;
 };
 
@@ -51,9 +54,23 @@ static void configure_surface(struct hikaru_lock_surface *surface) {
     wlr_scene_node_set_position(&surface->tree->node, geometry.x, geometry.y);
     const uint32_t width = (uint32_t)geometry.width, height = (uint32_t)geometry.height;
     if (surface->configured_width != width || surface->configured_height != height) {
+        surface->redraw_serial = 0;
         wlr_session_lock_surface_v1_configure(surface->lock_surface, width, height);
         surface->configured_width = width;
         surface->configured_height = height;
+    }
+}
+
+/* As hikaru_shell_ask_redraw does for windows. The row that is missing for a
+ * moment shows what is behind every lock screen, and that is protected too. */
+void hikaru_lock_ask_redraw(struct hikaru_lock_adapter *adapter) {
+    struct hikaru_lock_surface *surface;
+    wl_list_for_each(surface, &adapter->surfaces, link) {
+        if (surface->lock_surface->surface->mapped && surface->redraw_serial == 0 && surface->configured_height > 1) {
+            surface->configured_height -= 1;
+            surface->redraw_serial = wlr_session_lock_surface_v1_configure(surface->lock_surface,
+                surface->configured_width, surface->configured_height);
+        }
     }
 }
 
@@ -253,10 +270,20 @@ static void handle_surface_map(struct wl_listener *listener, void *data) {
     hikaru_lock_reconcile(surface->adapter);
 }
 
+static void handle_surface_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_lock_surface *surface = wl_container_of(listener, surface, commit);
+    (void)data;
+    if (surface->redraw_serial != 0 &&
+        hikaru_shell_answered(surface->lock_surface->current.configure_serial, surface->redraw_serial)) {
+        configure_surface(surface);
+    }
+}
+
 static void handle_surface_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_lock_surface *surface = wl_container_of(listener, surface, destroy);
     (void)data;
     reset_listener(&surface->map);
+    reset_listener(&surface->commit);
     reset_listener(&surface->destroy);
     wl_list_remove(&surface->link);
     if (surface->tree != NULL) {
@@ -277,6 +304,7 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     surface->lock_surface = lock_surface;
     surface->tree = wlr_scene_subsurface_tree_create(adapter->tree, lock_surface->surface);
     wl_list_init(&surface->map.link);
+    wl_list_init(&surface->commit.link);
     wl_list_init(&surface->destroy.link);
     if (surface->tree == NULL) {
         free(surface);
@@ -284,8 +312,10 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
     }
     configure_surface(surface);
     surface->map.notify = handle_surface_map;
+    surface->commit.notify = handle_surface_commit;
     surface->destroy.notify = handle_surface_destroy;
     wl_signal_add(&lock_surface->surface->events.map, &surface->map);
+    wl_signal_add(&lock_surface->surface->events.commit, &surface->commit);
     wl_signal_add(&lock_surface->events.destroy, &surface->destroy);
     wl_list_insert(adapter->surfaces.prev, &surface->link);
     complete_lock(adapter);

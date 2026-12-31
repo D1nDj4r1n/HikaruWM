@@ -54,6 +54,14 @@ struct hikaru_output_adapter {
     uint64_t protection_generation;
     bool content_locked;
     bool failed;
+    /* How often the renderer was lost and replaced, and how many frames the
+     * one in use has shown. */
+    unsigned int renderer_changes;
+    uint64_t renderer_frames;
+    /* Replaces a renderer that was lost just now. False when it was not. NULL
+     * without a runtime (tests). */
+    bool (*renew_renderer)(void *data);
+    void *renew_data;
     struct wl_event_source *night_timer;
 };
 
@@ -90,6 +98,10 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
  * suspend takes every output away; they return to what they showed. session
  * may be NULL. */
 void hikaru_output_follow_session(struct hikaru_output_adapter *adapter, struct wlr_session *session);
+/* Draws every output with this from now on. The renderer before it was lost
+ * and may be destroyed then. */
+bool hikaru_output_use_renderer(struct hikaru_output_adapter *adapter,
+    struct wlr_allocator *allocator, struct wlr_renderer *renderer);
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter);
 /* Call after wl_display_destroy. Globals such as color-management keep a
  * destroy listener in the scene until the display destroys them, and wlroots

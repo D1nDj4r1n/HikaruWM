@@ -9,6 +9,7 @@
 #include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_ipc.h"
+#include "hikaru_renderer.h"
 #include "hikaru_xwayland.h"
 
 #include <signal.h>
@@ -20,8 +21,6 @@
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
@@ -46,8 +45,8 @@ struct hikaru_runtime {
     /* The seat (seatd, or logind), owned by the backend. NULL when the
      * backend opens no devices. */
     struct wlr_session *session;
-    struct wlr_renderer *renderer;
-    struct wlr_allocator *allocator;
+    struct hikaru_renderer renderer;
+    bool renderer_initialized;
     struct hikaru_output_adapter outputs;
     bool outputs_initialized;
     struct hikaru_shell_adapter shell;
@@ -68,7 +67,6 @@ struct hikaru_runtime {
     struct wl_event_source *interrupt;
     struct wl_event_source *terminate;
     struct wl_listener backend_destroy;
-    struct wl_listener renderer_lost;
     int exit_status;
 };
 
@@ -182,14 +180,6 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     }
 }
 
-static void handle_renderer_lost(struct wl_listener *listener, void *data) {
-    struct hikaru_runtime *runtime = wl_container_of(listener, runtime, renderer_lost);
-    (void)data;
-    fprintf(stderr, "Hikaru: renderer lost; recovery unavailable, terminating session\n");
-    runtime->exit_status = EXIT_FAILURE;
-    wl_display_terminate(runtime->display);
-}
-
 static void runtime_finish(struct hikaru_runtime *runtime) {
     runtime->phase = HIKARU_RUNTIME_STOPPING;
     if (runtime->display != NULL) {
@@ -234,12 +224,8 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     if (runtime->backend != NULL) {
         wlr_backend_destroy(runtime->backend);
     }
-    if (runtime->allocator != NULL) {
-        wlr_allocator_destroy(runtime->allocator);
-    }
-    if (runtime->renderer != NULL) {
-        wl_list_remove(&runtime->renderer_lost.link);
-        wlr_renderer_destroy(runtime->renderer);
+    if (runtime->renderer_initialized) {
+        hikaru_renderer_finish(&runtime->renderer);
     }
     if (runtime->display != NULL) {
         wl_display_destroy(runtime->display);
@@ -441,24 +427,13 @@ int main(int argc, char **argv) {
     wl_signal_add(&runtime.backend->events.destroy, &runtime.backend_destroy);
 
     failure = "creating renderer";
-    runtime.renderer = wlr_renderer_autocreate(runtime.backend);
-    if (runtime.renderer == NULL) {
-        goto fail;
-    }
-    runtime.renderer_lost.notify = handle_renderer_lost;
-    wl_signal_add(&runtime.renderer->events.lost, &runtime.renderer_lost);
-    failure = "initializing buffer protocols";
-    if (!wlr_renderer_init_wl_display(runtime.renderer, runtime.display)) {
-        goto fail;
-    }
-    failure = "creating buffer allocator";
-    runtime.allocator = wlr_allocator_autocreate(runtime.backend, runtime.renderer);
-    if (runtime.allocator == NULL) {
+    runtime.renderer_initialized = true;
+    if (!hikaru_renderer_init(&runtime.renderer, runtime.display, runtime.backend)) {
         goto fail;
     }
     failure = "initializing output adapter";
     if (!hikaru_output_adapter_init(&runtime.outputs, &runtime.core, runtime.display,
-            runtime.backend, runtime.allocator, runtime.renderer)) {
+            runtime.backend, runtime.renderer.allocator, runtime.renderer.renderer)) {
         goto fail;
     }
     runtime.outputs_initialized = true;
@@ -475,7 +450,7 @@ int main(int argc, char **argv) {
         goto fail;
     }
     failure = "creating surface globals";
-    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer);
+    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer.renderer);
     if (compositor == NULL ||
         wlr_subcompositor_create(runtime.display) == NULL) {
         goto fail;
@@ -517,6 +492,7 @@ int main(int argc, char **argv) {
     runtime.input_initialized = true;
     runtime.input.on_reload = runtime_reload_void;
     runtime.input.on_reload_data = &runtime;
+    hikaru_renderer_follow(&runtime.renderer, &runtime.shell, &runtime.input);
     if (runtime.session != NULL) {
         runtime.input.on_switch_vt = runtime_switch_vt;
         runtime.input.on_switch_vt_data = &runtime;
@@ -576,7 +552,7 @@ int main(int argc, char **argv) {
     printf("WAYLAND_DISPLAY=%s\n", socket_name);
     fflush(stdout);
     wl_display_run(runtime.display);
-    if (runtime.outputs.failed) {
+    if (runtime.outputs.failed || runtime.renderer.failed) {
         runtime.exit_status = EXIT_FAILURE;
     }
     runtime_finish(&runtime);

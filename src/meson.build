@@ -324,7 +324,7 @@ hikaru_ipc_dep = declare_dependency(
 )
 
 libinput_dep = dependency('libinput')
-hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
+hikaru_input = static_library('hikaru_input', 'hikaru_input.c', 'hikaru_renderer.c',
   cursor_shape_header, pointer_constraints_header, tablet_header,
   dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep, libinput_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,

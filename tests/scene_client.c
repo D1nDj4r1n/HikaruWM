@@ -76,11 +76,14 @@ struct client {
     int touch_events;
     int touch_cancels;
     bool has_pointer;
+    int pointer_visits;
     struct zwp_pointer_constraints_v1 *constraints;
     struct zwp_locked_pointer_v1 *held;
     bool holds_pointer;
     uint32_t enter_serial;
+    bool draws_sparingly;
     struct wl_surface *cursor;
+    int cursor_width, cursor_height, cursor_x, cursor_y;
     bool has_keyboard;
     int key_events;
     uint32_t button_serial;
@@ -135,8 +138,12 @@ struct window {
     int pending_width, pending_height;
     int given_width, given_height;
     int width, height;
+    int drawn_width, drawn_height;
+    bool due;
     struct wl_list link;
 };
+
+static void draw_due(struct client *client);
 
 static int64_t now_ms(void) {
     struct timespec now;
@@ -164,7 +171,9 @@ static bool turn(struct client *client) {
     } else {
         wl_display_cancel_read(client->display);
     }
-    return wl_display_dispatch_pending(client->display) >= 0;
+    const bool alive = wl_display_dispatch_pending(client->display) >= 0;
+    draw_due(client);
+    return alive;
 }
 
 static void sync_done(void *data, struct wl_callback *callback, uint32_t serial) {
@@ -246,10 +255,47 @@ static void fill(struct client *client, struct wl_surface *surface, int width, i
 
 /* ---- windows ---- */
 
+static int width_of(const struct window *window) {
+    return window->width > 0 ? window->width : window->given_width > 0 ? window->given_width : 200;
+}
+
+static int height_of(const struct window *window) {
+    return window->height > 0 ? window->height : window->given_height > 0 ? window->given_height : 150;
+}
+
 static void redraw(struct window *window) {
-    const int width = window->width > 0 ? window->width : window->given_width > 0 ? window->given_width : 200;
-    const int height = window->height > 0 ? window->height : window->given_height > 0 ? window->given_height : 150;
-    fill(window->client, window->surface, width, height, window->color);
+    window->drawn_width = width_of(window);
+    window->drawn_height = height_of(window);
+    fill(window->client, window->surface, window->drawn_width, window->drawn_height, window->color);
+}
+
+/* The window was given a size. */
+static void sized(struct window *window) {
+    window->configured = true;
+    if (window->client->draws_sparingly) {
+        window->due = true;
+    } else {
+        redraw(window);
+    }
+}
+
+static void draw_due(struct client *client) {
+    struct window *window;
+    wl_list_for_each(window, &client->windows, link) {
+        if (!window->due) {
+            continue;
+        }
+        window->due = false;
+        if (window->drawn_width != width_of(window) || window->drawn_height != height_of(window)) {
+            redraw(window);
+        } else {
+            wl_surface_commit(window->surface);
+        }
+    }
+}
+
+void client_draw_sparingly(struct client *client) {
+    client->draws_sparingly = true;
 }
 
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height,
@@ -275,8 +321,7 @@ static void surface_configure(void *data, struct xdg_surface *xdg, uint32_t seri
     xdg_surface_ack_configure(xdg, serial);
     window->given_width = window->pending_width;
     window->given_height = window->pending_height;
-    window->configured = true;
-    redraw(window);
+    sized(window);
 }
 
 static const struct xdg_surface_listener surface_listener = { .configure = surface_configure };
@@ -312,8 +357,7 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *layer, uin
     zwlr_layer_surface_v1_ack_configure(layer, serial);
     window->given_width = (int)width;
     window->given_height = (int)height;
-    window->configured = true;
-    redraw(window);
+    sized(window);
 }
 
 static void layer_closed(void *data, struct zwlr_layer_surface_v1 *layer) {
@@ -328,11 +372,13 @@ static const struct zwlr_layer_surface_v1_listener layer_listener = {
 struct window *window_panel(struct client *client, enum panel_kind kind, int height, uint32_t color) {
     struct window *window = new_surface(client, color);
     window->layer = zwlr_layer_shell_v1_get_layer_surface(client->layer_shell, window->surface, client->outputs[0],
-        kind == PANEL_NOTIFICATION ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "test");
+        kind == PANEL_NOTIFICATION ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY :
+        kind == PANEL_WALLPAPER ? ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND : ZWLR_LAYER_SHELL_V1_LAYER_TOP, "test");
     assert(zwlr_layer_surface_v1_add_listener(window->layer, &layer_listener, window) == 0);
     zwlr_layer_surface_v1_set_size(window->layer, 0, (uint32_t)height);
     zwlr_layer_surface_v1_set_anchor(window->layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
+        (kind == PANEL_WALLPAPER ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM : 0));
     zwlr_layer_surface_v1_set_exclusive_zone(window->layer, kind == PANEL_BAR ? height : -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(window->layer, kind == PANEL_MENU ? 1 : 0);
     wl_surface_commit(window->surface);
@@ -593,6 +639,10 @@ bool client_has_keyboard(const struct client *client) {
     return client->has_keyboard;
 }
 
+int client_pointer_visits(const struct client *client) {
+    return client->pointer_visits;
+}
+
 bool client_has_pointer(const struct client *client) {
     return client->has_pointer;
 }
@@ -601,10 +651,20 @@ int client_key_events(const struct client *client) {
     return client->key_events;
 }
 
+static void show_cursor(struct client *client) {
+    fill(client, client->cursor, client->cursor_width, client->cursor_height, 0xff00ffu);
+    wl_pointer_set_cursor(client->pointer, client->enter_serial, client->cursor, client->cursor_x, client->cursor_y);
+}
+
 static void pointer_enter(void *data, struct wl_pointer *pointer, uint32_t serial, struct wl_surface *surface,
         wl_fixed_t x, wl_fixed_t y) {
-    ((struct client *)data)->has_pointer = true;
-    ((struct client *)data)->enter_serial = serial;
+    struct client *client = data;
+    client->has_pointer = true;
+    client->pointer_visits += 1;
+    client->enter_serial = serial;
+    if (client->draws_sparingly && client->cursor != NULL) {
+        show_cursor(client);
+    }
     (void)pointer;
     (void)surface;
     (void)x;
@@ -1135,8 +1195,11 @@ void client_cursor(struct client *client, int width, int height, int hotspot_x, 
     if (client->cursor == NULL) {
         client->cursor = wl_compositor_create_surface(client->compositor);
     }
-    fill(client, client->cursor, width, height, 0xff00ffu);
-    wl_pointer_set_cursor(client->pointer, client->enter_serial, client->cursor, hotspot_x, hotspot_y);
+    client->cursor_width = width;
+    client->cursor_height = height;
+    client->cursor_x = hotspot_x;
+    client->cursor_y = hotspot_y;
+    show_cursor(client);
     assert(client_sync(client));
 }
 

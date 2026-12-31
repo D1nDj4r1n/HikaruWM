@@ -98,9 +98,10 @@ that "also knows" the focused view, it is wrong even when it compiles.
    them. The compositor does not start a shell.
 9. `wlr_backend_autocreate` picks DRM, a nested Wayland window, or
    headless, from the environment. The backend is infrastructure.
-10. The renderer and allocator are created from the backend. If either is
-    `NULL`, the function failed. In C, allocation and creation functions
-    signal failure with `NULL`, not by throwing.
+10. The renderer and allocator are created from the backend, in
+    `hikaru_renderer.c`, which also replaces them when the GPU is reset. If
+    either is `NULL`, the function failed. In C, allocation and creation
+    functions signal failure with `NULL`, not by throwing.
 11. `hikaru_output_adapter_init` listens for `new_output`. The config
     pointer is stored after init so a monitor that appears during
     `wlr_backend_start` can see profiles. Night light is armed here. It

@@ -1,4 +1,5 @@
 #include "scene_session.h"
+#include "software_gpu.h"
 
 #include <assert.h>
 #include "hikaru_evdev.h"
@@ -13,8 +14,6 @@
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/interfaces/wlr_touch.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/pixman.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_subcompositor.h>
@@ -48,7 +47,10 @@ void session_reload(struct session *session, const char *config) {
 void session_act(struct session *session, enum hikaru_action_type type, int target) {
     const struct hikaru_action action = { .type = type, .target_id = target };
     struct hikaru_change_set changes;
-    assert(hikaru_state_apply_action(&session->core, &action, &changes));
+    if (!hikaru_state_apply_action(&session->core, &action, &changes)) {
+        fprintf(stderr, "Core refused action %d with target %d\n", (int)type, target);
+        abort();
+    }
     hikaru_shell_reconcile(&session->shell, &changes);
 }
 
@@ -118,6 +120,11 @@ void session_start(struct session *session, const char *config, int width, int h
     memset(session, 0, sizeof(*session));
     /* As in hikaru_runtime.c. */
     signal(SIGPIPE, SIG_IGN);
+    if (getenv("HIKARU_TEST_GPU") != NULL) {
+        software_gpu_use();
+    } else {
+        assert(setenv("WLR_RENDERER", "pixman", 1) == 0);
+    }
     snprintf(session->directory, sizeof(session->directory), "/tmp/hikaru-scene-XXXXXX");
     assert(mkdtemp(session->directory) != NULL && setenv("XDG_RUNTIME_DIR", session->directory, 1) == 0);
     assert(setenv("XDG_STATE_HOME", session->directory, 1) == 0);
@@ -129,14 +136,19 @@ void session_start(struct session *session, const char *config, int width, int h
     struct wl_event_loop *loop = wl_display_get_event_loop(session->display);
     assert(hikaru_processes_init(&session->processes, loop));
     session->backend = wlr_headless_backend_create(loop);
-    session->renderer = wlr_pixman_renderer_create();
-    assert(session->backend != NULL && session->renderer != NULL &&
-        wlr_renderer_init_wl_display(session->renderer, session->display));
-    session->allocator = wlr_allocator_autocreate(session->backend, session->renderer);
-    assert(session->allocator != NULL);
+    assert(session->backend != NULL);
+    const bool renderer = hikaru_renderer_init(&session->renderer, session->display, session->backend);
+    if (software_gpu_used() && !(renderer && software_gpu_draws(session->renderer.renderer, session->renderer.allocator))) {
+        /* Not every Mesa can. CI says where it has to. */
+        fprintf(stderr, "skipped: Mesa does not draw with OpenGL here\n");
+        assert(getenv("HIKARU_TEST_GPU_REQUIRED") == NULL);
+        remove(session->directory);
+        exit(77);
+    }
+    assert(renderer);
     assert(hikaru_output_adapter_init(&session->outputs, &session->core, session->display, session->backend,
-        session->allocator, session->renderer));
-    struct wlr_compositor *compositor = wlr_compositor_create(session->display, 6, session->renderer);
+        session->renderer.allocator, session->renderer.renderer));
+    struct wlr_compositor *compositor = wlr_compositor_create(session->display, 6, session->renderer.renderer);
     session->seat = wlr_seat_create(session->display, "seat0");
     assert(compositor != NULL && session->seat != NULL && wlr_subcompositor_create(session->display) != NULL);
     assert(hikaru_shell_init(&session->shell, &session->core, session->display, compositor, session->seat,
@@ -146,6 +158,7 @@ void session_start(struct session *session, const char *config, int width, int h
     session->shell.lock = &session->lock;
     assert(hikaru_input_init(&session->input, &session->shell, session->backend, &session->config,
         &session->processes));
+    hikaru_renderer_follow(&session->renderer, &session->shell, &session->input);
     assert(wlr_backend_start(session->backend) &&
         wlr_headless_add_output(session->backend, (unsigned)width, (unsigned)height) != NULL);
     wlr_keyboard_init(&session->keyboard, &keyboard_impl, keyboard_impl.name);
@@ -189,8 +202,7 @@ void session_finish(struct session *session) {
     wlr_seat_destroy(session->seat);
     hikaru_output_adapter_finish(&session->outputs);
     wlr_backend_destroy(session->backend);
-    wlr_allocator_destroy(session->allocator);
-    wlr_renderer_destroy(session->renderer);
+    hikaru_renderer_finish(&session->renderer);
     wl_display_destroy(session->display);
     hikaru_output_adapter_destroy_scene(&session->outputs);
     assert(nftw(session->directory, remove_entry, 16, FTW_DEPTH | FTW_PHYS) == 0);
