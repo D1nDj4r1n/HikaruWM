@@ -20,11 +20,12 @@ CI runs these in VMs with the newest FreeBSD 14 and 15:
   jail running.
 
 A VM has no DRM device that FreeBSD drives, so the picture is headless there
-and drawn by the processor. Console switches with a real DRM device run in CI
-on Linux (vkms), and the session tests also run on the renderer for a GPU, with
-Mesa in the place of the card. **A GPU under drm-kmod, a real suspend, and a
-touchpad have not been run on FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the
-steps to record. Status stays NOT READY until then.
+and drawn by the processor. Two things run in CI only on Linux: console switches
+with a real DRM device (vkms), and the renderer for a GPU, with Mesa in the place
+of the card. FreeBSD's Mesa cannot do that without one, so those tests are skipped
+here. **A GPU under drm-kmod, a real suspend, and a touchpad have not been run on
+FreeBSD.** [HARDWARE.md](HARDWARE.md) lists the steps to record. Status stays NOT
+READY until then.
 
 ## Set up
 

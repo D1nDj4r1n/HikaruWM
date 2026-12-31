@@ -78,7 +78,8 @@ a second monitor, a menu, the cursor, the lock screen, a dark monitor, and a GPU
 that never comes back. `tests/test_gpu_session.sh` does it to `hikaru` itself.
 
 The session tests now run a second time with that renderer. They found no
-difference. Before, no test had ever used it.
+difference. Before, no test had ever used it. All of this runs on Linux: Mesa on
+FreeBSD does not draw into plain memory, and the tests are skipped there.
 
 A real reset on real hardware remains to be seen ([HARDWARE.md](../RUN/HARDWARE.md)).
 
