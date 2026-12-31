@@ -68,6 +68,10 @@ tool pkg <<'EOF'
 #!/bin/sh
 fact packages
 EOF
+tool dmesg <<'EOF'
+#!/bin/sh
+fact messages
+EOF
 tool id <<'EOF'
 #!/bin/sh
 case $1 in -u) fact uid ;; -Gn) fact groups ;; *) echo somebody ;; esac
@@ -158,10 +162,34 @@ only() {
     says "^MISSING .*$1"
 }
 rm "$HIKARU_CHECK_ROOT/dev/dri/card0"
-echo "drm-612-kmod-6.12" > "$HIKARU_TEST_FACTS/packages"
+echo "drm-612-kmod-6.12.110.1502000_4" > "$HIKARU_TEST_FACTS/packages"
+echo 1502000 > "$HIKARU_TEST_FACTS/sysctl.kern.osreldate"
 run
 only "no DRM driver is loaded"
-says "installed drivers: drm-612-kmod-6.12"
+says "installed drivers: drm-612-kmod-6.12.110.1502000_4"
+silent "take the kernel down"
+# A driver that would take the kernel down is not one to load.
+printf 'drm-612-kmod-6.12.110.1501000_4\ndrm-kmod-20261208\n' > "$HIKARU_TEST_FACTS/packages"
+run
+says "installed drivers: drm-612-kmod-6.12.110.1501000_4 drm-kmod-20261208"
+[ "$status" = 1 ] || fail "a driver for another release passed"
+says "drm-612-kmod-6.12.110.1501000_4 is for release 1501000 and this kernel is 1502000"
+says "pkg install -f -r FreeBSD-ports-kmods drm-612-kmod$"
+echo "drm-515-kmod-5.15.160.1404000_11" > "$HIKARU_TEST_FACTS/packages"
+echo 1405000 > "$HIKARU_TEST_FACTS/sysctl.kern.osreldate"
+run
+says "pkg install -f -r FreeBSD-kmods drm-515-kmod$"
+# One that is loaded already has not, but the next start may be another story.
+: > "$HIKARU_CHECK_ROOT/dev/dri/card0"
+run
+[ "$status" = 0 ] || fail "a driver that works counts as missing"
+says "^NOTE     drm-515-kmod-5.15.160.1404000_11 is for release 1404000"
+silent "GPU hung"
+printf 'drmn0: [drm] GPU HANG: ecode 9:1:85dffffb, in secretprogram [4711]\nother\n' > "$HIKARU_TEST_FACTS/messages"
+run
+says "times the GPU hung since the start: 1 "
+silent "secretprogram"
+rm "$HIKARU_TEST_FACTS/messages" "$HIKARU_TEST_FACTS/packages" "$HIKARU_CHECK_ROOT/dev/dri/card0"
 complete_machine
 echo "somebody wheel" > "$HIKARU_TEST_FACTS/groups"
 run

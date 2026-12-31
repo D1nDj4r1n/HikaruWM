@@ -61,6 +61,20 @@ pciconf -lv 2>/dev/null | awk '
         vendor = substr($0, RSTART, RLENGTH); match($0, /device=0x[0-9a-f]+/)
         print "         " name[1] " " vendor " " substr($0, RSTART, RLENGTH) } }
     gpu && /^ +(vendor|device) +=/ { sub(/^ +/, ""); print "           " $0 }'
+# A kernel module is built for one release, and its package says for which:
+# drm-612-kmod-6.12.110.1502000_4. In another it may not load, or take the
+# kernel down, as the package itself warns.
+drivers=$(pkg query -x '%n-%v' '^(nvidia-)?drm-.*kmod' 2>/dev/null | tr '\n' ' ')
+kernel=$(setting kern.osreldate)
+foreign=
+for driver in $drivers; do
+    built_for=$(printf '%s\n' "$driver" | sed -n 's/.*\.\([0-9]\{7\}\)\(_[0-9]*\)*$/\1/p')
+    if [ -n "$built_for" ] && [ -n "$kernel" ] && [ "$built_for" != "$kernel" ]; then
+        foreign="$driver is for release $built_for and this kernel is $kernel"
+        case $kernel in 14*) modules=FreeBSD-kmods ;; *) modules=FreeBSD-ports-kmods ;; esac
+        remedy="the right one: pkg install -f -r $modules ${driver%-*}"
+    fi
+done
 cards=
 for card in "$root"/dev/dri/card*; do
     [ -e "$card" ] && cards="$cards ${card#"$root"}"
@@ -68,10 +82,22 @@ done
 if [ -n "$cards" ]; then
     driver=$(setting hw.dri.0.name | cut -d' ' -f1)
     ok "a DRM driver is attached${driver:+ ($driver)}:$cards"
+    if [ -n "$foreign" ]; then
+        note "$foreign; $remedy"
+    fi
+    hangs=$(dmesg 2>/dev/null | grep -c "GPU HANG")
+    if [ "$hangs" -gt 0 ]; then
+        note "times the GPU hung since the start: $hangs (dmesg: GPU HANG). Hikaru goes on after"
+        also "that; if it happens often, see the graphics driver in docs/RUN/FREEBSD.md"
+    fi
 else
     lacks "no /dev/dri/card*: no DRM driver is loaded for the GPU above"
-    drm=$(pkg query -x '%n-%v' '^(nvidia-)?drm-.*kmod' 2>/dev/null | tr '\n' ' ')
-    also "installed drivers: ${drm:-none (pkg install drm-kmod; for NVIDIA nvidia-drm-kmod)}"
+    also "installed drivers: ${drivers:-none (pkg install drm-kmod; for NVIDIA nvidia-drm-kmod)}"
+    if [ -n "$foreign" ]; then
+        lacks "a driver for this release. Do not load this one, it can take the kernel down:"
+        also "$foreign"
+        also "$remedy"
+    fi
     also "kld_list in rc.conf: $(sysrc -n kld_list 2>/dev/null || echo not set)"
     also "The driver's module goes into kld_list (sysrc kld_list+=NAME): i915kms for Intel"
     also "from HD 3000 on, amdgpu for AMD from HD 7000 on, radeonkms for older AMD,"
