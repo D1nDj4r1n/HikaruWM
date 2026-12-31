@@ -501,7 +501,8 @@ night-light-temperature 4000
 ```
 
 Lower numbers are warmer (more orange). Outside those hours the screens are
-normal.
+normal. Screenshots always have the true colours: the monitor's output is warmed,
+and not the picture.
 
 ### 7.14 Focus follows the mouse
 

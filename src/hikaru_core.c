@@ -1414,7 +1414,7 @@ int hikaru_effective_gamma_temperature(const struct hikaru_state *state, int min
     if (hikaru_night_light_active(state->night_light_from, state->night_light_to, minute_of_day)) {
         return state->night_light_temperature;
     }
-    return 6500;
+    return HIKARU_NEUTRAL_TEMPERATURE;
 }
 
 int hikaru_night_light_delay_ms(const struct hikaru_state *state, int minute_of_day, int second) {

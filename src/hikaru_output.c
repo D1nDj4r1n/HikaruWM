@@ -656,6 +656,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
         binding->protected_pending = false;
         binding->protected_presented = false;
     }
+    if (event->state->committed & WLR_OUTPUT_STATE_ENABLED) {
+        /* It may have another table now. */
+        binding->temperature = 0;
+    }
     if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
         binding->submitted_frames += 1;
         binding->adapter->renderer_frames += 1;
@@ -755,66 +759,80 @@ void hikaru_output_arm_night_light(struct hikaru_output_adapter *adapter) {
     }
 }
 
-static struct wlr_color_transform *temperature_transform(struct hikaru_output_adapter *adapter,
-        struct wlr_output *output) {
+/* The color temperature that the outputs are to have now. */
+static int wanted_temperature(const struct hikaru_output_adapter *adapter) {
     int second = 0;
     const int temperature = hikaru_effective_gamma_temperature(adapter->core,
         local_minute_and_second(&second));
-    if (temperature == 0 || temperature == 6500) {
-        if (adapter->gamma_transform != NULL) {
-            wlr_color_transform_unref(adapter->gamma_transform);
-            adapter->gamma_transform = NULL;
+    return temperature == 0 ? HIKARU_NEUTRAL_TEMPERATURE : temperature;
+}
+
+/* The display has a table that says how bright each value of a color is, as
+ * every GPU has one. Changing that is all it takes: nothing is drawn for it,
+ * and a picture of the screen keeps the true colors. The renderers cannot do
+ * it, except with Vulkan, and ignore the wish without a word. A program that
+ * has the table (wlsunset) comes first. */
+static bool temperature_changes(struct hikaru_output_binding *binding) {
+    struct wlr_output *output = binding->output;
+    struct wlr_gamma_control_manager_v1 *programs = binding->adapter->gamma;
+    if (wlr_output_get_gamma_size(output) < 2 || output->image_description != NULL) {
+        return false;
+    }
+    if (programs != NULL && wlr_gamma_control_manager_v1_get_control(programs, output) != NULL) {
+        binding->temperature = 0;
+        return false;
+    }
+    return binding->temperature != wanted_temperature(binding->adapter);
+}
+
+/* Adds the table for this temperature to a frame. */
+static void set_temperature(struct hikaru_output_binding *binding, struct wlr_output_state *state,
+        int temperature) {
+    struct wlr_color_transform *table = NULL;
+    if (temperature != HIKARU_NEUTRAL_TEMPERATURE) {
+        const size_t size = wlr_output_get_gamma_size(binding->output);
+        uint16_t *red = calloc(size, 3 * sizeof(*red));
+        if (red != NULL && hikaru_gamma_ramp(red, red + size, red + 2 * size, size, temperature)) {
+            table = wlr_color_transform_init_lut_3x1d(size, red, red + size, red + 2 * size);
         }
-        return NULL;
-    }
-    if (adapter->gamma != NULL &&
-        wlr_gamma_control_manager_v1_get_control(adapter->gamma, output) != NULL) {
-        return NULL;
-    }
-    if (adapter->gamma_transform != NULL && adapter->gamma_transform_temperature != temperature) {
-        wlr_color_transform_unref(adapter->gamma_transform);
-        adapter->gamma_transform = NULL;
-    }
-    if (adapter->gamma_transform == NULL) {
-        uint16_t red[256];
-        uint16_t green[256];
-        uint16_t blue[256];
-        if (!hikaru_gamma_ramp(red, green, blue, 256, temperature)) {
-            return NULL;
+        free(red);
+        if (table == NULL) {
+            return;
         }
-        adapter->gamma_transform = wlr_color_transform_init_lut_3x1d(256, red, green, blue);
-        adapter->gamma_transform_temperature = temperature;
     }
-    return adapter->gamma_transform;
+    wlr_output_state_set_color_transform(state, table);
+    wlr_color_transform_unref(table);
+    if (!wlr_output_test_state(binding->output, state)) {
+        fprintf(stderr, "Hikaru: output %s does not take a color temperature\n", binding->output->name);
+        state->committed &= ~(uint32_t)WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+    }
 }
 
 static bool commit_scene_frame(struct hikaru_output_binding *binding) {
     const bool tearing = hikaru_tearing_wanted(binding->adapter->core, binding->output_id);
-    struct wlr_color_transform *transform = temperature_transform(binding->adapter, binding->output);
-    if (transform != NULL && binding->output->image_description != NULL) {
-        transform = NULL;
-    }
-    if (!tearing && transform == NULL) {
+    const bool recolor = temperature_changes(binding);
+    if (!tearing && !recolor) {
         return wlr_scene_output_commit(binding->scene_output, NULL);
     }
+    const int temperature = wanted_temperature(binding->adapter);
     struct wlr_output_state state;
-    struct wlr_scene_output_state_options options = {0};
-    bool committed;
     wlr_output_state_init(&state);
-    options.color_transform = transform;
-    if (!wlr_scene_output_build_state(binding->scene_output, &state, &options)) {
-        wlr_output_state_finish(&state);
-        return wlr_scene_output_commit(binding->scene_output, NULL);
-    }
-    if (tearing) {
-        state.tearing_page_flip = true;
-    }
-    committed = wlr_output_commit_state(binding->output, &state);
-    if (!committed && tearing) {
-        state.tearing_page_flip = false;
+    bool committed = wlr_scene_output_build_state(binding->scene_output, &state, NULL);
+    if (committed) {
+        if (recolor) {
+            set_temperature(binding, &state, temperature);
+        }
+        state.tearing_page_flip = tearing;
         committed = wlr_output_commit_state(binding->output, &state);
+        if (!committed && tearing) {
+            state.tearing_page_flip = false;
+            committed = wlr_output_commit_state(binding->output, &state);
+        }
     }
     wlr_output_state_finish(&state);
+    if (committed && recolor) {
+        binding->temperature = temperature;
+    }
     return committed;
 }
 
@@ -1400,10 +1418,6 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
     if (adapter->night_timer != NULL) {
         wl_event_source_remove(adapter->night_timer);
         adapter->night_timer = NULL;
-    }
-    if (adapter->gamma_transform != NULL) {
-        wlr_color_transform_unref(adapter->gamma_transform);
-        adapter->gamma_transform = NULL;
     }
     wl_list_remove(&adapter->new_output.link);
     wl_list_init(&adapter->new_output.link);

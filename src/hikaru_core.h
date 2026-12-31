@@ -738,6 +738,7 @@ uint32_t hikaru_pointer_resize_edges(const struct hikaru_box *geometry,
 enum hikaru_gesture_direction hikaru_gesture_direction(double dx, double dy);
 struct hikaru_box hikaru_lerp_box(struct hikaru_box from, struct hikaru_box to,
     int elapsed_ms, int duration_ms);
+#define HIKARU_NEUTRAL_TEMPERATURE 6500
 /* Writes a color-temperature ramp. 6500 is near identity. 1000 is red. */
 bool hikaru_gamma_ramp(uint16_t *red, uint16_t *green, uint16_t *blue,
     size_t size, int temperature);

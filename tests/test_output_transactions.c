@@ -7,13 +7,17 @@
 #include <string.h>
 #include <unistd.h>
 #include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/allocator.h>
+#include <wlr/render/color.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_scene.h>
 
 static bool frame_commit(struct wlr_scene_output *output, const struct wlr_scene_output_state_options *options);
+static struct wlr_color_transform *record_table(size_t entries, const uint16_t *red, const uint16_t *green,
+    const uint16_t *blue);
 static bool backend_test(struct wlr_output *output, const struct wlr_output_state *state);
 static bool backend_commit(struct wlr_output *output, const struct wlr_output_state *state);
 static void reply_success(struct wlr_output_configuration_v1 *config);
@@ -22,12 +26,14 @@ static void reply_failure(struct wlr_output_configuration_v1 *config);
 #define wlr_output_test_state backend_test
 #define wlr_output_commit_state backend_commit
 #define wlr_scene_output_commit frame_commit
+#define wlr_color_transform_init_lut_3x1d record_table
 #define wlr_output_configuration_v1_send_succeeded reply_success
 #define wlr_output_configuration_v1_send_failed reply_failure
 #include "../src/hikaru_output.c"
 #undef wlr_output_test_state
 #undef wlr_output_commit_state
 #undef wlr_scene_output_commit
+#undef wlr_color_transform_init_lut_3x1d
 #undef wlr_output_configuration_v1_send_succeeded
 #undef wlr_output_configuration_v1_send_failed
 
@@ -107,6 +113,145 @@ static void test_refused_frames(struct hikaru_output_adapter *adapter, struct wl
     frames.refuse = 0;
     for (int pass = 0; pass < 12; ++pass) assert(wl_event_loop_dispatch(loop, 10) >= 0);
     assert(!adapter->failed);
+}
+
+/* A display with a table of colors, as a real one has and a headless one not. */
+static struct {
+    const struct wlr_output_impl *plain;
+    struct wlr_output_impl impl;
+    bool refuses;
+    /* The frames that brought a table, or took it away. */
+    int given, removed;
+    /* What the last one does to the brightest value. */
+    size_t entries;
+    uint16_t red, green, blue;
+} display_table;
+
+static struct wlr_color_transform *record_table(size_t entries, const uint16_t *red, const uint16_t *green,
+        const uint16_t *blue) {
+    display_table.entries = entries;
+    display_table.red = red[entries - 1];
+    display_table.green = green[entries - 1];
+    display_table.blue = blue[entries - 1];
+    assert(red[0] == 0 && green[0] == 0 && blue[0] == 0);
+    return wlr_color_transform_init_lut_3x1d(entries, red, green, blue);
+}
+
+static size_t table_size(struct wlr_output *output) {
+    (void)output;
+    return 1024;
+}
+
+/* The headless output does the rest, and checks that it is one. */
+static bool do_plain(struct wlr_output *output, const struct wlr_output_state *state,
+        bool (*request)(struct wlr_output *output, const struct wlr_output_state *state)) {
+    struct wlr_output_state plain = *state;
+    plain.committed &= ~(uint32_t)WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+    output->impl = display_table.plain;
+    const bool done = request(output, &plain);
+    output->impl = &display_table.impl;
+    return done;
+}
+
+static bool table_test(struct wlr_output *output, const struct wlr_output_state *state) {
+    return !((state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0 && display_table.refuses) &&
+        do_plain(output, state, display_table.plain->test);
+}
+
+static bool table_commit(struct wlr_output *output, const struct wlr_output_state *state) {
+    assert((state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) == 0 || !display_table.refuses);
+    if (!do_plain(output, state, display_table.plain->commit)) {
+        return false;
+    }
+    if ((state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0) {
+        *(state->color_transform != NULL ? &display_table.given : &display_table.removed) += 1;
+    }
+    return true;
+}
+
+static void turns(struct wl_display *display, int count) {
+    for (int turn = 0; turn < count; ++turn) {
+        assert(wl_event_loop_dispatch(wl_display_get_event_loop(display), 5) >= 0);
+    }
+}
+
+/* gamma-temperature and night-light reach the display: once, without a change
+ * on the screen, again after it was off, and not when it cannot. */
+static void test_temperature(struct hikaru_output_adapter *adapter, struct wl_display *display,
+        struct wlr_output *output) {
+    struct hikaru_output_binding *binding = hikaru_output_binding_from_wlr(adapter, output);
+    display_table.plain = output->impl;
+    display_table.impl = *output->impl;
+    display_table.impl.get_gamma_size = table_size;
+    display_table.impl.test = table_test;
+    display_table.impl.commit = table_commit;
+    output->impl = &display_table.impl;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 0 && binding->temperature == HIKARU_NEUTRAL_TEMPERATURE);
+    adapter->core->gamma_temperature = 3000;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 1 && display_table.entries == 1024);
+    assert(display_table.red == UINT16_MAX && display_table.green < 50000 &&
+        display_table.blue < display_table.green && display_table.blue > 0);
+    /* Every frame after it has the table already. */
+    const uint64_t shown = binding->submitted_frames;
+    output->needs_frame = true;
+    wlr_output_schedule_frame(output);
+    turns(display, 10);
+    assert(binding->submitted_frames > shown && display_table.given == 1 && display_table.removed == 0);
+    /* Off and on: it may have another table then. */
+    assert(hikaru_output_set_power(adapter, binding->output_id, false));
+    turns(display, 5);
+    assert(hikaru_output_set_power(adapter, binding->output_id, true));
+    turns(display, 10);
+    assert(display_table.given == 2);
+    adapter->core->gamma_temperature = 0;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 2 && display_table.removed == 1);
+    /* A program that has the table keeps it, and what the configuration says
+     * comes back after it. */
+    adapter->core->gamma_temperature = 3000;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 3);
+    adapter->gamma = wlr_gamma_control_manager_v1_create(display);
+    assert(adapter->gamma != NULL);
+    wlr_scene_set_gamma_control_manager_v1(adapter->scene, adapter->gamma);
+    uint16_t steps[6] = { 0, UINT16_MAX, 0, UINT16_MAX, 0, UINT16_MAX / 2 };
+    struct wlr_gamma_control_v1 program = { .output = output, .manager = adapter->gamma, .table = steps, .ramp_size = 2 };
+    wl_list_insert(&adapter->gamma->controls, &program.link);
+    struct wlr_gamma_control_manager_v1_set_gamma_event event = { .output = output, .control = &program };
+    wl_signal_emit_mutable(&adapter->gamma->events.set_gamma, &event);
+    turns(display, 10);
+    assert(display_table.given == 4);
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 4);
+    wl_list_remove(&program.link);
+    event.control = NULL;
+    wl_signal_emit_mutable(&adapter->gamma->events.set_gamma, &event);
+    turns(display, 10);
+    assert(display_table.given == 5 && display_table.entries == 1024 && display_table.removed == 1);
+    adapter->core->gamma_temperature = 0;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(display_table.given == 5 && display_table.removed == 2);
+    /* A display that does not take it still shows its frames, and is asked once. */
+    display_table.refuses = true;
+    adapter->core->gamma_temperature = 3000;
+    const uint64_t before = binding->submitted_frames;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    assert(binding->submitted_frames == before + 1 && display_table.given == 5 && !adapter->failed);
+    display_table.refuses = false;
+    adapter->core->gamma_temperature = 0;
+    schedule_output_frames(adapter);
+    turns(display, 10);
+    output->impl = display_table.plain;
+    turns(display, 10);
 }
 
 static void observe_layout(struct wl_listener *listener, void *data) {
@@ -213,6 +358,7 @@ int main(void) {
     struct wlr_output *second = wlr_headless_add_output(backend, 1024, 768);
     assert(first != NULL && second != NULL && core.output_count == 2);
     test_refused_frames(&adapter, display, first);
+    test_temperature(&adapter, display, first);
     /* Profile lookup and staging must use the real configuration library. */
     struct hikaru_config profiles = {0};
     profiles.output_profile_count = 1;
