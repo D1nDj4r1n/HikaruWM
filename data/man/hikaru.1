@@ -25,6 +25,9 @@ On a virtual terminal it needs access to the DRM and input devices,
 normally through
 .BR seatd (1)
 or systemd-logind.
+Ctrl+Alt+F1 to F12 then switch to another virtual terminal, also while the
+session is locked; the configuration cannot bind them to anything else.
+Every monitor shows what it showed before when the session returns.
 When ready it prints
 .BI WAYLAND_DISPLAY= name
 on standard output.
@@ -48,6 +51,10 @@ Errors name the file and line and exit with status 1.
 Programs named by the file that are not on
 .B PATH
 are reported as warnings.
+With
+.B idle\-lock
+set it says when the session locks, and always which programs may copy the
+screen.
 Without a file, the search described in
 .BR hikaru.conf (5)
 is used.
@@ -134,8 +141,14 @@ Show or hide the focused group, focus the next group.
 .B Super+u
 Focus the most recent urgent window.
 .TP
+.BR Super+Ctrl+c ", " Super+Ctrl+v
+Take the text that was copied in this window, and give it to the clipboard of
+this window: from one
+.B jail
+to another, or from and to this system.
+.TP
 .B Super+Shift+m
-Start the locker.
+Lock the session.
 .TP
 .B Super+Shift+Escape
 Stop the compositor.
@@ -161,6 +174,11 @@ Such launches also receive an
 .B XDG_ACTIVATION_TOKEN
 so a program that opens the window from an already running process can
 take the keyboard as well.
+The window of
+.BR wl\-copy (1)
+and
+.BR wl\-paste (1)
+has it for a moment.
 Any other new window is marked urgent and the keyboard stays where it is.
 .SH SESSION LOCK
 .B hikaru
@@ -168,13 +186,23 @@ implements
 .IR ext\-session\-lock\-v1 .
 The
 .B lock
-action starts the configured locker, by default
+action,
+.BR "hikaructl lock" ,
+a coming suspend, and
+.B idle\-lock
+in
+.BR hikaru.conf (5)
+lock the session at once.
+Ordinary windows then receive no input and are not shown.
+.B hikaru
+starts the configured locker to ask for the password, by default
 .BR hikaru\-lock ,
 which runs
 .BR waylock (1).
-While locked, ordinary windows receive no input and are not shown.
-If the locker dies, the session stays locked and blank until another
-locker connects.
+If the locker dies, the session stays locked and the locker is started
+again, after at most 30 seconds.
+While the session is locked no other program may take over.
+A session whose locker is not installed does not lock; the log says so.
 .SH ENVIRONMENT
 .TP
 .B XDG_RUNTIME_DIR

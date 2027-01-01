@@ -60,6 +60,10 @@ static void test_defaults_and_parse(void) {
     assert(config.night_light_temperature == 4000);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_R, &action));
     assert(action.type == HIKARU_ACTION_MODE && action.target_id == HIKARU_MODE_MOVE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_c, &action));
+    assert(action.type == HIKARU_ACTION_CLIPBOARD_TAKE);
+    assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 2), XKB_KEY_v, &action));
+    assert(action.type == HIKARU_ACTION_CLIPBOARD_GIVE);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_m, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
@@ -572,17 +576,25 @@ static void test_sample_configuration(const char *path) {
     assert(config.layout == HIKARU_LAYOUT_GRID);
     assert(config.appearance.border_px == 2);
     assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
-    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
-        config.appearance.background.b == 0x2e);
-    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
-        config.appearance.focused.b == 0xfa);
-    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
-        config.appearance.inactive.b == 0x70);
-    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
-        config.appearance.unfocused.b == 0x44);
-    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
-        config.appearance.urgent.b == 0xa8);
-    assert(strcmp(config.cursor_theme, "catppuccin-mocha") == 0 && config.cursor_size == 24);
+    /* Hikaru noir (ADR 0026), the same as the compiled defaults. */
+    struct hikaru_config defaults;
+    hikaru_config_defaults(&defaults);
+    assert(config.appearance.background.r == 0x0b && config.appearance.background.g == 0x0b &&
+        config.appearance.background.b == 0x0c);
+    assert(config.appearance.focused.r == 0xf1 && config.appearance.focused.g == 0xee &&
+        config.appearance.focused.b == 0xe8);
+    assert(config.appearance.inactive.r == 0x3a && config.appearance.inactive.g == 0x3a &&
+        config.appearance.inactive.b == 0x3e);
+    assert(config.appearance.unfocused.r == 0x2c && config.appearance.unfocused.g == 0x2c &&
+        config.appearance.unfocused.b == 0x30);
+    assert(config.appearance.urgent.r == 0xe0 && config.appearance.urgent.g == 0x28 &&
+        config.appearance.urgent.b == 0x3c);
+    assert(memcmp(&config.appearance.background, &defaults.appearance.background, sizeof(struct hikaru_color)) == 0);
+    assert(memcmp(&config.appearance.focused, &defaults.appearance.focused, sizeof(struct hikaru_color)) == 0);
+    assert(memcmp(&config.appearance.inactive, &defaults.appearance.inactive, sizeof(struct hikaru_color)) == 0);
+    assert(memcmp(&config.appearance.unfocused, &defaults.appearance.unfocused, sizeof(struct hikaru_color)) == 0);
+    assert(memcmp(&config.appearance.urgent, &defaults.appearance.urgent, sizeof(struct hikaru_color)) == 0);
+    assert(strcmp(config.cursor_theme, "Adwaita") == 0 && config.cursor_size == 24);
     assert(config.tap_to_click && config.natural_scroll && config.disable_while_typing && config.middle_emulation);
     assert(hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_Return, &action));
     assert(action.type == HIKARU_ACTION_TERMINAL);
@@ -604,6 +616,10 @@ static void test_sample_configuration(const char *path) {
     assert(hikaru_config_resolve_binding(&config, (1u << 6) | (1u << 0), XKB_KEY_M, &action));
     assert(action.type == HIKARU_ACTION_LOCKER);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
+    /* Stasis locks there, and it hears of films that Hikaru does not. */
+    assert(config.idle_lock == 0);
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS && config.commands[2].capture);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0 && !config.commands[1].capture);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));
     assert(action.type == HIKARU_ACTION_EXEC && action.target_id == 3);
@@ -826,6 +842,93 @@ static void test_session_gaps(void) {
     assert(!hikaru_config_parse(&config, "animation-ms 1001\n"));
     assert(!hikaru_config_parse(&config, "blur gaussian\n"));
     assert(!hikaru_config_parse(&config, "gamma-temperature 500\n"));
+    /* Jails, guests, and containers, each with the color of its frame. */
+    assert(hikaru_config_parse(&config, "") && config.jail_count == 0);
+    assert(hikaru_config_parse(&config, "jail browser #5f87af\njail bank.2 #AF875F\n") && config.jail_count == 2);
+    assert(strcmp(config.jails[0].name, "browser") == 0 && config.jails[0].color.g == 0x87);
+    assert(strcmp(config.jails[1].name, "bank.2") == 0 && config.jails[1].color.r == 0xaf);
+    /* The last line for a name counts. */
+    assert(hikaru_config_parse(&config, "jail browser #5f87af\njail browser #000001\n"));
+    assert(config.jail_count == 1 && config.jails[0].color.b == 1);
+    /* The name is also that of a directory. */
+    const char *bad_jails[] = { "jail\n", "jail browser\n", "jail browser blue\n", "jail browser #5f87af 4\n",
+        "jail ../up #5f87af\n", "jail a/b #5f87af\n", "jail .hidden #5f87af\n", "jail -x #5f87af\n",
+        "jail unknown #5f87af\n", "jail a-name-of-thirty-two-characters- #5f87af\n" };
+    for (size_t index = 0; index < sizeof(bad_jails) / sizeof(bad_jails[0]); ++index) {
+        assert(!hikaru_config_parse(&config, bad_jails[index]));
+    }
+    {
+        char many[HIKARU_MAX_JAILS * 24 + 32] = "";
+        for (int index = 0; index < HIKARU_MAX_JAILS; ++index) {
+            snprintf(many + strlen(many), sizeof(many) - strlen(many), "jail j%d #010203\n", index);
+        }
+        assert(hikaru_config_parse(&config, many) && config.jail_count == HIKARU_MAX_JAILS);
+        hikaru_state jail_state;
+        hikaru_state_init(&jail_state);
+        assert(hikaru_config_apply_state(&config, &jail_state) && jail_state.jail_count == HIKARU_MAX_JAILS);
+        assert(strcmp(jail_state.jails[3].name, "j3") == 0 && jail_state.jails[3].color.g == 2);
+        strcat(many, "jail more #010203\n");
+        assert(!hikaru_config_parse(&config, many));
+        assert(hikaru_config_parse(&config, "") && hikaru_config_apply_state(&config, &jail_state));
+        assert(jail_state.jail_count == 0);
+    }
+    /* Who may copy the screen: every program unless said otherwise. */
+    assert(hikaru_config_parse(&config, "") && config.capture == HIKARU_CAPTURE_ANY);
+    assert(hikaru_config_parse(&config, "capture off\n") && config.capture == HIKARU_CAPTURE_OFF);
+    assert(hikaru_config_parse(&config, "capture screenshot\n") && config.capture == HIKARU_CAPTURE_COMMANDS);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(config.commands[index].capture == (strcmp(config.commands[index].name, "screenshot") == 0));
+    }
+    /* The order of the lines does not matter, and the last capture counts. */
+    assert(hikaru_config_parse(&config,
+        "capture any\ncapture record  shot\nexec shot grim\nexec record wf-recorder -f film\nexec shot grim -t jpeg\n"));
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(config.commands[index].capture == (strcmp(config.commands[index].name, "shot") == 0 ||
+            strcmp(config.commands[index].name, "record") == 0));
+    }
+    assert(hikaru_config_parse(&config, "capture screenshot\ncapture any\n") && config.capture == HIKARU_CAPTURE_ANY);
+    for (int index = 0; index < config.command_count; ++index) {
+        assert(!config.commands[index].capture);
+    }
+    assert(!hikaru_config_parse(&config, "capture\n"));
+    assert(!hikaru_config_parse(&config, "capture recorder\n") && strstr(config.error, "recorder") != NULL);
+    assert(!hikaru_config_parse(&config, "capture screenshot any\n"));
+    assert(!hikaru_config_parse(&config, "capture off screenshot\n"));
+    {
+        hikaru_state capture_state;
+        hikaru_state_init(&capture_state);
+        assert(hikaru_config_parse(&config, "capture screenshot\n"));
+        assert(hikaru_config_apply_state(&config, &capture_state));
+        assert(capture_state.security.capture == HIKARU_CAPTURE_COMMANDS);
+        assert(capture_state.security.session_contents_exposed);
+    }
+    /* Lock without input: off unless asked for. */
+    assert(hikaru_config_parse(&config, "") && config.idle_lock == 0 && config.idle_lock_limit == 10800);
+    assert(hikaru_config_parse(&config, "idle-lock 300\n") && config.idle_lock == 300);
+    assert(config.idle_lock_limit == 10800);
+    assert(hikaru_config_parse(&config, "idle-lock off\n") && config.idle_lock == 0);
+    assert(hikaru_config_parse(&config, "idle-lock 0\n") && config.idle_lock == 0);
+    /* The limit follows a longer wait, and must not be shorter when given. */
+    assert(hikaru_config_parse(&config, "idle-lock 20000\n") && config.idle_lock_limit == 20000);
+    assert(hikaru_config_parse(&config, "idle-lock-limit 300\nidle-lock 300\n") && config.idle_lock_limit == 300);
+    assert(hikaru_config_parse(&config, "idle-lock 300\nidle-lock-limit off\n") && config.idle_lock_limit == 0);
+    assert(!hikaru_config_parse(&config, "idle-lock 300\nidle-lock-limit 299\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock -1\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock 5m\n"));
+    assert(!hikaru_config_parse(&config, "idle-lock 86401\n"));
+    {
+        hikaru_state idle_state;
+        hikaru_state_init(&idle_state);
+        hikaru_state_note_input(&idle_state, 5000);
+        assert(hikaru_config_parse(&config, "idle-lock 60\nidle-lock-limit 120\n"));
+        assert(hikaru_config_apply_state(&config, &idle_state));
+        assert(idle_state.idle.lock_after == 60 && idle_state.idle.lock_limit == 120);
+        /* A reload does not count as input. */
+        assert(idle_state.idle.last_input_ms == 5000);
+        config.idle_lock_limit = 30;
+        assert(!hikaru_config_apply_state(&config, &idle_state));
+    }
     assert(!hikaru_config_parse(&config, "night-light-from 25:00\n"));
     /* Clock values are H:MM or HH:MM digits; no signs, blanks, or overflow. */
     assert(hikaru_config_parse(&config, "night-light-from 7:30\n") && config.night_light_from == 7 * 60 + 30);
@@ -975,6 +1078,9 @@ static void test_freebsd_configuration(const char *linux_path) {
     assert(strcmp(config.terminal, "foot") == 0);
     assert(strcmp(config.xkb_layout, "us") == 0);
     assert(strcmp(config.locker, "hikaru-lock") == 0);
+    assert(config.idle_lock == 300 && config.idle_lock_limit == 10800);
+    assert(config.capture == HIKARU_CAPTURE_COMMANDS && config.commands[2].capture);
+    assert(strcmp(config.commands[2].argv[0], "hikaru-screenshot") == 0 && !config.commands[1].capture);
     assert(strcmp(config.autostart, "hikaru-autostart") == 0);
     assert(config.command_count == 9);
     assert(strcmp(config.commands[3].argv[0], "backlight") == 0);
@@ -989,16 +1095,17 @@ static void test_freebsd_configuration(const char *linux_path) {
     assert(config.layout == HIKARU_LAYOUT_GRID);
     assert(config.appearance.border_px == 2);
     assert(config.appearance.gap_inner == 8 && config.appearance.gap_outer == 4);
-    assert(config.appearance.background.r == 0x1e && config.appearance.background.g == 0x1e &&
-        config.appearance.background.b == 0x2e);
-    assert(config.appearance.focused.r == 0x89 && config.appearance.focused.g == 0xb4 &&
-        config.appearance.focused.b == 0xfa);
-    assert(config.appearance.inactive.r == 0x58 && config.appearance.inactive.g == 0x5b &&
-        config.appearance.inactive.b == 0x70);
-    assert(config.appearance.unfocused.r == 0x31 && config.appearance.unfocused.g == 0x32 &&
-        config.appearance.unfocused.b == 0x44);
-    assert(config.appearance.urgent.r == 0xf3 && config.appearance.urgent.g == 0x8b &&
-        config.appearance.urgent.b == 0xa8);
+    assert(config.appearance.background.r == 0x0b && config.appearance.background.g == 0x0b &&
+        config.appearance.background.b == 0x0c);
+    assert(config.appearance.focused.r == 0xf1 && config.appearance.focused.g == 0xee &&
+        config.appearance.focused.b == 0xe8);
+    assert(config.appearance.inactive.r == 0x3a && config.appearance.inactive.g == 0x3a &&
+        config.appearance.inactive.b == 0x3e);
+    assert(config.appearance.unfocused.r == 0x2c && config.appearance.unfocused.g == 0x2c &&
+        config.appearance.unfocused.b == 0x30);
+    assert(config.appearance.urgent.r == 0xe0 && config.appearance.urgent.g == 0x28 &&
+        config.appearance.urgent.b == 0x3c);
+    assert(strcmp(config.cursor_theme, "Adwaita") == 0);
     assert(!config.focus_follows_mouse);
     assert(!hikaru_config_resolve_binding(&config, 1u << 6, XKB_KEY_e, &action));
     assert(hikaru_config_resolve_binding(&config, 0, XKB_KEY_XF86MonBrightnessUp, &action));

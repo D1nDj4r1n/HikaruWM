@@ -112,12 +112,13 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->disable_while_typing = true;
     config->middle_emulation = true;
     /* A one-pixel border on every window, gaps 0. Focus shows only as the
-     * border color (ADR 0018). Colors are Catppuccin Mocha. */
-    set_color(&config->appearance.background, 0x1e, 0x1e, 0x2e);
-    set_color(&config->appearance.focused, 0x89, 0xb4, 0xfa);
-    set_color(&config->appearance.inactive, 0x58, 0x5b, 0x70);
-    set_color(&config->appearance.unfocused, 0x31, 0x32, 0x44);
-    set_color(&config->appearance.urgent, 0xf3, 0x8b, 0xa8);
+     * border color (ADR 0018). Colors are Hikaru noir (ADR 0026): ink, edge
+     * and smoke greys, paper white for focus, red for urgency and modes. */
+    set_color(&config->appearance.background, 0x0b, 0x0b, 0x0c);
+    set_color(&config->appearance.focused, 0xf1, 0xee, 0xe8);
+    set_color(&config->appearance.inactive, 0x3a, 0x3a, 0x3e);
+    set_color(&config->appearance.unfocused, 0x2c, 0x2c, 0x30);
+    set_color(&config->appearance.urgent, 0xe0, 0x28, 0x3c);
     config->appearance.border_px = 1;
     config->appearance.resize_edge_px = 4;
     config->appearance.animation_ms = 0;
@@ -126,6 +127,7 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     config->night_light_from = 20 * 60;
     config->night_light_to = 6 * 60;
     config->night_light_temperature = 4000;
+    config->idle_lock_limit = HIKARU_IDLE_LIMIT_DEFAULT;
     const char *launcher[] = {"hikaru-menu"};
     const char *browser[] = {"firefox"};
     const char *screenshot[] = {"hikaru-screenshot"};
@@ -187,6 +189,8 @@ void hikaru_config_defaults(struct hikaru_config *config) {
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL | HIKARU_MOD_SHIFT, XKB_KEY_V, HIKARU_ACTION_GROUP_CONSUME, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_n, HIKARU_ACTION_SHEET_NEXT, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_p, HIKARU_ACTION_SHEET_PREVIOUS, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_c, HIKARU_ACTION_CLIPBOARD_TAKE, 0);
+    add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_CTRL, XKB_KEY_v, HIKARU_ACTION_CLIPBOARD_GIVE, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_m, HIKARU_ACTION_LOCKER, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_M, HIKARU_ACTION_LOCKER, 0);
     add_binding(config, HIKARU_MOD_LOGO | HIKARU_MOD_SHIFT, XKB_KEY_c, HIKARU_ACTION_RELOAD, 0);
@@ -270,6 +274,15 @@ static bool parse_number(const char *text, int minimum, int maximum, int *value)
     }
     *value = (int)parsed;
     return true;
+}
+
+/* A time in seconds, or off, which is 0. */
+static bool parse_seconds(const char *text, int *seconds) {
+    if (strcmp(text, "off") == 0) {
+        *seconds = 0;
+        return true;
+    }
+    return parse_number(text, 0, HIKARU_IDLE_MAX_SECONDS, seconds);
 }
 
 /* H:MM or HH:MM, digits only. sscanf("%d") overflowed on long numbers and
@@ -1143,6 +1156,61 @@ static bool parse_gesture(struct hikaru_config *config, char *argument) {
     return true;
 }
 
+/* NAME #rrggbb. The name is that of a jail and of a directory. */
+static bool parse_jail(struct hikaru_config *config, char *argument) {
+    char *rest = NULL;
+    const char *name = strtok_r(argument, " \t", &rest);
+    const char *color = strtok_r(NULL, " \t", &rest);
+    struct hikaru_jail jail = {0};
+    if (name == NULL || color == NULL || strtok_r(NULL, " \t", &rest) != NULL ||
+        !parse_color(color, &jail.color)) {
+        return fail_parse(config, "jail needs a name and a color such as #5f87af");
+    }
+    bool ok = isalnum((unsigned char)name[0]) && strlen(name) < sizeof(jail.name) &&
+        strcmp(name, HIKARU_JAIL_UNKNOWN) != 0;
+    for (const char *letter = name; ok && *letter != '\0'; ++letter) {
+        ok = isalnum((unsigned char)*letter) || strchr("._-", *letter) != NULL;
+    }
+    if (!ok) {
+        return fail_parse(config, "invalid jail name");
+    }
+    hikaru_copy(jail.name, sizeof(jail.name), name);
+    int index = 0;
+    while (index < config->jail_count && strcmp(config->jails[index].name, name) != 0) {
+        index += 1;
+    }
+    if (index == HIKARU_MAX_JAILS) {
+        return fail_parse(config, "too many jails");
+    }
+    config->jails[index] = jail;
+    config->jail_count += index == config->jail_count ? 1 : 0;
+    return true;
+}
+
+/* any, off, or the exec commands that may copy the screen. */
+static bool resolve_capture(struct hikaru_config *config, char *names) {
+    if (strcmp(names, "any") == 0) {
+        config->capture = HIKARU_CAPTURE_ANY;
+        return true;
+    }
+    if (strcmp(names, "off") == 0) {
+        config->capture = HIKARU_CAPTURE_OFF;
+        return true;
+    }
+    config->capture = HIKARU_CAPTURE_COMMANDS;
+    char *rest = NULL;
+    for (char *name = strtok_r(names, " \t", &rest); name != NULL; name = strtok_r(NULL, " \t", &rest)) {
+        const int index = command_index(config, name);
+        if (index < 0) {
+            char message[sizeof(config->error)];
+            snprintf(message, sizeof(message), "capture: no exec command is called %.64s", name);
+            return fail_parse(config, message);
+        }
+        config->commands[index].capture = true;
+    }
+    return true;
+}
+
 /* *line_number is the file line being parsed, or 0 once the line loop ends,
  * so the caller can tell a line error from a whole-file one. */
 static bool parse_text(struct hikaru_config *config, const char *text, int *line_number) {
@@ -1153,6 +1221,8 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
         return fail_parse(config, "missing configuration text");
     }
     char line[512];
+    char capture[sizeof(line)] = "any";
+    bool limit_given = false;
     const char *cursor = text;
     while (*cursor != '\0') {
         size_t length = 0;
@@ -1227,6 +1297,16 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             }
             hikaru_copy(command.name, sizeof(command.name), name);
             config->commands[index] = command;
+        } else if (strcmp(start, "jail") == 0) {
+            if (!parse_jail(config, argument)) {
+                return false;
+            }
+        } else if (strcmp(start, "capture") == 0) {
+            /* Names are looked up at the end: exec lines may follow. */
+            if (argument[0] == '\0' || strlen(argument) >= sizeof(capture)) {
+                return fail_parse(config, "capture needs any, off, or names of exec commands");
+            }
+            hikaru_copy(capture, sizeof(capture), argument);
         } else if (strcmp(start, "autostart") == 0) {
             if (!autostart_ok(argument)) {
                 return fail_parse(config, "invalid autostart command");
@@ -1406,6 +1486,15 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
             if (!parse_number(argument, 0, 2000, &config->repeat_delay)) {
                 return fail_parse(config, "repeat-delay out of range");
             }
+        } else if (strcmp(start, "idle-lock") == 0) {
+            if (!parse_seconds(argument, &config->idle_lock)) {
+                return fail_parse(config, "idle-lock must be off or at most 86400 seconds");
+            }
+        } else if (strcmp(start, "idle-lock-limit") == 0) {
+            if (!parse_seconds(argument, &config->idle_lock_limit)) {
+                return fail_parse(config, "idle-lock-limit must be off or at most 86400 seconds");
+            }
+            limit_given = true;
         } else if (strcmp(start, "sheets") == 0) {
             if (!parse_number(argument, 1, HIKARU_MAX_SHEETS_PER_WORKSPACE, &config->sheets_per_workspace)) {
                 return fail_parse(config, "sheets must be 1-6");
@@ -1473,6 +1562,15 @@ static bool parse_text(struct hikaru_config *config, const char *text, int *line
         if (!found) {
             return fail_parse(config, "window rule workspace is unknown");
         }
+    }
+    if (!resolve_capture(config, capture)) {
+        return false;
+    }
+    if (config->idle_lock_limit != 0 && config->idle_lock_limit < config->idle_lock) {
+        if (limit_given) {
+            return fail_parse(config, "idle-lock-limit is shorter than idle-lock");
+        }
+        config->idle_lock_limit = config->idle_lock;
     }
     if (config->binding_count == 0) {
         struct hikaru_config defaults;
@@ -1619,6 +1717,11 @@ bool hikaru_config_apply_state(const struct hikaru_config *config, struct hikaru
     next.night_light_from = config->night_light_from;
     next.night_light_to = config->night_light_to;
     next.night_light_temperature = config->night_light_temperature;
+    next.idle.lock_after = config->idle_lock;
+    next.idle.lock_limit = config->idle_lock_limit;
+    next.security.capture = config->capture;
+    memcpy(next.jails, config->jails, sizeof(next.jails));
+    next.jail_count = config->jail_count;
     next.allow_tearing = config->allow_tearing;
     next.blur = config->blur;
     next.window_rule_count = config->window_rule_count;

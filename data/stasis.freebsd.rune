@@ -4,7 +4,7 @@
 # Same timeline as stasis.rune: 300s lock, +300s display off, +1200s suspend.
 # logind integration is off. There is no LockedHint on FreeBSD.
 # prepare_sleep_command stays None. Lid close is not this file.
-# If devd runs /etc/rc.suspend, that script calls hikaru-lock-before-suspend.
+# The service hikaru_lock locks before every suspend, whoever asks for it.
 # hikaru-suspend then uses acpiconf -s 3 only after Core reports lock=locked.
 # wlopm is optional. If it is missing, the dpms command fails and is Stasis's
 # error, not a compositor failure.

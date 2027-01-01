@@ -1,0 +1,279 @@
+#!/bin/sh
+# What this FreeBSD machine still lacks for a Hikaru session, in the order in
+# which a session needs it. Read-only: it changes, starts, and loads nothing.
+# Run it as the user who will use Hikaru, not as root, on the host and not in
+# a jail; best on the console on which Hikaru will start.
+#
+# OK       there
+# MISSING  Hikaru, or its lock screen, will not work without it
+# NOTE     works without, but know this
+#
+# The output names no user, host, address, or serial number, so it can be
+# pasted into a report. Exits 1 when something is MISSING.
+set -u
+
+# The test runs this against a made-up machine.
+root=${HIKARU_CHECK_ROOT:-}
+missing=0
+
+ok() { echo "OK       $*"; }
+note() { echo "NOTE     $*"; }
+lacks() {
+    echo "MISSING  $*"
+    missing=$((missing + 1))
+}
+# A line that belongs to the one above.
+also() { echo "         $*"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+# Whether an installed program runs at all: packages are built for the oldest
+# supported release of a branch and stop starting on one that is older.
+starts() {
+    has "$1" || return 0
+    if ! reply=$("$@" 2>&1 </dev/null); then
+        lacks "$1 is installed but does not start:"
+        also "$(printf '%s\n' "$reply" | head -n 1)"
+        also "\"version FBSD_... required\" means: this release is too old for the packages"
+        return 1
+    fi
+}
+setting() { sysctl -n "$1" 2>/dev/null; }
+# Whether a pattern matches anything: the shell puts the first match in $1.
+exists() { [ -e "$1" ]; }
+
+if [ "$(uname -s)" != FreeBSD ]; then
+    echo "hikaru-freebsd-check: this is not FreeBSD; see docs/RUN/HARDWARE.md" >&2
+    exit 2
+fi
+
+echo "FreeBSD $(freebsd-version -u) userland, $(freebsd-version -k) kernel, $(uname -m)"
+if [ "$(setting security.jail.jailed)" = 1 ]; then
+    lacks "this is a jail. Hikaru needs the host's screen and keyboard; run it there"
+    exit 1
+fi
+if [ "$(id -u)" = 0 ]; then
+    note "running as root; the answers about groups and permissions are root's"
+fi
+
+echo
+echo "Graphics"
+pciconf -lv 2>/dev/null | awk '
+    /^[^ \t]/ { gpu = ($0 ~ /class=0x03/); if (gpu) { split($1, name, "@"); match($0, /vendor=0x[0-9a-f]+/)
+        vendor = substr($0, RSTART, RLENGTH); match($0, /device=0x[0-9a-f]+/)
+        print "         " name[1] " " vendor " " substr($0, RSTART, RLENGTH) } }
+    gpu && /^ +(vendor|device) +=/ { sub(/^ +/, ""); print "           " $0 }'
+# A kernel module is built for one release, and its package says for which:
+# drm-612-kmod-6.12.110.1502000_4. In another it may not load, or take the
+# kernel down, as the package itself warns.
+drivers=$(pkg query -x '%n-%v' '^(nvidia-)?drm-.*kmod' 2>/dev/null | tr '\n' ' ')
+kernel=$(setting kern.osreldate)
+foreign=
+for driver in $drivers; do
+    built_for=$(printf '%s\n' "$driver" | sed -n 's/.*\.\([0-9]\{7\}\)\(_[0-9]*\)*$/\1/p')
+    if [ -n "$built_for" ] && [ -n "$kernel" ] && [ "$built_for" != "$kernel" ]; then
+        foreign="$driver is for release $built_for and this kernel is $kernel"
+        case $kernel in 14*) modules=FreeBSD-kmods ;; *) modules=FreeBSD-ports-kmods ;; esac
+        remedy="the right one: pkg install -f -r $modules ${driver%-*}"
+    fi
+done
+cards=
+for card in "$root"/dev/dri/card*; do
+    [ -e "$card" ] && cards="$cards ${card#"$root"}"
+done
+if [ -n "$cards" ]; then
+    driver=$(setting hw.dri.0.name | cut -d' ' -f1)
+    ok "a DRM driver is attached${driver:+ ($driver)}:$cards"
+    if [ -n "$foreign" ]; then
+        note "$foreign; $remedy"
+    fi
+    hangs=$(dmesg 2>/dev/null | grep -c "GPU HANG")
+    if [ "$hangs" -gt 0 ]; then
+        note "times the GPU hung since the start: $hangs (dmesg: GPU HANG). Hikaru goes on after"
+        also "that; if it happens often, see the graphics driver in docs/RUN/FREEBSD.md"
+    fi
+else
+    lacks "no /dev/dri/card*: no DRM driver is loaded for the GPU above"
+    also "installed drivers: ${drivers:-none (pkg install drm-kmod; for NVIDIA nvidia-drm-kmod)}"
+    if [ -n "$foreign" ]; then
+        lacks "a driver for this release. Do not load this one, it can take the kernel down:"
+        also "$foreign"
+        also "$remedy"
+    fi
+    also "kld_list in rc.conf: $(sysrc -n kld_list 2>/dev/null || echo not set)"
+    also "The driver's module goes into kld_list (sysrc kld_list+=NAME): i915kms for Intel"
+    also "from HD 3000 on, amdgpu for AMD from HD 7000 on, radeonkms for older AMD,"
+    also "nvidia-drm for NVIDIA (with hw.nvidiadrm.modeset=1 in /boot/loader.conf)."
+    also "Try it with kldload NAME before that: a wrong one can hang the console, and"
+    also "from rc.conf it would do so at every start."
+fi
+
+echo
+echo "Keyboard, pointer, and the seat"
+if exists "$root"/dev/input/event*; then
+    ok "evdev devices exist"
+else
+    lacks "no /dev/input/event*: the kernel has no evdev (GENERIC has it: device evdev)"
+fi
+if has seatd; then
+    ok "seatd is installed"
+else
+    lacks "seatd is not installed: pkg install seatd"
+fi
+case $(sysrc -n seatd_enable 2>/dev/null) in
+    [Yy][Ee][Ss] | [Tt][Rr][Uu][Ee] | [Oo][Nn] | 1) ok "seatd starts at boot" ;;
+    *) lacks "seatd does not start at boot: sysrc seatd_enable=YES" ;;
+esac
+seat_socket=$root/var/run/seatd.sock
+if [ ! -S "$seat_socket" ]; then
+    lacks "seatd is not running: service seatd start"
+elif [ -w "$seat_socket" ]; then
+    ok "you may ask seatd for the seat"
+else
+    lacks "seatd does not serve you (it serves the group video)"
+fi
+case " $(id -Gn) " in
+    *" video "*) ok "you are in the group video" ;;
+    *) lacks "you are not in the group video: pw groupmod video -m YOU, then log in again" ;;
+esac
+case " $(id -Gn) " in
+    *" operator "*)
+        note "you are in the group operator: it can read every disk, the decrypted GELI"
+        also "providers included. Hikaru does not need it."
+        ;;
+esac
+
+echo
+echo "Login"
+runtime=${XDG_RUNTIME_DIR:-}
+if [ -z "$runtime" ]; then
+    lacks "XDG_RUNTIME_DIR is not set. A login on the console sets it (pam_xdg);"
+    also "su and ssh sessions may not. Is pam_xdg.so in /etc/pam.d/system?"
+elif [ -z "$(find "$runtime" -prune -type d -user "$(id -u)" ! -perm /077 2>/dev/null)" ]; then
+    lacks "XDG_RUNTIME_DIR must be a directory of yours with mode 700"
+else
+    ok "XDG_RUNTIME_DIR is a private directory of yours"
+fi
+
+echo
+echo "Hikaru"
+idle=
+if has hikaru; then
+    ok "$(hikaru --version) is installed"
+    if reply=$(hikaru --check 2>&1); then
+        ok "its configuration is valid"
+        idle=$(printf '%s\n' "$reply" | sed -n 's/^.*: locks after \([0-9]*\) s without input$/\1/p')
+        capture=$(printf '%s\n' "$reply" | sed -n 's/^.*: \(.* may copy the screen.*\)$/\1/p')
+        case "$capture" in
+            "every program"*)
+                note "every program of yours may copy the screen: add \"capture screenshot\" to"
+                also "the file ~/.config/hikaru/hikaru.conf to leave that to the Print key"
+                ;;
+            ?*) ok "$capture" ;;
+        esac
+        # Counted and not named: names of jails say what is in them.
+        jails=0 mounted=0
+        while read -r place; do
+            [ -n "$place" ] || continue
+            jails=$((jails + 1))
+            if mount -t nullfs 2>/dev/null | grep -qF "$place on "; then mounted=$((mounted + 1)); fi
+        done <<EOF
+$(printf '%s\n' "$reply" | sed -n 's/^.*: windows from jail .*; its socket is in //p')
+EOF
+        if [ "$jails" -gt "$mounted" ]; then
+            note "$jails named in the configuration for windows from jails, $mounted mounted into one:"
+            also "docs/RUN/FREEBSD.md, Windows from a jail (a guest needs no mount)"
+        elif [ "$jails" -gt 0 ]; then
+            ok "all $jails jails named in the configuration have their socket"
+        fi
+        case "$reply" in
+            *"bind clipboard-take and clipboard-give"*)
+                note "no keys carry a text between the clipboards of jails: add clipboard-take and"
+                also "clipboard-give to the bind lines, docs/RUN/CONFIGURATION.md 7.18"
+                ;;
+        esac
+    else
+        lacks "its configuration is not valid: hikaru --check says"
+        echo "$reply" | sed 's/^/           /'
+    fi
+else
+    lacks "hikaru is not installed: sh scripts/hikaru-install --user-config --session"
+fi
+for program in foot tmux wmenu swaybg; do
+    has "$program" || lacks "$program is not installed: pkg install $program"
+done
+starts foot --version
+starts tmux -V
+if has mako; then
+    if has dbus-run-session; then
+        ok "notifications: start the session with dbus-run-session hikaru"
+    else
+        lacks "mako needs a D-Bus session: pkg install dbus, then dbus-run-session hikaru"
+    fi
+else
+    note "mako is not installed: no notifications"
+fi
+if has fc-list && [ -z "$(fc-list :spacing=mono family 2>/dev/null | head -n 1)" ]; then
+    lacks "no monospaced font: pkg install dejavu (foot does not start without one)"
+fi
+
+echo
+echo "Lock screen"
+helper=/usr/local/libexec/unix-selfauth-helper
+if ! has waylock; then
+    lacks "waylock is not installed: pkg install waylock"
+elif ! starts waylock -version; then
+    :
+elif [ ! -f "$root/usr/local/etc/pam.d/waylock" ]; then
+    lacks "/usr/local/etc/pam.d/waylock is gone: waylock would refuse every password"
+elif [ ! -u "$root$helper" ]; then
+    lacks "$helper is missing or not setuid: only it may read"
+    also "the password file for you, so waylock would refuse every password"
+elif mount -p 2>/dev/null | awk -v file="$helper" '
+        index(file, $2 == "/" ? "/" : $2 "/") == 1 && length($2) > length(best) { best = $2; options = $4 }
+        END { exit options ~ /(^|,)nosuid(,|$)/ ? 0 : 1 }'; then
+    lacks "the file system of $helper is mounted nosuid:"
+    also "waylock would refuse every password (ZFS: zfs set setuid=on DATASET)"
+else
+    ok "waylock can check your password. Try it once before you rely on it: lock with"
+    also "Super+Shift+m, type a wrong password, then the right one. Ctrl+Alt+F2 is the way out."
+fi
+if [ -n "$idle" ]; then
+    ok "Hikaru locks after $idle s without input"
+elif has stasis; then
+    ok "stasis can lock an idle session"
+else
+    note "nothing locks an idle session: add \"idle-lock 300\" (seconds) to"
+    also "the file ~/.config/hikaru/hikaru.conf, then Super+Shift+c or a new session"
+fi
+
+echo
+echo "Suspend"
+case " $(setting hw.acpi.supported_sleep_state) " in
+    *" S3 "*)
+        ok "the machine supports S3 (suspend to memory)"
+        if ! has service || ! service hikaru_lock enabled >/dev/null 2>&1; then
+            note "it would sleep unlocked: sysrc hikaru_lock_enable=YES locks first, or"
+            also "cancels the suspend"
+        elif [ -n "$runtime" ] && [ "${runtime#/var/run/xdg/}" = "$runtime" ] &&
+            [ "${runtime#/var/run/user/}" = "$runtime" ] && [ -z "$(sysrc -n hikaru_lock_sockets 2>/dev/null)" ]; then
+            lacks "hikaru_lock does not look into your XDG_RUNTIME_DIR; it will cancel each"
+            also "suspend. Set hikaru_lock_sockets (see its rc.d script)"
+        else
+            ok "hikaru_lock locks before suspend. Try it: service hikaru_lock suspend"
+        fi
+        if [ ! -w "$root/dev/acpi" ]; then
+            note "you may not suspend yourself (/dev/acpi): the lid and sleep keys still work."
+            also "docs/RUN/FREEBSD.md has a devfs rule; do not join the group operator for it"
+        fi
+        if exists "$root"/dev/*.eli || exists "$root"/dev/*/*.eli; then
+            note "the GELI keys stay in memory while it sleeps; switched off, they do not"
+        fi
+        ;;
+    *) note "the machine does not offer S3: no suspend to memory" ;;
+esac
+
+echo
+if [ "$missing" -gt 0 ]; then
+    echo "$missing MISSING. Fix them from the top: later ones may depend on earlier ones."
+    exit 1
+fi
+echo "Nothing is missing. Start Hikaru from a console: exec dbus-run-session hikaru"

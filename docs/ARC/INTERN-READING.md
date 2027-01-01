@@ -98,9 +98,10 @@ that "also knows" the focused view, it is wrong even when it compiles.
    them. The compositor does not start a shell.
 9. `wlr_backend_autocreate` picks DRM, a nested Wayland window, or
    headless, from the environment. The backend is infrastructure.
-10. The renderer and allocator are created from the backend. If either is
-    `NULL`, the function failed. In C, allocation and creation functions
-    signal failure with `NULL`, not by throwing.
+10. The renderer and allocator are created from the backend, in
+    `hikaru_renderer.c`, which also replaces them when the GPU is reset. If
+    either is `NULL`, the function failed. In C, allocation and creation
+    functions signal failure with `NULL`, not by throwing.
 11. `hikaru_output_adapter_init` listens for `new_output`. The config
     pointer is stored after init so a monitor that appears during
     `wlr_backend_start` can see profiles. Night light is armed here. It
@@ -110,7 +111,9 @@ that "also knows" the focused view, it is wrong even when it compiles.
     appears, in the input adapter.
 13. `hikaru_shell_init` is where client surfaces will be tracked.
     `hikaru_lock_init` and `hikaru_logind_init` follow. The lock is a
-    state machine in Core, not a black window.
+    state machine in Core, not a black window. Every lock that Hikaru
+    begins starts in `hikaru_lock_request`; the program that asks for the
+    password is started after that, and again when it dies.
 14. `hikaru_xwayland_init` is optional. If the build has no XWayland, the
     function succeeds and does nothing. Native Wayland does not depend on
     it.
@@ -219,6 +222,12 @@ destructor on an object that was never created.
 | Where do key names become actions? | `hikaru_action_parse`, `hikaru_config_parse` |
 | How does a drag move a window? | `handle_button` in `hikaru_input.c`, then `HIKARU_ACTION_POINTER_MOVE` |
 | How does lock hide clients? | `hikaru_state_set_lock`, then the shell reconcile |
+| When does an idle session lock? | `hikaru_state_idle_lock_delay`, asked by `handle_idle_timer` in `hikaru_lock.c` |
+| Who may unlock? | `handle_new_lock` and `handle_client_created` in `hikaru_lock.c` |
+| What can be pasted in this window? | `hikaru_shell_enter_keyboard` and `offer` in `hikaru_clipboard.c` |
+| Which jail is a window from? | `handle_new_client` in `hikaru_shell.c` asks `hikaru_peer.c`; `hikaru_state_view_jail` |
+| What may a jail see and do? | `jail_may_see` in `hikaru_shell.c`, `hikaru_state_view_may_take_focus` in Core |
+| Who may copy the screen? | `hikaru_state_may_capture`; the grant is given in `handle_new_client` in `hikaru_shell.c` |
 | What may `hikaructl` do? | `ipc_action_allowed` in `src/hikaru_ipc.c` |
 
 Do not start by reading wlroots headers. Start at `main`, then the Core

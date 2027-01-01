@@ -2,6 +2,8 @@
 
 Date: 2026-10-04
 Status: Accepted for the current implementation, not a hardware certification.
+The palette (Catppuccin Mocha) is superseded by
+[ADR 0026](0026-SESSION-NOIR.md): the session is noir, as hikaru-bar.
 Supersedes: the waylock colors in [ADR 0005](0005-SESSION-IDLE-AND-POWER.md)
 (init `0x000000`, input `0x202020`, failure `0x8b0000`), and the sample
 configuration's statement that Hikaru does not write foot's or tmux's

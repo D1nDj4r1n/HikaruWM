@@ -39,6 +39,14 @@ changes refused, so native clients never observed X11 copies after focus return.
   client as Core owner.
 - Do not send clipboard offers to unfocused clients. Do not special-case Ghostty.
 
+## Amendment: one function, and only its own (2026-12-30)
+
+With a clipboard for each jail ([ADR 0032](0032-A-CLIPBOARD-FOR-EACH-JAIL.md))
+`hikaru_state_bridge_selection` takes the selection as an argument, and the
+adapter's part is in `src/hikaru_clipboard.c`. An X11 program that quits takes
+back its own copy: a newer native one used to go with it when both happened at
+once. X11 programs share the clipboard of this system with the native ones.
+
 ## Consequences
 
 - X11 copy is visible to a native client after that client receives keyboard

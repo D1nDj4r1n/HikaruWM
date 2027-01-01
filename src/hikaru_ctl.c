@@ -71,10 +71,69 @@ static int reply_status(const char *reply, size_t size) {
     return -1;
 }
 
+/* subscribe: the first line ("OK subscribed" or "ERR ...") within the
+ * deadline, then every line as it comes, without a deadline, until Hikaru
+ * closes the connection. Each line is flushed, so a pipe reader sees it at
+ * once. 0 when the subscription ran, 1 otherwise. */
+static int stream_lines(int fd, int64_t deadline) {
+    char line[256];
+    size_t used = 0;
+    bool first = true;
+    for (;;) {
+        if (first) {
+            if (!wait_ready(fd, POLLIN, deadline)) {
+                perror("hikaructl: reply wait");
+                return 1;
+            }
+        } else {
+            struct pollfd entry = { .fd = fd, .events = POLLIN };
+            if (poll(&entry, 1, -1) < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                perror("hikaructl: poll");
+                return 1;
+            }
+        }
+        char byte;
+        const ssize_t bytes = recv(fd, &byte, 1, 0);
+        if (bytes < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+        if (bytes <= 0) {
+            if (bytes < 0) {
+                perror("hikaructl: recv");
+            }
+            return first ? 1 : 0;
+        }
+        if (byte != '\n' && (byte < ' ' || byte == 0x7f || used + 1 >= sizeof(line))) {
+            fprintf(stderr, "hikaructl: invalid stream line\n");
+            return 1;
+        }
+        if (byte != '\n') {
+            line[used++] = byte;
+            continue;
+        }
+        line[used] = '\0';
+        used = 0;
+        if (first) {
+            first = false;
+            if (strncmp(line, "OK", 2) != 0) {
+                fprintf(stderr, "hikaructl: %s\n", line);
+                return 1;
+            }
+        }
+        if (printf("%s\n", line) < 0 || fflush(stdout) != 0) {
+            return 1;
+        }
+    }
+}
+
 static int usage(void) {
     puts("Usage: hikaructl [--socket PATH] [--redact] COMMAND [ARG...]\n"
          "Inspect:  state outputs modes views focus workspaces sheets groups marks\n"
-         "          clients surfaces input renderer damage security\n"
+         "          subscribe (prints \"changed\" on every change until Hikaru exits)\n"
+         "          clients surfaces jails input renderer damage security\n"
          "Control:  lock reload\n"
          "          output-disable ID output-enable ID\n"
          "          output-power off|on\n"
@@ -205,6 +264,11 @@ int main(int argc, char **argv) {
         perror("hikaructl: shutdown");
         close(fd);
         return 1;
+    }
+    if (strcmp(assembled, "subscribe") == 0 || strcmp(assembled, "redacted subscribe") == 0) {
+        const int streamed = stream_lines(fd, deadline);
+        close(fd);
+        return streamed;
     }
     char *buffer = malloc(HIKARU_IPC_REPLY_CAPACITY);
     if (buffer == NULL) {

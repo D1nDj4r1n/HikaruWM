@@ -125,7 +125,8 @@ If a client's minimum exceeds its tile, the tile is not enlarged and
 neighbors are not overlapped. The client remains on the sheet and remains
 focusable. The surface is not cropped. A client that ignores the configure
 may paint outside its rectangle. Hikaru does not promise correct pixels for
-every non-cooperative client.
+every non-cooperative client. (Superseded by ADR 0022: tiled, maximized, and
+fullscreen windows are now cut to their box.)
 
 ## Several outputs and portrait panels
 

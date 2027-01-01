@@ -169,10 +169,12 @@ history, or a portal to close the remaining blockers.
 ## Minimal surrounding session
 
 Required: Hikaru, the user's terminal/editor/browser, and a real external locker.
-Stasis is the idle manager. It waits on compositor idle-notify, a foreground
+Hikaru locks by itself, also without input when `idle-lock` is set; the locker
+asks for the password (ADR 0029). Stasis is the idle manager for the rest. It
+waits on compositor idle-notify, a foreground
 locker, and login1 `LockedHint`. Hikaru publishes `LockedHint` only after Core
 LOCKED. Do not equate `hikaructl lock` returning `locker-requested` with a
-protected session.
+protected session: `lock=locked` in `hikaructl security` is that.
 
 Output profile tooling may use wlr-output-management once transaction semantics
 are repaired and tested. Output power requires its own support. Audio, brightness,

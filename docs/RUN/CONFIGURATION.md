@@ -94,8 +94,13 @@ touches no device, so you can run it anywhere, even over SSH.
 Possible answers:
 
 ```text
+/home/you/.config/hikaru/hikaru.conf: locks after 300 s without input
+/home/you/.config/hikaru/hikaru.conf: only these may copy the screen, started by their key: screenshot
 /home/you/.config/hikaru/hikaru.conf: OK
 ```
+
+The first line is there when `idle-lock` is set (7.12), and the second says
+who may copy the screen (7.16).
 
 The file is fine. Hikaru will start with it.
 
@@ -130,7 +135,8 @@ reason.
 What a reload does:
 
 - Keys, programs, colours, borders, gaps, keyboard layout, key repeat,
-  touchpad, cursor, monitors and window rules change immediately.
+  touchpad, cursor, monitors, window rules, `idle-lock` and `capture` change
+  immediately.
 - Every sheet goes back to the `layout` from the file.
 - Workspaces are renamed in order, and new `workspace` lines add workspaces.
   Removing a `workspace` line does not remove that workspace until you
@@ -166,7 +172,7 @@ Common messages:
 | `command must be an unqualified name` | a path or shell character in a program | `/usr/bin/foot` → `foot` |
 | `... out of range` | the number is too big or too small | see the allowed range in `man 5 hikaru.conf` |
 | `expected on or off` | an on/off setting got something else | `tap-to-click 1` → `tap-to-click on` |
-| `invalid color` | colours are `#` and six hex digits | `color-focused blue` → `color-focused #89b4fa` |
+| `invalid color` | colours are `#` and six hex digits | `color-focused white` → `color-focused #f1eee8` |
 | `window rule workspace is unknown` (no line number) | a `window-rule` names a workspace that no `workspace` line defines | add the `workspace` line or fix the name |
 | `keyboard layout does not build` | the `xkb-layout`, `xkb-variant` or `xkb-options` name does not exist | `xkb-layout polish` → `xkb-layout pl` |
 
@@ -362,9 +368,9 @@ output eDP-1 position 2560,0 scale 1.25
 border 2
 gap-inner 8
 gap-outer 4
-color-focused #89b4fa
-color-unfocused #313244
-color-urgent #f38ba8
+color-focused #f1eee8
+color-unfocused #2c2c30
+color-urgent #e0283c
 blur dim
 ```
 
@@ -375,7 +381,8 @@ blur dim
   screen edge.
 - Colours are `#rrggbb`. `color-focused` frames the window you type in,
   `color-urgent` a window that wants attention (and yours while a mode is
-  active).
+  active). The values above are Hikaru noir, the compiled colours and those
+  of the bar; INSTALL.md section 5 lists the whole palette.
 - `blur dim` makes the other windows slightly transparent. It is not a real
   blur.
 - Hikaru has no font setting and draws no title bars; it also asks programs
@@ -443,20 +450,46 @@ as it is.
 - Your own notification style: `~/.config/mako/config`.
 - Idle times (lock after N minutes, screen off, sleep):
   `~/.config/hikaru/stasis.rune` (copy `data/stasis.rune`, or
-  `data/stasis.freebsd.rune` on FreeBSD).
+  `data/stasis.freebsd.rune` on FreeBSD). Without `stasis`, Hikaru can lock
+  by itself: see 7.12.
 
 To run your own list of programs instead, write a small script, put it on
 your `PATH`, and name it: `autostart my-autostart`. An absolute path is also
 accepted here. Add `hikaru-wallpaper --if-none` to it to keep the wallpaper.
 
-### 7.12 Lock screen program
+### 7.12 Lock screen
 
 ```text
 locker hikaru-lock
+idle-lock 300
+idle-lock-limit 10800
 ```
 
-`hikaru-lock` runs `waylock`. Any program that speaks the
-`ext-session-lock-v1` protocol works, for example `swaylock`.
+**`idle-lock`** locks the screen after that many seconds without a key press
+or a mouse move. `off` (or no line) switches it off. It needs no other
+program. The FreeBSD sample has 300, five minutes. In the Linux sample it is a
+comment, because there `stasis` locks; use one of the two.
+
+A film does not get locked away: a window you can see may ask to keep the
+screen awake, and the time starts again when it stops asking. But three hours
+(`idle-lock-limit`) after the last key press the screen locks all the same, so
+that a forgotten browser tab cannot keep it open all night.
+`idle-lock-limit off` removes that end. `hikaructl security` shows both
+numbers, and `idle_inhibited=1` while a window keeps the screen awake.
+
+**`locker`** is the program that asks for your password. `hikaru-lock` runs
+`waylock`. Any program that speaks the `ext-session-lock-v1` protocol works,
+for example `swaylock`. It is one name without arguments; for options write a
+small script that ends with `exec swaylock ...`.
+
+Hikaru locks first and then starts this program. When it dies, Hikaru starts
+it again. So:
+
+- If the program is not installed, the screen does **not** lock, because you
+  could not get back in. `hikaru --check` warns you.
+- If the name is right but the program is no lock screen, the screen locks and
+  stays locked. Try a new `locker` once, with nothing unsaved.
+- While the screen is locked, `hikaructl reload` is refused.
 
 ### 7.13 Warmer colours in the evening
 
@@ -468,7 +501,8 @@ night-light-temperature 4000
 ```
 
 Lower numbers are warmer (more orange). Outside those hours the screens are
-normal.
+normal. Screenshots always have the true colours: the monitor's output is warmed,
+and not the picture.
 
 ### 7.14 Focus follows the mouse
 
@@ -478,6 +512,161 @@ focus-follows-mouse off
 
 `on` (the built-in default) gives the keyboard to the window under the
 mouse. `off` (the samples) changes focus only on click or with keys.
+
+### 7.15 The bar at the top
+
+`hikaru-bar` is Hikaru's own bar: a small separate program, installed with
+Hikaru when the `fcft` library was there at build time, started by
+`hikaru-autostart`. It sits on **DP-1**, or, without a DP-1, on the monitor
+showing **2560x1080**; on no other monitor. It is icons first, with words
+only where an icon cannot say it, in a noir style: ink-black islands,
+paper white and greys, and one red for what needs your eye. The icons are
+Hikaru's own drawings, not a font:
+
+- left: a star (Hikaru, "to shine"), then each workspace as an icon (a
+  house for default, `</>` for development, a flask for research, a speech
+  bubble for communication, or its first letter). The workspace you are in
+  is a white pill with its sheets as marks inside: the red bar is the sheet
+  you are on, a black square a sheet with windows, a faint one an empty
+  sheet. Other workspaces are dark grey when empty, light grey with a dot
+  under them when they have windows, and white with a line under them when
+  another monitor shows them. A ghost with a number counts the windows
+  hidden in the scratchpad (white while one is shown). A red square shows
+  the mode (move, resize, ...) while one is active. A clipboard with an arrow
+  is a text on its way to another clipboard (7.18);
+- centre: the window you type in, its program's icon and its title, with
+  light falling through blinds across it and a short red line under it,
+  and a mark when it floats, is maximized, or is fullscreen;
+- right: the network (Wi-Fi or cable in grey with the address, or a red
+  crossed-out sign when offline), ZFS as a ring that fills with the fullest
+  pool and holds a Z (white, grey from 80 %, red from 90 % or when a pool is
+  not ONLINE; no ring without ZFS), and the time over the date.
+
+It has no buttons: clicks go through to what is below. It does not poll
+Hikaru: it redraws the moment a workspace, sheet, window, or title changes,
+and otherwise wakes once a minute for the clock, every 30 s for the network,
+and every 60 s for ZFS. It draws only when what it shows changed.
+
+Other monitor or size:
+
+```sh
+hikaru-bar --output HDMI-A-1           # this monitor instead of DP-1
+hikaru-bar --size 3440x1440            # the monitor showing this mode
+```
+
+To make that the default, set it for the session in a small script, for
+example `~/.local/bin/my-autostart`:
+
+```sh
+#!/bin/sh
+export HIKARU_BAR_OUTPUT=HDMI-A-1      # or HIKARU_BAR_SIZE=3440x1440
+exec hikaru-autostart
+```
+
+then `chmod +x ~/.local/bin/my-autostart` and `autostart my-autostart` in
+`hikaru.conf`. No icon font is needed. The text uses the first installed
+of JetBrains Mono, JetBrainsMono Nerd Font, and DejaVu Sans Mono (else any
+monospace font); with no font at all the bar is drawn without text. No bar:
+stop it with
+`pkill hikaru-bar`, or build Hikaru with `-Dbar=disabled`.
+
+### 7.16 Screenshots, and who may take them
+
+```text
+exec screenshot hikaru-screenshot
+bind Print exec screenshot
+capture screenshot
+```
+
+Print saves a picture of the screen in `~/Pictures/Screenshots`.
+
+**`capture`** names the commands that may copy the screen. They may when
+**you press their key**, and as long as they run. Every other program is
+refused, and Hikaru's log names it: `client 7 (process 4242) may not copy the
+screen`. This is the setting in the samples. Without the line every program
+may, at any time (`capture any`). With `capture off` nobody may.
+
+So `grim` typed in a terminal says `failed to copy output`. To take a picture
+of a part of the screen, write a script, bind it to a key, and name it too:
+
+```sh
+#!/bin/sh
+# ~/.local/bin/my-area-shot
+exec grim -g "$(slurp)" "$HOME/Pictures/area-$(date +%s).png"
+```
+
+```text
+exec area my-area-shot
+bind Shift+Print exec area
+capture screenshot area
+```
+
+The script has to run until the picture is taken; do not end it with `&`.
+
+Sharing the screen in a browser needs a portal program, which Hikaru does not
+have and does not start. One that you run yourself needs `capture any`, or a key
+that starts it.
+
+This keeps programs from watching quietly. It does not protect you from a
+program of yours that goes out of its way: it can read the pictures you
+saved, or change this file ([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)).
+
+### 7.17 Windows from jails, guests, and containers
+
+```text
+jail browser #5f87af
+jail work #af875f
+```
+
+Each line gives a jail a socket of its own and its windows a frame in this
+color, inside the usual border. hikaru-bar shows the name before the title of
+the window in focus. A name has letters, digits, `.`, `_`, and `-`, up to 31;
+there can be 16.
+
+`hikaructl jails` shows where the sockets are. Each is alone in a directory
+that you mount into the jail: [FREEBSD.md](FREEBSD.md#windows-from-a-jail) has
+the steps. A container on Linux gets it the same way:
+
+```sh
+podman run -v ~/.local/state/hikaru/jails/work:/hikaru:ro \
+    -e WAYLAND_DISPLAY=/hikaru/wayland-0 ...
+```
+
+A program that comes through such a socket cannot draw outside its frame, copy
+the screen, lock the session, or take the keyboard by itself. A frame in the
+red of a window that wants attention is one from a jail that has no line here.
+
+The frame tells you where a window is from. **It is no protection**: that is the
+jail's work ([ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md)).
+
+### 7.18 A clipboard for each jail
+
+```text
+bind Super+Ctrl+c clipboard-take
+bind Super+Ctrl+v clipboard-give
+```
+
+What you copy in a window can be pasted in windows of the same place: this
+system, or one jail. The same goes for text that you mark and paste with the
+middle button, and for what you drag.
+
+`clipboard-take` takes the text that was copied in the window in focus,
+`clipboard-give` puts it into the clipboard of the window in focus then. So from
+one place to another it is Ctrl+C, Super+Ctrl+C, the other window, Super+Ctrl+V,
+Ctrl+V. In between, hikaru-bar shows a clipboard with the name of the jail (none
+for this system) and the number of characters. Compare it with what you copied:
+a program can put something else there than its window shows.
+
+- Only text goes across, up to 1 MiB, and without control characters. When there
+  is none, or the program does not answer within three seconds, the bar shows
+  nothing and the log says why.
+- It can be given once. Taking again replaces it, and locking forgets it.
+- What a jail was given, its programs can read whenever they have the keyboard,
+  until you copy something else there.
+- Without a `jail` line there is one clipboard, and the keys do nothing.
+
+`hikaru --check` warns when there is a `jail` line and one of the two keys is
+missing. More in [ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md).
 
 ## 8. A complete small file
 
@@ -499,10 +688,13 @@ window-rule firefox workspace web
 
 exec launcher hikaru-menu
 exec browser firefox
+exec screenshot hikaru-screenshot
+capture screenshot
 
 bind Super+Return terminal
 bind Super+d exec launcher
 bind Super+b exec browser
+bind Print exec screenshot
 bind Super+q close
 bind Super+Tab focus-next
 bind Super+f fullscreen

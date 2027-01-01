@@ -1,51 +1,144 @@
 #!/bin/sh
-# External FreeBSD sleep hook. Not part of the compositor process.
-# devd or /etc/rc.suspend may call this before the kernel sleeps.
-# A live session must reach lock=locked. No session means exit 0 so a
-# suspend without Hikaru still proceeds. A live session that does not
-# lock in time exits 1.
-# HIKARU_LOCK_WAIT_SECONDS bounds the wait. Default 15. Zero does not sleep.
-set -eu
+# Locks Hikaru before the machine sleeps, from outside the compositor.
+#
+# As a user: this user's session. As root: every running session, each asked
+# as its own user, because the control socket serves nobody else, root
+# included. FreeBSD runs it as root through the rc.d script hikaru_lock.
+#
+# Exits 0 when each session is locked, and when none is running: a machine
+# without Hikaru still sleeps. Exits 1 when one runs that is not locked.
+#
+# HIKARU_LOCK_WAIT_SECONDS bounds the wait (default 5, 0 looks once). FreeBSD's
+# kernel sleeps in any case ten seconds after the request, so a refusal has
+# to come before that.
+# HIKARU_LOCK_SOCKETS is where root looks for sessions: shell patterns.
+set -u
+
+wait_seconds=${HIKARU_LOCK_WAIT_SECONDS:-5}
+case "$wait_seconds" in
+    '' | *[!0-9]*) wait_seconds=5 ;;
+esac
+# pam_xdg's directories, which FreeBSD logins get, and those of ConsoleKit.
+sockets=${HIKARU_LOCK_SOCKETS:-/var/run/xdg/*/hikaru-*.sock /var/run/user/*/hikaru-*.sock}
+
+# Asks one session, named by hikaructl options, until it is locked. Returns 1
+# when it does not lock in time and 3 when nobody answers.
+lock_session() {
+    security=$(hikaructl "$@" security 2>/dev/null) || return 3
+    case "$security" in
+        *lock=locked*) return 0 ;;
+    esac
+    # Hikaru locks, and starts the locker unless one is at it already. Either
+    # way the answer is lock=locked, not the exit status of this request.
+    reply=$(hikaructl "$@" lock 2>&1) || true
+    case "$reply" in
+        *"ERR no-locker "*)
+            echo "Hikaru: ${reply##*ERR no-locker } is not installed, so the session cannot be locked" >&2
+            return 1
+            ;;
+    esac
+    tries=$((wait_seconds * 5))
+    while :; do
+        security=$(hikaructl "$@" security 2>/dev/null) || return 1
+        case "$security" in
+            *lock=locked*) return 0 ;;
+        esac
+        [ "$tries" -gt 0 ] || return 1
+        tries=$((tries - 1))
+        sleep 0.2
+    done
+}
+
+# Compositors of this host. Jails (FreeBSD) and containers (Linux) lock
+# themselves or not; they do not own this screen.
+compositors() {
+    command -v pgrep >/dev/null 2>&1 || return 0
+    here=
+    case "$(uname -s)" in
+        FreeBSD)
+            [ "$(sysctl -n security.jail.jailed 2>/dev/null)" = 1 ] || here='-j none'
+            ;;
+        Linux)
+            if pgrep --help 2>&1 | grep -q -e --nslist; then
+                here="--ns $$ --nslist pid"
+            fi
+            ;;
+    esac
+    # shellcheck disable=SC2086
+    pgrep $here -x hikaru 2>/dev/null || true
+}
+
+lock_all_sessions() {
+    case $0 in
+        */*) self=$0 ;;
+        *) self=$(command -v "$0") ;;
+    esac
+    asked=
+    # shellcheck disable=SC2086
+    for socket in $sockets; do
+        [ -S "$socket" ] || continue
+        # ls and not stat, whose options differ between the systems.
+        # shellcheck disable=SC2012,SC2046
+        uid=$(ls -ldn "$socket" | awk '{ print $3 }')
+        user=$(id -un "$uid" 2>/dev/null) || continue
+        HIKARU_LOCK_SOCKET=$socket su -m "$user" -c "$self" &
+        asked="$asked $!:$uid:$user"
+    done
+    failed=0
+    answered=
+    for entry in $asked; do
+        user=${entry##*:}
+        uid=${entry#*:}
+        uid=${uid%%:*}
+        wait "${entry%%:*}"
+        case $? in
+            0) answered="$answered $uid" ;;
+            # Left behind by a compositor that crashed, unless one still runs.
+            3) ;;
+            *)
+                answered="$answered $uid"
+                echo "Hikaru: the session of $user did not lock before suspend" >&2
+                failed=1
+                ;;
+        esac
+    done
+    # Silence is not a lock: a compositor may hang, or keep its socket where
+    # nobody looked.
+    for pid in $(compositors); do
+        uid=$(ps -o uid= -p "$pid" 2>/dev/null | tr -d ' ')
+        [ -n "$uid" ] || continue
+        case " $answered " in
+            *" $uid "*) ;;
+            *)
+                echo "Hikaru: process $pid (uid $uid) does not answer at $sockets;" \
+                    "it may be unlocked" >&2
+                failed=1
+                ;;
+        esac
+    done
+    return "$failed"
+}
 
 if ! command -v hikaructl >/dev/null 2>&1; then
-    echo "Hikaru: hikaructl is unavailable; suspend hook leaves the machine alone" >&2
-    exit 0
+    # rc.d scripts run without the directory this was installed to.
+    case $0 in */*) PATH=$PATH:${0%/*} ;; esac
+    if ! command -v hikaructl >/dev/null 2>&1; then
+        echo "Hikaru: hikaructl is unavailable; nothing to lock" >&2
+        exit 0
+    fi
 fi
 
-security=$(hikaructl security 2>/dev/null) || {
-    echo "Hikaru: no running session; suspend hook does not lock" >&2
-    exit 0
-}
-case "$security" in
-    *lock=locked*)
-        exit 0
-        ;;
+if [ -n "${HIKARU_LOCK_SOCKET:-}" ]; then
+    lock_session --socket "$HIKARU_LOCK_SOCKET"
+    exit $?
+fi
+if [ "$(id -u)" = 0 ]; then
+    lock_all_sessions
+    exit $?
+fi
+lock_session
+case $? in
+    0 | 3) exit 0 ;;
 esac
-
-hikaructl lock >/dev/null 2>&1 || {
-    echo "Hikaru: lock request failed; refusing to signal ready for suspend" >&2
-    exit 1
-}
-
-wait_seconds=${HIKARU_LOCK_WAIT_SECONDS:-15}
-case "$wait_seconds" in
-    *[!0-9]*) wait_seconds=15 ;;
-esac
-
-security=$(hikaructl security 2>/dev/null) || exit 1
-case "$security" in
-    *lock=locked*) exit 0 ;;
-esac
-
-i=0
-while [ "$i" -lt "$wait_seconds" ]; do
-    sleep 1
-    i=$((i + 1))
-    security=$(hikaructl security 2>/dev/null) || exit 1
-    case "$security" in
-        *lock=locked*) exit 0 ;;
-    esac
-done
-
-echo "Hikaru: session did not lock before suspend" >&2
+echo "Hikaru: the session did not lock before suspend" >&2
 exit 1

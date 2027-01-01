@@ -284,21 +284,34 @@ input_method_protocol_code = custom_target('input-method protocol code',
   input: input_method_xml, output: 'input-method-unstable-v2-protocol.c',
   command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 
-hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep]
+hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
+  dependencies: wayland_server_dep, c_args: posix_args)
+hikaru_process_dep = declare_dependency(link_with: hikaru_process,
+  include_directories: hikaru_inc, dependencies: wayland_server_dep)
+
+hikaru_peer = static_library('hikaru_peer', 'hikaru_peer.c', dependencies: hikaru_dep)
+hikaru_peer_dep = declare_dependency(link_with: hikaru_peer, dependencies: hikaru_dep)
+
+hikaru_text = static_library('hikaru_text', 'hikaru_text.c',
+  dependencies: wayland_server_dep, c_args: posix_args)
+hikaru_text_dep = declare_dependency(link_with: hikaru_text, include_directories: hikaru_inc,
+  dependencies: wayland_server_dep)
+
+hikaru_shell_deps = [hikaru_output_dep, hikaru_logind_dep, hikaru_process_dep, hikaru_peer_dep, hikaru_text_dep]
 if hikaru_has_xwayland
   hikaru_shell_deps += [xcb_dep, xcb_icccm_dep, xcb_ewmh_dep]
 endif
 
 hikaru_shell = static_library('hikaru_shell',
   ['hikaru_shell.c', 'hikaru_lock.c', 'hikaru_xwayland.c', 'hikaru_layer.c',
-   'hikaru_screencopy.c'],
+   'hikaru_screencopy.c', 'hikaru_jail.c', 'hikaru_clipboard.c'],
   xdg_server_header, pointer_constraints_header, cursor_shape_header, content_type_header,
   content_type_protocol_code, tablet_header, layer_shell_header, screencopy_header,
   screencopy_protocol_code,
   dependencies: hikaru_shell_deps,
   c_args: hikaru_wlroots_args)
 hikaru_shell_dep = declare_dependency(link_with: hikaru_shell,
-  dependencies: hikaru_output_dep, sources: xdg_server_header)
+  dependencies: [hikaru_output_dep, hikaru_process_dep, hikaru_peer_dep], sources: xdg_server_header)
 
 hikaru_ipc = static_library(
   'hikaru_ipc',
@@ -310,13 +323,8 @@ hikaru_ipc_dep = declare_dependency(
   dependencies: hikaru_shell_dep
 )
 
-hikaru_process = static_library('hikaru_process', 'hikaru_process.c',
-  dependencies: wayland_server_dep, c_args: posix_args)
-hikaru_process_dep = declare_dependency(link_with: hikaru_process,
-  include_directories: hikaru_inc, dependencies: wayland_server_dep)
-
 libinput_dep = dependency('libinput')
-hikaru_input = static_library('hikaru_input', 'hikaru_input.c',
+hikaru_input = static_library('hikaru_input', 'hikaru_input.c', 'hikaru_renderer.c',
   cursor_shape_header, pointer_constraints_header, tablet_header,
   dependencies: [hikaru_shell_dep, hikaru_config_dep, hikaru_process_dep, xkb_dep, libinput_dep])
 hikaru_input_dep = declare_dependency(link_with: hikaru_input,
@@ -335,6 +343,47 @@ hikaru_runtime = executable(
   ],
   install: true
 )
+
+# hikaru-bar: a separate Wayland client, never part of the compositor.
+bar_fcft_dep = dependency('fcft', version: '>=3.0', required: false)
+bar_wayland_client_dep = dependency('wayland-client', version: '>=1.22', required: get_option('bar'))
+if not bar_fcft_dep.found() and bar_wayland_client_dep.found()
+  # FreeBSD 14's freetype2.pc requires bzip2, which has no .pc file there,
+  # so pkg-config cannot resolve an installed fcft. fcft's public header
+  # needs only pixman: link the library from wayland-client's prefix.
+  bar_cc = meson.get_compiler('c')
+  bar_fcft_include = '-I' + bar_wayland_client_dep.get_variable(pkgconfig: 'includedir')
+  bar_fcft_lib = bar_cc.find_library('fcft', required: false,
+    dirs: [bar_wayland_client_dep.get_variable(pkgconfig: 'libdir')])
+  if bar_fcft_lib.found() and bar_cc.has_header_symbol('fcft/fcft.h', 'fcft_rasterize_char_utf32',
+      args: [bar_fcft_include], dependencies: pixman_dep)
+    bar_fcft_dep = declare_dependency(compile_args: [bar_fcft_include], dependencies: [bar_fcft_lib, pixman_dep])
+    message('fcft: pkg-config cannot resolve it; using the installed library directly')
+  endif
+endif
+if get_option('bar').enabled() and not bar_fcft_dep.found()
+  error('-Dbar=enabled needs fcft (and tllist for its pkg-config file)')
+endif
+hikaru_has_bar = bar_fcft_dep.found() and bar_wayland_client_dep.found()
+if hikaru_has_bar
+  # The pure parts, also linked by the unit tests: parsing and the icons.
+  hikaru_bar_pure = static_library('hikaru_bar_pure', 'bar/bar_model.c', 'bar/bar_icons.c',
+    c_args: posix_args, dependencies: libm_dep)
+  hikaru_bar = executable(
+    'hikaru-bar',
+    'bar/bar_main.c',
+    'bar/bar_render.c',
+    'bar/bar_probe.c',
+    layer_shell_client_header,
+    layer_shell_protocol_code,
+    xdg_protocol_code,
+    link_with: hikaru_bar_pure,
+    c_args: ['-DHIKARU_VERSION="' + meson.project_version() + '"'] + posix_args,
+    dependencies: [bar_wayland_client_dep, pixman_dep, bar_fcft_dep, libm_dep],
+    install: true
+  )
+  install_man(meson.project_source_root() / 'data' / 'man' / 'hikaru-bar.1')
+endif
 
 hikaructl = executable(
   'hikaructl',
@@ -409,11 +458,23 @@ install_data(
     meson.project_source_root() / 'data' / 'session' / 'logind-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'tlp-hikaru.conf',
     meson.project_source_root() / 'data' / 'session' / 'greetd-hikaru.toml',
-    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop',
-    meson.project_source_root() / 'data' / 'session' / 'freebsd-rc.suspend'
+    meson.project_source_root() / 'data' / 'session' / 'hikaru-uwsm.desktop'
   ],
   install_dir: get_option('datadir') / 'hikaru' / 'session'
 )
+# Lock before suspend: found by /etc/rc.suspend, disabled until
+# hikaru_lock_enable=YES. Other systems get only the check that it is a shell
+# script (tests).
+hikaru_lock_rc = configure_file(
+  input: meson.project_source_root() / 'data' / 'freebsd' / 'hikaru_lock.in',
+  output: 'hikaru_lock',
+  configuration: { 'bindir': get_option('prefix') / get_option('bindir') }
+)
+if host_machine.system() == 'freebsd'
+  install_data(hikaru_lock_rc,
+    install_dir: get_option('sysconfdir') / 'rc.d',
+    install_mode: 'rwxr-xr-x')
+endif
 install_man(
   meson.project_source_root() / 'data' / 'man' / 'hikaru.1',
   meson.project_source_root() / 'data' / 'man' / 'hikaructl.1',

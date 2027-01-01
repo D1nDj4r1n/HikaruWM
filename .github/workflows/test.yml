@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base
+    env:
+      # The tests on the renderer for a GPU (tests/software_gpu.h) must run here.
+      HIKARU_TEST_GPU_REQUIRED: "1"
     steps:
       - name: Install the versioned wlroots 0.20 toolchain
         run: |
@@ -17,7 +20,7 @@ jobs:
             git base-devel meson ninja pkgconf python clang \
             wayland wlroots0.20 pixman libxkbcommon libinput wayland-protocols \
             xorg-xwayland xorg-xeyes xterm xclip libxcb xcb-util-wm \
-            foot tmux weston ttf-dejavu mandoc
+            foot tmux weston ttf-dejavu mandoc fcft tllist mesa
           pkg-config --modversion wlroots-0.20
           pkg-config --exists 'wlroots-0.20 >= 0.20.2'
           pkg-config --exists 'wlroots-0.20 < 0.21'
@@ -34,7 +37,7 @@ jobs:
       - name: Native Wayland build and tests
         run: |
           sh .github/ci/build-and-test.sh "Arch native" build/wlroots020 \
-            --buildtype=debug -Dxwayland=disabled -Dwarning_level=3 -Dwerror=true
+            --buildtype=debug -Dxwayland=disabled -Dbar=enabled -Dwarning_level=3 -Dwerror=true
           ldd build/wlroots020/src/hikaru | grep 'libwlroots-0.20.so'
       - name: Install from the checkout and start the installed compositor
         run: sh .github/ci/install-smoke.sh
@@ -90,7 +93,11 @@ jobs:
       fail-fast: false
       matrix:
         # 15 replaced the unix(4) stream implementation; 14 keeps the old one.
-        release: ["14.3", "15.0"]
+        # A major version is the newest release of that branch: FreeBSD builds
+        # packages on the oldest supported minor release, so a pinned minor
+        # stops running them at its end of life (15.0: tmux needs libc
+        # FBSD_1.9). freebsd-vm.sh prints the exact release.
+        release: ["14", "15"]
     steps:
       - uses: actions/checkout@v5
       - name: Build and test in a FreeBSD VM
@@ -112,5 +119,82 @@ jobs:
           if [ "$status" != 0 ]; then
             grep '^::error' freebsd-vm.log 2>/dev/null || true
             sh .github/ci/annotate-failure.sh "FreeBSD VM exit $status" freebsd-vm.log 7000
+            exit 1
+          fi
+
+  freebsd-seat:
+    # A console login, seatd, evdev keys, waylock with a real password, a jail,
+    # console switches, and /etc/rc.suspend: what the build job cannot see.
+    name: FreeBSD ${{ matrix.release }} seat session
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14", "15"]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run a session in a FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          usesh: true
+          copyback: true
+          run: |
+            status=0
+            sh .github/ci/freebsd-seat.sh > freebsd-seat.log 2>&1 || status=$?
+            echo "$status" > freebsd-seat.status
+      - name: Report the seat session
+        if: always()
+        run: |
+          cat freebsd-seat.log 2>/dev/null || true
+          status=$(cat freebsd-seat.status 2>/dev/null || echo missing)
+          echo "FreeBSD seat status: $status"
+          if [ "$status" != 0 ]; then
+            grep '^FAILED' freebsd-seat.log > failed-checks.log 2>/dev/null || true
+            sh .github/ci/annotate-failure.sh "FreeBSD seat: failed checks" failed-checks.log 3500
+            sh .github/ci/annotate-failure.sh "FreeBSD seat exit $status" freebsd-seat.log 10500
+            exit 1
+          fi
+
+  linux-drm:
+    # A DRM device without a monitor (vkms) and a keyboard made of software:
+    # the only job where Hikaru drives an output through the kernel.
+    name: Linux DRM session (vkms)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Load a virtual GPU and virtual input
+        run: |
+          uname -r
+          ls /dev/dri 2>/dev/null | sort > cards.before || true
+          # Newer runner kernels ship both modules; older ones keep them in a
+          # package of their own.
+          if ! sudo modprobe vkms || ! sudo modprobe uinput; then
+            find "/lib/modules/$(uname -r)" -name 'vkms*' -o -name 'uinput*'
+            sudo apt-get update -q
+            apt-cache search "modules.*$(uname -r)"
+            sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+            sudo modprobe vkms
+            sudo modprobe uinput
+          fi
+          sudo udevadm settle
+          ls /dev/dri | sort > cards.after
+          card=$(comm -13 cards.before cards.after | grep '^card' | head -n 1)
+          test -n "$card"
+          echo "card=/dev/dri/$card" >> "$GITHUB_ENV"
+          ls -l /dev/dri /dev/uinput /dev/tty0 /dev/tty2 /dev/tty3
+      - name: Run a session on it
+        run: |
+          status=0
+          docker run --rm --privileged --network host -v /dev:/dev -v /run/udev:/run/udev:ro \
+            -v "$PWD:/src" -w /src archlinux:base sh .github/ci/linux-drm.sh "$card" \
+            > linux-drm.log 2>&1 || status=$?
+          cat linux-drm.log
+          if [ "$status" != 0 ]; then
+            grep '^FAILED' linux-drm.log > failed-checks.log || true
+            sh .github/ci/annotate-failure.sh "Linux DRM: failed checks" failed-checks.log 3500
+            sh .github/ci/annotate-failure.sh "Linux DRM exit $status" linux-drm.log 10500
             exit 1
           fi

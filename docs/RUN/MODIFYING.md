@@ -59,7 +59,10 @@ Every setting, with recipes and error messages, is in
 | a program always on one workspace | `window-rule firefox workspace web` | 7.10 |
 | my own wallpaper | nothing: run `hikaru-wallpaper ~/Pictures/beach.jpg` | 7.11 |
 | another lock screen | `locker NAME` (one program, no arguments) | 7.12 |
+| lock after five minutes without input | `idle-lock 300` | 7.12 |
+| let another command take screenshots | `capture screenshot NAME` | 7.16 |
 | warmer colours at night | `night-light on` | 7.13 |
+| the bar on another monitor | `hikaru-bar --output NAME` from your own autostart script | 7.15 |
 
 Key bindings: if your file has at least one `bind` line, only your `bind`
 lines exist; the compiled ones are gone. The sample file lists them all, so
@@ -82,8 +85,9 @@ exec foot -e nvim "$HOME/notes.md"
 | Terminal look | `~/.config/foot/foot.ini` | new foot windows |
 | tmux | `~/.config/tmux/tmux.conf` | `tmux source-file ~/.config/tmux/tmux.conf` |
 | Notifications | `~/.config/mako/config` (`hikaru-theme mako` copies Hikaru's) | `makoctl reload` |
-| Idle: lock, screen off, sleep | `~/.config/hikaru/stasis.rune` | log out and in |
+| Idle: screen off, sleep, lock | `~/.config/hikaru/stasis.rune` | log out and in |
 | Wallpaper | `~/.config/hikaru/wallpaper` | `hikaru-wallpaper` |
+| Bar | none: options `--output`, `--size`; look in `src/bar/bar_render.c` | `pkill hikaru-bar; hikaru-bar &` |
 | Menu colours and font | a copy of `hikaru-menu` named in `exec launcher` | next Super+d |
 | Lock colours | a copy of `hikaru-lock` named in `locker` | next lock |
 | GTK and Firefox dark mode | `~/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | restart the program |
@@ -151,7 +155,9 @@ out. Change policy in Core; change how wlroots shows it in the adapters.
 | `src/hikaru_ipc.c`, `hikaru_ctl.c` | the control socket and `hikaructl` | add a query or allow an action |
 | `src/hikaru_xwayland.c` | X11 programs | |
 | `src/hikaru_runtime.c` | `main`: start-up and shutdown order | |
-| `data/` | sample configs, theme files, scripts, man pages, wallpaper | |
+| `data/` | sample configs, theme files, scripts, man pages, wallpaper, the FreeBSD rc.d script | |
+| `scripts/` | installer, FreeBSD host check, soak sampler | |
+| `.github/ci/` | what CI runs, whole sessions included | |
 | `tests/` | one test file per area; `meson test` runs them all | |
 
 [docs/ARC/INTERN-READING.md](../ARC/INTERN-READING.md) reads the C in the

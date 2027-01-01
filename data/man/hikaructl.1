@@ -54,8 +54,19 @@ Print the version and exit.
 .SH INSPECTION COMMANDS
 .TP
 .B state
-Lock phase, input mode, and the number of clients, views, outputs,
-workspaces, sheets, groups and marks.
+Lock phase, input mode, the number of clients, views, outputs, workspaces,
+sheets, groups and marks, and the clients whose copy and whose marked text can be
+pasted in the window in focus (\-1: nothing, \-2: a text that Hikaru has).
+Last the text that is on its way from one clipboard to another
+.RB ( clipboard\-take
+in
+.BR hikaru.conf (5)):
+.BR carry =none,
+.BR taking ,
+.BR taken ,
+or
+.BR given ,
+its length, and the jail it is from with its color, empty for this system.
 .TP
 .B outputs
 Each output: identifier, name, mode, scale, workspace, layout position,
@@ -73,6 +84,17 @@ the monitor reports them (empty or 0 when it does not).
 .B \-\-redact
 hides the make, model and serial.
 .TP
+.B subscribe
+Prints
+.B OK subscribed ,
+then a line
+.B changed
+each time Hikaru's state changes (several changes at once are one line),
+until Hikaru exits or the reader closes the pipe.
+The lines carry no state; ask with the commands above.
+A bar uses this instead of asking again and again.
+At most eight connections subscribe at a time.
+.TP
 .B modes
 For each output a
 .I modes
@@ -89,27 +111,65 @@ the focused output, workspace, sheet and view.
 .BR workspaces ", " sheets ", " groups ", " marks
 The corresponding objects.
 .TP
+.B jails
+The jails in the configuration: name, color of the frame, clients, windows,
+and the path of the socket, which is empty when another session has it. The
+last fields of
+.B views
+and
+.B clients
+are the jail that each is from and its color, empty for this system.
+.TP
 .BR clients ", " surfaces
 Wayland clients and surfaces with their lifecycle phase.
 .TP
 .B input
-Input devices, pointer position, input mode, shortcut inhibition and input
-method state.
+Input devices, pointer position, input mode, shortcut inhibition, input
+method state, and the modifiers held down, as in
+.BR modifiers=+Ctrl+Alt
+or
+.BR modifiers=none .
 .TP
 .BR renderer ", " damage
-Submitted, presented and direct-scanout frame counts.
+Submitted, presented and direct-scanout frame counts, whether the GPU draws
+.RB ( drawing=gpu )
+or the processor
+.RB ( drawing=software ),
+and how often the driver has reset the GPU
+.RB ( gpu_resets= ).
 .TP
 .B security
-Lock phase, whether session contents are exposed, capture and XWayland
-state.
+Lock phase, whether a lock client is attached
+.RB ( locker=1 ),
+whether session contents are exposed, capture and XWayland state, the
+seconds of
+.B idle\-lock
+and
+.B idle\-lock\-limit
+(0 is off), whether a window in sight keeps the screen awake
+.RB ( idle_inhibited=1 ),
+and who may copy the screen
+.RB ( capture=any ", " commands
+or
+.BR off ).
+.B lock=locked locker=0
+is a locked session whose locker is starting or died.
 .PP
 Names, titles and application IDs are percent-encoded so that every reply
 field is one printable token.
 .SH CONTROL COMMANDS
 .TP
 .B lock
-Start the configured locker.
-The session is locked once the locker connects.
+Lock the session and start the configured locker.
+The reply is
+.B OK locker\-requested
+or, when that program is not installed and the session therefore stays open,
+.BI "ERR no\-locker " program \fR.
+On a locked session without a locker it starts one at once.
+.B lock=locked
+in
+.B security
+says that nothing is visible any more.
 .TP
 .B reload
 Read and validate the configuration file again.
@@ -118,6 +178,8 @@ The reply is
 or
 .BR "ERR reload-rejected" ;
 a rejected file leaves the session unchanged.
+A locked session answers
+.BR "ERR reload\-locked" .
 .TP
 .BI output\-disable " id" ", output\-enable " id
 Disable or enable an output by the identifier shown by

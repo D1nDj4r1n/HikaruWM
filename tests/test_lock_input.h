@@ -178,6 +178,9 @@ static int test_lock_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(ime_display) >= 0 && wl_display_roundtrip(app_display) >= 0);
     assert(probe.presses[KEY_F] == 1 && probe.releases[KEY_F] == 1 && probe.modifiers == modifiers_before);
     assert(app.presses[KEY_F] == 0 && app.keyboard_surface == NULL);
+    /* The way to another console stays open while locking and locked: it is
+     * how a session whose locker died is reached. */
+    expect_virtual_terminal(control, KEY_F5, 5);
 
     /* Deliberately wait for the protected opaque fallback before mapping. */
     while (!state.locked) assert(wl_display_dispatch(lock_display) >= 0);
@@ -205,6 +208,8 @@ static int test_lock_input_client(const char *socket, int control) {
     assert(locker.pointer_surface == surface && locker.pointer_buttons == 1 && locker.pointer_releases == 1);
     assert(probe.presses[KEY_F] == 1 && probe.releases[KEY_F] == 1 && probe.modifiers == modifiers_before);
     assert(app.presses[KEY_F] == 0 && app.pointer_buttons == 0 && app.keyboard_surface == NULL);
+    expect_virtual_terminal(control, KEY_F6, 6);
+    assert(wl_display_roundtrip(lock_display) >= 0 && locker.presses[KEY_F6] == 0);
     assert(input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT }).focus_view_id == -1);
 
     unsigned configures = state.configures;

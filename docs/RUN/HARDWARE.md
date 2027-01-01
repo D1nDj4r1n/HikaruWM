@@ -62,7 +62,7 @@ The terminal is the sample's foot running tmux.
 35. [ ] Entering move, mark, group, sheet, or workspace mode turns the focused window's border to the urgent color without resizing any window; Super+Tab between two windows does not make either one redraw at a new size
 36. [ ] A three-finger swipe left or right changes workspace. A three-finger swipe up or down changes sheet. A pinch still reaches Firefox. The same swipe does nothing while locked
 37. [ ] With mako installed, `notify-send hikaru hello` appears on the focused output in the session colors. Super+Shift+n dismisses it. The same notification is not visible while the session is locked. A missing mako is one autostart log line and Hikaru still runs
-38. [ ] After `hikaru-theme`, foot, tmux, the Super+d menu (`hikaru-menu`), the lock screen, mako, and a GTK program (and Firefox) use the session colors; foot uses a monospace font; an idle tmux causes no frames (`submitted=` in `hikaructl renderer` does not grow). On wmenu without `wmenu-run`, Super+d still lists and starts programs. Unplugging a monitor with a bar (waybar) closes that bar; its tray menus open and stay on screen
+38. [ ] After `hikaru-theme`, foot, tmux, the Super+d menu (`hikaru-menu`), the lock screen, mako, and a GTK program (and Firefox) use the session colors; foot uses a monospace font; an idle tmux causes no frames (`submitted=` in `hikaructl renderer` does not grow). On wmenu without `wmenu-run`, Super+d still lists and starts programs. Unplugging a monitor with a bar (hikaru-bar or waybar) closes that bar; its tray menus open and stay on screen
 
 If step 9 or 17 still shows motion, note whether it is a single jump or a
 multi-frame animation, whether wbg is running, and the output layout x from
@@ -98,7 +98,10 @@ the greeter default.
 - [ ] Correct password restores the previous workspace, sheets, and focus
 - [ ] Second lock request does not start a second waylock
 - [ ] Killing waylock while locked does not show the desktop
-- [ ] A replacement waylock can unlock
+- [ ] Hikaru starts another waylock by itself, and that one can unlock
+- [ ] With a menu open in Firefox, Super+Shift+m locks, the menu closes, and the password unlocks
+- [ ] With waylock renamed, Super+Shift+m does not lock and the log says why
+- [ ] Print saves a picture of the screen; `grim` in a terminal is refused and the log names its process
 - [ ] Lock with two monitors; neither shows desktop content
 - [ ] Hotplug a monitor while locked; the new output does not show the desktop
 - [ ] Unplug a monitor while locked; the session stays locked
@@ -159,17 +162,26 @@ These follow ADR 0011. None of them has a physical run.
 - [ ] Super+minus hides the focused view and shows it again as floating, then restores the previous focus
 - [ ] Destroying the output that shows a scratchpad window stashes it when no other enabled output shows that workspace
 - [ ] Every window has the same border width; only the focused one has the focused color
+- [ ] The bar is not over a fullscreen film, and a maximized Firefox has its tabs below the bar
+- [ ] A window from a jail with a socket of its own has its frame on the GPU, also fullscreen, and so have its menus
+- [ ] A password copied on the host cannot be pasted in a window from a jail; after Super+Ctrl+c there and Super+Ctrl+v here it can, and the bar shows it in between
+- [ ] In Neovim, `"+yy` and `"+p` work with `wl-clipboard`, in tmux as well, and the keyboard is back at once
 - [ ] Super+r paints the focused border with the urgent color and Escape clears it
 - [ ] `layout scroll` on an ultrawide panel shows a 16:9 column and hides the off-screen column
 - [ ] Super+o shows views from every sheet of the focused workspace, and leaving it follows the selected view
 - [ ] wlsunset changes the panel through gamma control, and a security-context client cannot bind that global
+- [ ] `gamma-temperature 3000` and a reload turn the panel orange at once, `0` turns it back, and a screenshot is not orange; the same after the panel was off
+- [ ] `hikaructl renderer` says `drawing=gpu`, and the log names the GPU (`GL renderer:`) and not `llvmpipe`
+- [ ] After a GPU hang (`dmesg`, Intel: `GPU HANG`) the session goes on, every window and the wallpaper are there again, and `gpu_resets=` in `hikaructl renderer` has grown
 - [ ] `allow-tearing on` during fullscreen video does not fail the output if the backend rejects tearing
 - [ ] An `input` line for one device name changes that device and leaves another pointer alone
 - [ ] `animation-ms 0` does not schedule frames while the desktop is idle
 - [ ] `blur dim` only changes unfocused window opacity
 - [ ] Super+left drag moves a floating window with the pointer and drops it on release; a tiled window detaches and follows the same way
 - [ ] Dragging a window titlebar (`xdg_toplevel.move`) follows the pointer and does not leave the button stuck in the client
-- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; Escape drops it inside the output
+- [ ] Super+Shift+r then `h`/`j`/`k`/`l` slides the focused view as floating; past the screen edge it hangs over, its middle on the next monitor moves it there; Escape drops it where it is
+- [ ] On DP-1 (2560x1080), `hikaru-bar` appears after login in black, white, and grey with the star, the white workspace pill and its sheet marks (the current sheet red), follows Super+1..6 and Super+Alt+1..6 at once, shows the focused window's icon and title, the Wi-Fi or cable icon and address (the unplugged sign with the cable pulled or Wi-Fi off), the ZFS ring, and the clock, every icon sharp at the monitor's scale; it is not on the other monitors; windows start below it; `top` shows no hikaru-bar or hikaru CPU while idle (ADR 0024, ADR 0025)
+- [ ] A floating window opened before a tiled one stays above it after Super+s; Firefox or a GTK window in a narrow tile is cut at the tile edge and does not cover its neighbour; its menus are not cut (ADR 0022)
 - [ ] Set `focus-follows-mouse on` (the daily sample is `off`): moving the pointer onto a window focuses it, and a held button does not. Restore `off` afterward
 - [ ] `night-light on` warms the panel inside the configured clock window and leaves 6500 outside it; wlsunset still owns the output while it holds gamma control
 
@@ -224,19 +236,25 @@ may be used to find wakeup sources; do not apply its "tunables" as policy.
 
 ## FreeBSD
 
-CI builds and tests FreeBSD in a VM without a GPU, seat, or battery. On a
-FreeBSD machine, follow [FREEBSD.md](FREEBSD.md) for drm-kmod and seatd, then:
+CI runs a whole FreeBSD session in a VM, with seatd, keys, waylock, and
+consoles, but without a GPU, a real suspend, or a battery. On a FreeBSD
+machine, follow [FREEBSD.md](FREEBSD.md), then:
 
-- [ ] `seatd-launch hikaru` (or seatd as a service and plain `hikaru`) opens the panel, keyboard, and touchpad
+- [ ] `sh scripts/hikaru-freebsd-check` reports nothing MISSING; keep its output with this record
+- [ ] `dbus-run-session hikaru` from `ttyv1`, with seatd as a service, opens the monitor, keyboard, and touchpad
 - [ ] foot, Neovim, and Firefox map and take the keyboard; workspace and sheet changes behave as on Linux
 - [ ] `backlight` brightness keys and `mixer` volume keys from the FreeBSD sample work
-- [ ] waylock locks and unlocks; killing it does not reveal the desktop
+- [ ] waylock locks and unlocks; killing it does not reveal the desktop, and another appears
+- [ ] Five minutes without input lock the session (`idle-lock 300`); a film in Firefox holds that off
 - [ ] `hikaru-suspend` refuses while unlocked, suspends with `acpiconf -s 3` while locked, and resumes locked
+- [ ] With `hikaru_lock_enable=YES`, closing the lid or `acpiconf -s 3` in an unlocked session locks first and resumes locked; with waylock renamed, the suspend is cancelled and `/var/log/messages` says so
 - [ ] An external monitor hotplug keeps workspaces
+- [ ] Ctrl+Alt+F2 shows another console and Ctrl+Alt+F1 (or the console Hikaru runs on) brings the session back: same workspaces, modes, focus, and scratchpad windows; the same while locked, where it comes back locked
 - [ ] The long-session and battery checks above, with `procstat` and `acpiconf` as the data sources
 
 ## Recovery if the locker fails
 
-From a previously verified TTY: `loginctl terminate-session` or `pkill -x hikaru`.
-Start the known-good session. Do not kill waylock to unlock. Do not patch the
+From a previously verified TTY, `pkill -x waylock`: that does not unlock, but
+Hikaru starts another one. If none works, `loginctl terminate-session` or
+`pkill -x hikaru`, and start the known-good session. Do not patch the
 compositor to treat locker death as unlock.

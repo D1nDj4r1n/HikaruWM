@@ -35,7 +35,7 @@ run_theme() {
 config=$work/home/.config
 run_theme "$work/home" > "$work/out"
 test -f "$config/foot/foot.ini" || fail "foot.ini was not written"
-grep -q '^background=1e1e2e$' "$config/foot/foot.ini" || fail "foot.ini lacks the palette"
+grep -q '^background=0b0b0c$' "$config/foot/foot.ini" || fail "foot.ini lacks the palette"
 cmp -s "$config/tmux/tmux.conf" "$root/data/themes/tmux.conf" || fail "tmux.conf differs"
 cmp -s "$config/gtk-3.0/settings.ini" "$root/data/themes/gtk.ini" || fail "gtk-3.0 settings differ"
 cmp -s "$config/gtk-4.0/settings.ini" "$root/data/themes/gtk.ini" || fail "gtk-4.0 settings differ"
@@ -93,7 +93,7 @@ chmod 755 "$work/oldfoot/foot"
 env -u XDG_CONFIG_HOME HOME="$work/home4" PATH="$work/oldfoot:$work/bin:$PATH" sh "$theme" foot > "$work/out"
 old=$work/home4/.config/foot/foot.ini
 grep -qx '\[colors\]' "$old" || fail "old foot did not get [colors]"
-grep -qx 'color=11111b f5e0dc' "$old" || fail "old foot did not get [cursor] color="
+grep -qx 'color=0b0b0c f1eee8' "$old" || fail "old foot did not get [cursor] color="
 grep -q '^cursor=' "$old" && fail "old foot kept colors.cursor"
 grep -q 'level 2' "$work/out" || fail "the adaptation was not reported"
 
@@ -123,7 +123,7 @@ EOF
 chmod 755 "$work/menu/wmenu-run"
 export HIKARU_TEST_MENU="$work/menu.args"
 HIKARU_MENU_FONT="Test Mono 12" PATH="$work/menu:$PATH" sh "$menu" -b
-printf '%s\n' -i -f "Test Mono 12" -N 1e1e2e -n cdd6f4 -M 89b4fa -m 1e1e2e -S 313244 -s 89b4fa -b \
+printf '%s\n' -i -f "Test Mono 12" -N 0b0b0c -n b6b6bb -M f1eee8 -m 0b0b0c -S 2c2c30 -s f1eee8 -b \
     > "$work/menu.expected"
 cmp -s "$work/menu.args" "$work/menu.expected" || fail "hikaru-menu passed other arguments"
 
@@ -135,7 +135,13 @@ cat > /dev/null
 printf '%s\n' 'echo $(touch HIKARU_EXPANDED) plain'
 EOF
 chmod 755 "$work/wmenu/wmenu"
-out=$(cd "$work" && PATH="$work/wmenu:/usr/bin:/bin" sh "$menu")
+# Only what this needs: a wmenu-run installed in /usr/bin must stay out.
+for tool in cat echo sort; do
+    for directory in /bin /usr/bin; do
+        [ ! -x "$directory/$tool" ] || ln -sf "$directory/$tool" "$work/wmenu/$tool"
+    done
+done
+out=$(cd "$work" && PATH="$work/wmenu" /bin/sh "$menu")
 test "$out" = '$(touch HIKARU_EXPANDED) plain' || fail "the choice was not run as words: $out"
 test ! -e "$work/HIKARU_EXPANDED" || fail "the choice went through a shell"
 

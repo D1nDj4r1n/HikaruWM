@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "hikaru_core.h"
@@ -169,12 +170,12 @@ static void test_client_ownership(void) {
     assert(tree.root_id == root && tree.view_id == root_view && tree.client_id == first_client);
     assert(hikaru_state_surface_map(&state, root, true, &changes));
     assert(state.clients[0].phase == HIKARU_CLIENT_MAPPED || state.clients[0].phase == HIKARU_CLIENT_ACTIVE);
-    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
-    assert(state.selection_client_id == first_client);
-    assert(hikaru_state_request_primary_selection(&state, first_client, true, &changes));
-    assert(state.primary_selection_client_id == first_client);
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, first_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, NULL) == first_client);
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, first_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == first_client);
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, second_client, true, &changes));
     assert(hikaru_state_surface_map(&state, dialog, true, &changes));
     assert(state.focus.view_index == 1);
     assert(hikaru_state_set_mark(&state, "dialog", dialog_view));
@@ -195,12 +196,12 @@ static void test_client_ownership(void) {
     assert(state.views[1].id == dialog_view && state.focus.view_index == 1);
     assert(hikaru_state_surface_map(&state, foreign, true, &changes));
     assert(state.focus.view_index == 1);
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, second_client, true, &changes));
     assert(hikaru_state_set_focus(&state, state.views[2].workspace_index, state.views[2].sheet_index, 2));
-    assert(!hikaru_state_request_selection(&state, first_client, false, &changes));
+    assert(!hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, first_client, false, &changes));
     assert(hikaru_state_disconnect_client(&state, first_client, &changes));
-    assert(state.selection_client_id == -1);
-    assert(state.primary_selection_client_id == -1);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, NULL) == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == HIKARU_SELECTION_NONE);
     assert(state.client_count == 1 && state.surface_count == 1 && state.view_count == 1);
     assert(state.views[0].id == foreign_view && state.focus.view_index == 0 && state.mark_count == 0);
     assert(hikaru_state_is_valid(&state));
@@ -222,33 +223,377 @@ static void test_selection_bridge(void) {
     struct hikaru_change_set changes;
     assert(hikaru_state_manage_view(&state, root, &changes) >= 0);
     assert(hikaru_state_surface_map(&state, root, true, &changes));
-    assert(hikaru_state_request_selection(&state, first_client, true, &changes));
-    assert(!hikaru_state_request_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_request_primary_selection(&state, second_client, true, &changes));
-    assert(hikaru_state_bridge_selection(&state, second_client, true, &changes));
-    assert(state.selection_client_id == second_client);
-    assert(hikaru_state_bridge_primary_selection(&state, second_client, true, &changes));
-    assert(state.primary_selection_client_id == second_client);
-    assert(!hikaru_state_bridge_selection(&state, 9999, true, &changes));
+    const enum hikaru_selection clipboard = HIKARU_SELECTION_CLIPBOARD, primary = HIKARU_SELECTION_PRIMARY;
+    assert(hikaru_state_request_selection(&state, clipboard, first_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, clipboard, second_client, true, &changes));
+    assert(!hikaru_state_request_selection(&state, primary, second_client, true, &changes));
+    /* An X11 program that quits takes back its own copy, not a newer one. */
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == first_client);
+    assert(hikaru_state_bridge_selection(&state, clipboard, second_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == second_client);
+    assert(hikaru_state_bridge_selection(&state, primary, second_client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, primary, NULL) == second_client);
+    assert(!hikaru_state_bridge_selection(&state, clipboard, 9999, true, &changes));
     struct hikaru_action action = { .type = HIKARU_ACTION_LOCK };
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_LOCKING);
-    assert(!hikaru_state_bridge_selection(&state, second_client, true, &changes));
-    assert(!hikaru_state_bridge_primary_selection(&state, first_client, false, &changes));
-    assert(!hikaru_state_request_selection(&state, first_client, true, &changes));
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, true, &changes));
+    assert(!hikaru_state_bridge_selection(&state, primary, second_client, false, &changes));
+    assert(!hikaru_state_request_selection(&state, clipboard, first_client, true, &changes));
     action.type = HIKARU_ACTION_LOCK_READY;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_LOCKED);
-    assert(!hikaru_state_bridge_selection(&state, second_client, false, &changes));
+    assert(!hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
     action.type = HIKARU_ACTION_UNLOCK;
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.lock == HIKARU_LOCK_NORMAL);
-    assert(hikaru_state_bridge_selection(&state, second_client, false, &changes));
-    assert(state.selection_client_id == -1);
-    assert(hikaru_state_bridge_primary_selection(&state, second_client, false, &changes));
-    assert(state.primary_selection_client_id == -1);
+    assert(hikaru_state_bridge_selection(&state, clipboard, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_bridge_selection(&state, primary, second_client, false, &changes));
+    assert(hikaru_state_selection_owner(&state, primary, NULL) == HIKARU_SELECTION_NONE);
     assert(hikaru_state_is_valid(&state));
+}
+
+/* A client from there, NULL: from here, and the window it opens. */
+struct test_place {
+    int client;
+    int view;
+};
+
+static struct test_place place_in(hikaru_state *state, const char *jail) {
+    struct hikaru_change_set changes;
+    struct test_place place;
+    place.client = jail == NULL ? hikaru_state_connect_client(state) : hikaru_state_connect_jailed(state, jail);
+    const int surface = hikaru_state_create_surface(state, place.client);
+    assert(surface >= 0 && hikaru_state_surface_role(state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    place.view = hikaru_state_manage_view(state, surface, &changes);
+    assert(place.view >= 0 && hikaru_state_surface_map(state, surface, true, &changes));
+    return place;
+}
+
+static void focus_place(hikaru_state *state, struct test_place place) {
+    struct hikaru_change_set changes;
+    const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = place.view };
+    assert(hikaru_state_apply_action(state, &focus, &changes));
+}
+
+/* This system and each jail have a clipboard and a primary selection. */
+static void test_clipboards(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), two = place_in(&state, "a"),
+        other = place_in(&state, "b");
+    for (int number = 0; number < HIKARU_SELECTION_COUNT; ++number) {
+        const enum hikaru_selection selection = (enum hikaru_selection)number;
+        focus_place(&state, here);
+        assert(hikaru_state_focus_jail(&state) == NULL);
+        assert(hikaru_state_request_selection(&state, selection, here.client, true, &changes));
+        assert(changes.flags == HIKARU_CHANGE_SELECTION);
+        assert(!hikaru_state_request_selection(&state, selection, one.client, true, &changes));
+        focus_place(&state, one);
+        assert(strcmp(hikaru_state_focus_jail(&state), "a") == 0);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_request_selection(&state, selection, one.client, true, &changes));
+        focus_place(&state, two);
+        assert(hikaru_state_request_selection(&state, selection, two.client, true, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, NULL) == here.client);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == two.client);
+        assert(hikaru_state_selection_owner(&state, selection, "b") == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_selection_owner(&state, selection, "nowhere") == HIKARU_SELECTION_NONE);
+        /* X11 programs are part of this system, whatever has the focus. */
+        assert(hikaru_state_bridge_selection(&state, selection, here.client, false, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, NULL) == HIKARU_SELECTION_NONE);
+        assert(hikaru_state_selection_owner(&state, selection, "a") == two.client);
+        assert(hikaru_state_is_valid(&state));
+        focus_place(&state, one);
+        assert(hikaru_state_request_selection(&state, selection, one.client, false, &changes));
+        assert(hikaru_state_selection_owner(&state, selection, "a") == HIKARU_SELECTION_NONE);
+    }
+    assert(state.clipboard_count == 0);
+
+    /* The two do not mix. */
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_PRIMARY, one.client, true, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_NONE);
+    focus_place(&state, other);
+    assert(hikaru_state_request_selection(&state, HIKARU_SELECTION_CLIPBOARD, other.client, true, &changes));
+    assert(state.clipboard_count == 2 && hikaru_state_is_valid(&state));
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, "b");
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, NULL);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, "a") == one.client);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "b") == other.client);
+    hikaru_state_clear_selection(&state, HIKARU_SELECTION_PRIMARY, "a");
+    assert(state.clipboard_count == 1);
+
+    /* A text that Hikaru keeps for a place does not go with one client, and
+     * goes with the last. A place without clients has nothing. */
+    assert(hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "a"));
+    assert(hikaru_state_keep_selection(&state, HIKARU_SELECTION_PRIMARY, NULL));
+    assert(!hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "nowhere"));
+    assert(hikaru_state_disconnect_client(&state, one.client, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, two.client, &changes));
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "a") == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_PRIMARY, NULL) == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_selection_owner(&state, HIKARU_SELECTION_CLIPBOARD, "b") == other.client);
+    assert(!hikaru_state_keep_selection(&state, HIKARU_SELECTION_CLIPBOARD, "a"));
+    assert(hikaru_state_is_valid(&state));
+
+    /* What cannot be: a copy of another place, of nobody, or two clipboards
+     * for one place. */
+    const hikaru_state good = state;
+    for (int index = 0; index < state.clipboard_count; ++index) {
+        state = good;
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] =
+            state.clipboards[index].jail[0] == '\0' ? other.client : here.client;
+        assert(!hikaru_state_is_valid(&state));
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] = 9999;
+        assert(!hikaru_state_is_valid(&state));
+        state.clipboards[index].owner[HIKARU_SELECTION_PRIMARY] = HIKARU_SELECTION_NONE;
+        state.clipboards[index].owner[HIKARU_SELECTION_CLIPBOARD] = HIKARU_SELECTION_NONE;
+        assert(!hikaru_state_is_valid(&state));
+    }
+    state = good;
+    state.clipboards[state.clipboard_count++] = state.clipboards[0];
+    assert(!hikaru_state_is_valid(&state));
+    state = good;
+    snprintf(state.clipboards[0].jail, sizeof(state.clipboards[0].jail), "nowhere");
+    assert(!hikaru_state_is_valid(&state));
+    state = good;
+    state.clipboard_count = HIKARU_MAX_CLIENTS + 1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
+/* wl-copy and wl-paste open a window of one pixel, for a moment: without the
+ * keyboard they could not use the clipboard, and would wait for it forever. */
+static struct test_place clipboard_tool(hikaru_state *state, const char *jail, const char *app_id) {
+    struct hikaru_change_set changes;
+    struct test_place tool;
+    tool.client = jail == NULL ? hikaru_state_connect_client(state) : hikaru_state_connect_jailed(state, jail);
+    const int surface = hikaru_state_create_surface(state, tool.client);
+    assert(surface >= 0 && hikaru_state_surface_role(state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    tool.view = hikaru_state_manage_view(state, surface, &changes);
+    assert(tool.view >= 0 && hikaru_state_view_app_id(state, tool.view, app_id, &changes));
+    assert(hikaru_state_surface_map(state, surface, true, &changes));
+    return tool;
+}
+
+static bool has_focus(const hikaru_state *state, struct test_place place) {
+    return state->focus.view_index >= 0 && state->views[state->focus.view_index].id == place.view;
+}
+
+static void test_clipboard_tools(void) {
+    static const char name[] = "io.github.bugaevc.wl-clipboard";
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), other = place_in(&state, "b");
+    static const struct { const char *jail; bool here, one, other; } expected[] = {
+        { NULL, true, true, true }, { "a", false, true, false }, { "b", false, false, true }
+    };
+    for (int number = 0; number < 3; ++number) {
+        const struct test_place places[] = { here, one, other };
+        const bool takes[] = { expected[number].here, expected[number].one, expected[number].other };
+        for (int from = 0; from < 3; ++from) {
+            struct hikaru_view_presentation before, during, after;
+            focus_place(&state, places[from]);
+            assert(hikaru_state_view_presentation(&state, places[from].view, &before) && before.visible);
+            const struct test_place tool = clipboard_tool(&state, expected[number].jail, name);
+            assert(has_focus(&state, tool) == takes[from]);
+            /* No other window moves for it, */
+            assert(hikaru_state_view_presentation(&state, places[from].view, &during) && during.visible);
+            assert(memcmp(&before.geometry, &during.geometry, sizeof(before.geometry)) == 0);
+            assert(hikaru_state_disconnect_client(&state, tool.client, &changes));
+            /* and the keyboard goes back. */
+            assert(has_focus(&state, places[from]) && hikaru_state_is_valid(&state));
+            assert(hikaru_state_view_presentation(&state, places[from].view, &after));
+            assert(after.activated && memcmp(&before.geometry, &after.geometry, sizeof(before.geometry)) == 0);
+        }
+    }
+    /* Nor does it end a fullscreen. */
+    focus_place(&state, here);
+    const struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    const struct test_place tool = clipboard_tool(&state, NULL, name);
+    struct hikaru_view_presentation shown;
+    assert(has_focus(&state, tool) && hikaru_state_view_presentation(&state, here.view, &shown));
+    assert(shown.visible && shown.geometry.width == 800 && shown.geometry.height == 600);
+    assert(hikaru_state_disconnect_client(&state, tool.client, &changes) && has_focus(&state, here));
+    assert(hikaru_state_view_presentation(&state, here.view, &shown) && shown.geometry.height == 600);
+    assert(state.views[state.focus.view_index].arrangement == HIKARU_ARRANGE_FULLSCREEN);
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    /* Other windows wait until they are asked for. */
+    const struct test_place stranger = clipboard_tool(&state, NULL, "org.example.wl-clipboard");
+    assert(!has_focus(&state, stranger) && hikaru_state_disconnect_client(&state, stranger.client, &changes));
+
+    /* A slow command may end when the user is elsewhere, or away. Then its
+     * tool has the keyboard as soon as it may, where the user is by then. */
+    const struct hikaru_action second_sheet = { .type = HIKARU_ACTION_SHEET, .target_id = 1 };
+    assert(hikaru_state_ensure_sheets(&state, 0, 2) && hikaru_state_apply_action(&state, &second_sheet, &changes));
+    const struct test_place elsewhere = place_in(&state, NULL);
+    focus_place(&state, elsewhere);
+    const struct test_place late[2] = { clipboard_tool(&state, "a", name), clipboard_tool(&state, "a", name) };
+    assert(has_focus(&state, elsewhere) && state.focus.sheet_index == 1);
+    focus_place(&state, other);
+    assert(has_focus(&state, other));
+    focus_place(&state, one);
+    assert(has_focus(&state, late[0]) && state.focus.sheet_index == 0 && hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, late[0].client, &changes));
+    assert(has_focus(&state, late[1]) && state.focus.sheet_index == 0);
+    /* Once. One that does not close cannot keep the user out of other windows. */
+    focus_place(&state, one);
+    assert(has_focus(&state, one));
+    focus_place(&state, here);
+    focus_place(&state, one);
+    assert(has_focus(&state, one) && hikaru_state_disconnect_client(&state, late[1].client, &changes));
+
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    const struct test_place asleep = clipboard_tool(&state, "a", name);
+    assert(!has_focus(&state, asleep) && hikaru_state_is_valid(&state));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(has_focus(&state, asleep) && hikaru_state_disconnect_client(&state, asleep.client, &changes));
+    assert(has_focus(&state, one));
+
+    /* The window before is still the window before. */
+    const struct hikaru_action back = { .type = HIKARU_ACTION_FOCUS_BACK };
+    focus_place(&state, here);
+    focus_place(&state, one);
+    const struct test_place quick = clipboard_tool(&state, "a", name);
+    assert(has_focus(&state, quick) && hikaru_state_disconnect_client(&state, quick.client, &changes));
+    assert(has_focus(&state, one) && hikaru_state_apply_action(&state, &back, &changes) && has_focus(&state, here));
+    const struct test_place slow = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, slow));
+    focus_place(&state, other);
+    assert(hikaru_state_apply_action(&state, &back, &changes) && has_focus(&state, here));
+    assert(hikaru_state_disconnect_client(&state, slow.client, &changes) && hikaru_state_is_valid(&state));
+    /* A mouse on the move does not take the keyboard from it. */
+    state.focus_follows_mouse = true;
+    const struct hikaru_action hover = { .type = HIKARU_ACTION_POINTER_FOCUS, .target_id = other.view };
+    const struct test_place moving = clipboard_tool(&state, NULL, name);
+    assert(!hikaru_state_apply_action(&state, &hover, &changes) && has_focus(&state, moving));
+    assert(hikaru_state_disconnect_client(&state, moving.client, &changes) && has_focus(&state, here));
+    assert(hikaru_state_apply_action(&state, &hover, &changes) && has_focus(&state, other));
+    state.focus_follows_mouse = false;
+    focus_place(&state, here);
+    /* Two at once take turns. */
+    const struct test_place first = clipboard_tool(&state, NULL, name), second = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, first) && hikaru_state_disconnect_client(&state, first.client, &changes));
+    assert(has_focus(&state, second) && hikaru_state_disconnect_client(&state, second.client, &changes));
+    assert(has_focus(&state, here));
+    /* The window that lent the keyboard may close first. */
+    focus_place(&state, other);
+    const struct test_place last = clipboard_tool(&state, NULL, name);
+    assert(has_focus(&state, last) && hikaru_state_disconnect_client(&state, other.client, &changes));
+    assert(has_focus(&state, last) && hikaru_state_is_valid(&state));
+    assert(hikaru_state_disconnect_client(&state, last.client, &changes));
+    assert(has_focus(&state, here) && hikaru_state_is_valid(&state));
+}
+
+static bool carry(hikaru_state *state, enum hikaru_action_type type, struct test_place place, unsigned flags) {
+    struct hikaru_change_set changes;
+    const struct hikaru_action action = { .type = type, .target_id = place.client };
+    if (!hikaru_state_apply_action(state, &action, &changes)) {
+        return false;
+    }
+    assert(changes.flags == flags);
+    return true;
+}
+
+static bool take(hikaru_state *state, struct test_place place) {
+    return carry(state, HIKARU_ACTION_CLIPBOARD_TAKE, place, HIKARU_CHANGE_CARRY);
+}
+
+static bool give(hikaru_state *state, struct test_place place) {
+    return carry(state, HIKARU_ACTION_CLIPBOARD_GIVE, place, HIKARU_CHANGE_CARRY | HIKARU_CHANGE_SELECTION);
+}
+
+static bool taken(hikaru_state *state, int length) {
+    struct hikaru_change_set changes;
+    return hikaru_state_carry_taken(state, length, &changes) && changes.flags == HIKARU_CHANGE_CARRY;
+}
+
+/* A key takes a text from the clipboard of one place, and a key gives it to
+ * another. */
+static void test_carry(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const struct test_place here = place_in(&state, NULL), one = place_in(&state, "a"), other = place_in(&state, "b"),
+        nobody = { .client = -1, .view = -1 };
+    const enum hikaru_selection clipboard = HIKARU_SELECTION_CLIPBOARD, primary = HIKARU_SELECTION_PRIMARY;
+    const struct hikaru_carry *carried = &state.carry;
+    assert(carried->phase == HIKARU_CARRY_NONE);
+    /* There is nothing to take, and what is only marked does not count. */
+    focus_place(&state, here);
+    assert(hikaru_state_request_selection(&state, primary, here.client, true, &changes));
+    assert(!take(&state, here) && !give(&state, one) && !taken(&state, 5));
+    assert(carried->phase == HIKARU_CARRY_NONE);
+
+    assert(hikaru_state_request_selection(&state, clipboard, here.client, true, &changes));
+    assert(!take(&state, nobody) && take(&state, here));
+    assert(carried->phase == HIKARU_CARRY_TAKING && strcmp(carried->from, "") == 0);
+    /* The program has not answered yet. */
+    assert(!give(&state, one) && hikaru_state_is_valid(&state));
+    assert(taken(&state, 11) && carried->phase == HIKARU_CARRY_TAKEN && carried->length == 11);
+    assert(!taken(&state, 12) && carried->length == 11);
+    /* It has nowhere to go but to another place. */
+    assert(!give(&state, here) && !give(&state, nobody) && carried->phase == HIKARU_CARRY_TAKEN);
+    assert(give(&state, one));
+    assert(carried->phase == HIKARU_CARRY_GIVEN && strcmp(carried->to, "a") == 0);
+    assert(hikaru_state_selection_owner(&state, clipboard, "a") == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_selection_owner(&state, primary, "a") == HIKARU_SELECTION_NONE);
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == here.client);
+    assert(hikaru_state_is_valid(&state));
+    /* And only once. */
+    assert(!give(&state, other) && !give(&state, one));
+    /* From there it can go on, with a key at each end again. */
+    unsigned number = carried->number;
+    assert(take(&state, one) && carried->number != number && strcmp(carried->from, "a") == 0);
+    assert(taken(&state, 11) && give(&state, other));
+    assert(hikaru_state_selection_owner(&state, clipboard, "b") == HIKARU_SELECTION_KEPT);
+
+    /* No answer, no text. */
+    assert(take(&state, here) && taken(&state, 0) && carried->phase == HIKARU_CARRY_NONE);
+    assert(!give(&state, one) && !taken(&state, 5));
+    /* A take forgets the one before, also when there is nothing to take now. */
+    assert(take(&state, here) && taken(&state, 5));
+    number = carried->number;
+    assert(take(&state, one) && carried->phase == HIKARU_CARRY_TAKING && carried->number != number);
+    assert(!give(&state, other) && taken(&state, 5));
+    hikaru_state_clear_selection(&state, clipboard, "b");
+    assert(take(&state, other) && carried->phase == HIKARU_CARRY_NONE && !give(&state, here));
+    assert(!take(&state, other));
+
+    /* A locked session carries nothing, and does not find it again later. */
+    for (int answered = 0; answered < 2; ++answered) {
+        assert(take(&state, here) && (!answered || taken(&state, 5)));
+        const hikaru_state before = state;
+        assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+        assert(carried->phase == HIKARU_CARRY_NONE && !taken(&state, 5) && !take(&state, here) && !give(&state, one));
+        assert(hikaru_state_is_valid(&state));
+        state.carry = before.carry;
+        assert(!hikaru_state_is_valid(&state));
+        state.carry = (struct hikaru_carry){0};
+        assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+        assert(!give(&state, one));
+    }
+
+    /* The place it is from may be gone by now. */
+    focus_place(&state, one);
+    assert(hikaru_state_request_selection(&state, clipboard, one.client, true, &changes));
+    assert(take(&state, one) && taken(&state, 5) && hikaru_state_disconnect_client(&state, one.client, &changes));
+    assert(give(&state, here) && strcmp(carried->from, "a") == 0 && strcmp(carried->to, "") == 0);
+    assert(hikaru_state_selection_owner(&state, clipboard, NULL) == HIKARU_SELECTION_KEPT);
+    assert(hikaru_state_is_valid(&state));
+    state.carry.phase = HIKARU_CARRY_TAKEN;
+    state.carry.length = 0;
+    assert(!hikaru_state_is_valid(&state));
 }
 
 static void test_input_actions(void) {
@@ -610,7 +955,7 @@ static void test_capacity_exhaustion(void) {
     hikaru_state state;
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
-    while (state.client_count < HIKARU_MAX_CLIENTS) {
+    while (state.client_count < HIKARU_MAX_CLIENTS - HIKARU_LOCKER_CLIENTS) {
         assert(hikaru_state_connect_client(&state) >= 0);
     }
     hikaru_state snapshot = state;
@@ -621,7 +966,7 @@ static void test_capacity_exhaustion(void) {
     hikaru_state_init(&state);
     assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
     const int client = hikaru_state_connect_client(&state);
-    while (state.surface_count < HIKARU_MAX_SURFACES) {
+    while (state.surface_count < HIKARU_MAX_SURFACES - HIKARU_LOCKER_SURFACES) {
         assert(hikaru_state_create_surface(&state, client) >= 0);
     }
     snapshot = state;
@@ -1013,6 +1358,645 @@ static void assert_visible_tiles(hikaru_state *state, int expected) {
             assert(!rectangles_overlap(boxes[left], boxes[right]));
         }
     }
+}
+
+/* Three outputs with a workspace each, the second one focused, and on the
+ * first a mode, scale, and place set while running. */
+static void three_outputs(hikaru_state *state) {
+    struct hikaru_change_set changes;
+    hikaru_state_init(state);
+    assert(hikaru_state_add_sheet(state, 0, "second"));
+    assert(hikaru_state_add_workspace(state, "research"));
+    assert(hikaru_state_add_sheet(state, 1, "notes"));
+    assert(hikaru_state_add_workspace(state, "chat"));
+    assert(hikaru_state_add_sheet(state, 2, "talk"));
+    assert(hikaru_state_add_sheet(state, 2, "later"));
+    assert(hikaru_state_add_output(state, "DP-1", 2560, 1080));
+    assert(hikaru_state_add_output(state, "HDMI-A-1", 1920, 1080));
+    assert(hikaru_state_add_output(state, "eDP-1", 1920, 1200));
+    assert(hikaru_state_set_output_serial(state, state->outputs[0].id, "WIDE1"));
+    assert(hikaru_state_set_output_serial(state, state->outputs[1].id, "TV2"));
+    /* DP-1 shows chat (its second sheet), HDMI-A-1 default (its second
+     * sheet, focused), eDP-1 research. */
+    assert(hikaru_state_reassign_output_workspace(state, 0, 1));
+    assert(hikaru_state_reassign_output_workspace(state, 2, 2));
+    assert(hikaru_state_reassign_output_workspace(state, 1, 0));
+    assert(hikaru_state_reassign_output_workspace(state, 0, 2));
+    assert(hikaru_state_reassign_output_workspace(state, 2, 1));
+    assert(hikaru_state_add_view(state, "chat window", 2, 4));
+    assert(hikaru_state_add_view(state, "first", 0, 1));
+    assert(hikaru_state_add_view(state, "second", 0, 1));
+    assert(hikaru_state_add_view(state, "third", 0, 1));
+    assert(hikaru_state_set_focus(state, 2, 4, 0));
+    assert(hikaru_state_set_focus(state, 0, 1, 1));
+    assert(hikaru_state_set_focus(state, 0, 1, 2));
+    /* A mode, scale, and place set while running, not by the backend. */
+    const struct hikaru_output_config wide = {
+        .width = 3440, .height = 1440, .refresh_mhz = 99982, .scale = 1.25f,
+        .enabled = true, .x = -100, .y = 200, .custom_position = true, .adaptive_sync = true
+    };
+    assert(hikaru_state_prepare_output(state, state->outputs[0].id, &wide, &changes));
+    assert(hikaru_state_finish_output(state, &changes, true));
+    assert(state->focus.output_id == state->outputs[1].id);
+    assert(state->focus_return_id == state->views[1].id);
+    assert(hikaru_state_is_valid(state));
+}
+
+/* Another virtual terminal or a suspend: nothing but the outputs' ids may
+ * differ once the seat is back. */
+static void take_outputs_away(hikaru_state *state) {
+    /* The backend destroys them one by one; the first tells Core why. */
+    while (state->output_count > 0) {
+        hikaru_state_pause_outputs(state);
+        assert(hikaru_state_destroy_output(state, 0));
+        assert(state->focus.view_index == -1 && state->focus.output_id == -1);
+        assert(hikaru_state_is_valid(state));
+    }
+}
+
+/* A backend announces an output with its own preferred mode. The same monitor
+ * on the same connector takes back what it had; returns whether it did. */
+static bool announce_output(hikaru_state *state, const char *name, const char *serial) {
+    struct hikaru_output_config config = {
+        .width = 1024, .height = 768, .refresh_mhz = 60000, .scale = 1.0f, .enabled = true
+    };
+    struct hikaru_change_set changes;
+    assert(hikaru_state_detect_output(state, name));
+    const int id = state->next_output_id - 1;
+    assert(hikaru_state_create_output(state, id));
+    assert(hikaru_state_set_output_serial(state, id, serial));
+    const bool same = hikaru_state_claim_paused_output(state, id, &config);
+    assert(hikaru_state_prepare_output(state, id, &config, &changes));
+    assert(hikaru_state_finish_output(state, &changes, true));
+    return same;
+}
+
+static const struct hikaru_output *output_called(const hikaru_state *state, const char *name) {
+    for (int index = 0; index < state->output_count; ++index) {
+        if (strcmp(state->outputs[index].name, name) == 0) {
+            return &state->outputs[index];
+        }
+    }
+    fprintf(stderr, "no output %s\n", name);
+    abort();
+}
+
+static void test_seat_return_restores_outputs(void) {
+    hikaru_state before;
+    three_outputs(&before);
+    /* Every order the connectors may be scanned in. */
+    static const char *const orders[][3] = {
+        { "DP-1", "HDMI-A-1", "eDP-1" }, { "eDP-1", "HDMI-A-1", "DP-1" },
+        { "HDMI-A-1", "eDP-1", "DP-1" }, { "eDP-1", "DP-1", "HDMI-A-1" }
+    };
+    for (size_t order = 0; order < sizeof(orders) / sizeof(orders[0]); ++order) {
+        hikaru_state state = before;
+        /* Twice: leaving again must work like the first time. */
+        for (int round = 0; round < 2; ++round) {
+            take_outputs_away(&state);
+            for (int index = 0; index < 3; ++index) {
+                const char *name = orders[order][index];
+                const char *serial = output_called(&before, name)->serial;
+                assert(announce_output(&state, name, serial));
+            }
+            assert(hikaru_state_resume_outputs(&state));
+            assert(!hikaru_state_resume_outputs(&state));
+            assert(hikaru_state_is_valid(&state));
+            assert(state.output_count == 3);
+            for (int index = 0; index < 3; ++index) {
+                const struct hikaru_output *was = &before.outputs[index];
+                const struct hikaru_output *is = &state.outputs[index];
+                struct hikaru_box old_box, new_box;
+                assert(strcmp(was->name, is->name) == 0 && is->id != was->id);
+                assert(is->workspace_index == was->workspace_index);
+                assert(is->width == was->width && is->height == was->height);
+                assert(is->refresh_mhz == was->refresh_mhz && is->scale == was->scale);
+                assert(is->layout_explicit == was->layout_explicit && is->adaptive_sync == was->adaptive_sync);
+                assert(hikaru_state_output_geometry(&before, was->id, &old_box));
+                assert(hikaru_state_output_geometry(&state, is->id, &new_box));
+                assert(memcmp(&old_box, &new_box, sizeof(old_box)) == 0);
+            }
+            assert(strcmp(state.outputs[1].name, "HDMI-A-1") == 0);
+            assert(state.focus.output_id == state.outputs[1].id);
+            assert(state.focus.workspace_index == 0 && state.focus.sheet_index == 1);
+            assert(state.focus.view_index == 2 && state.views[2].focused);
+            assert(state.focus_return_id == before.focus_return_id);
+            assert(state.workspaces[2].last_sheet_index == 4);
+        }
+    }
+}
+
+static void test_seat_return_with_late_outputs(void) {
+    /* Slow monitors: the seat is back, none has answered yet. They come one
+     * by one, the focused one last, and nobody takes its workspace. */
+    hikaru_state state;
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.output_count == 0 && hikaru_state_is_valid(&state));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(state.outputs[0].workspace_index == 1);
+    assert(state.focus.output_id == state.outputs[0].id && state.focus.workspace_index == 1);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(output_called(&state, "DP-1")->workspace_index == 2);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 0);
+    assert(state.workspaces[0].last_sheet_index == 1 && state.workspaces[2].last_sheet_index == 4);
+    assert(hikaru_state_is_valid(&state));
+
+    /* The seat is lost again before every monitor is back: the one still
+     * missing keeps its place. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(hikaru_state_resume_outputs(&state));
+    assert(announce_output(&state, "eDP-1", ""));
+    take_outputs_away(&state);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(output_called(&state, "DP-1")->workspace_index == 2);
+    assert(output_called(&state, "DP-1")->width == 3440);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 0);
+    assert(output_called(&state, "eDP-1")->workspace_index == 1);
+    assert(hikaru_state_is_valid(&state));
+}
+
+static void test_seat_return_without_an_output(void) {
+    /* The focused monitor was unplugged meanwhile: like any unplug, its
+     * workspace goes on where the focus goes. */
+    hikaru_state state;
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(hikaru_state_is_valid(&state));
+    assert(state.focus.workspace_index == 0 && state.focus.view_index == 2);
+    assert(state.outputs[0].workspace_index == 0 && state.outputs[1].workspace_index == 1);
+    /* Plugged in later it is configured as before; its workspace is taken. */
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(output_called(&state, "HDMI-A-1")->width == 1920);
+    assert(output_called(&state, "HDMI-A-1")->workspace_index == 2);
+    /* Once it is back, an ordinary unplug and plug is ordinary. */
+    const int index = (int)(output_called(&state, "HDMI-A-1") - state.outputs);
+    assert(hikaru_state_destroy_output(&state, index));
+    assert(!announce_output(&state, "HDMI-A-1", "TV2"));
+
+    /* Another monitor on the same cable shows the workspace, but does not
+     * inherit a mode it may not have. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    assert(!announce_output(&state, "DP-1", "OTHER"));
+    assert(state.outputs[0].width == 1024 && state.outputs[0].workspace_index == 2);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.focus.view_index == 2 && hikaru_state_is_valid(&state));
+
+    /* Core goes on while nothing is shown: a window closes, and actions wait
+     * for an output as they do without any. */
+    three_outputs(&state);
+    take_outputs_away(&state);
+    const int closed_id = state.views[2].id;
+    assert(hikaru_state_destroy_view(&state, 2));
+    struct hikaru_change_set changes;
+    const struct hikaru_action elsewhere = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 2 };
+    assert(!hikaru_state_apply_action(&state, &elsewhere, &changes));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(hikaru_state_is_valid(&state));
+    assert(state.focus.workspace_index == 0 && state.focus.sheet_index == 1);
+    assert(state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
+    assert(state.focus.view_index >= 0 && state.views[state.focus.view_index].id != closed_id);
+    assert(hikaru_state_apply_action(&state, &elsewhere, &changes));
+    assert(state.focus.output_id == output_called(&state, "DP-1")->id);
+}
+
+static void test_seat_pause_keeps_scratchpad_and_lock(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    three_outputs(&state);
+    const struct hikaru_action scratchpad = { .type = HIKARU_ACTION_SCRATCHPAD };
+    assert(hikaru_state_apply_action(&state, &scratchpad, &changes));
+    assert(state.views[2].scratchpad_stashed);
+    assert(hikaru_state_apply_action(&state, &scratchpad, &changes));
+    assert(!state.views[2].scratchpad_stashed && state.focus.view_index == 2);
+    const hikaru_state shown = state;
+    take_outputs_away(&state);
+    assert(!state.views[2].scratchpad_stashed);
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(!state.views[2].scratchpad_stashed && state.focus.view_index == 2);
+    /* Its monitor stays away and nothing shows its workspace: put away. */
+    state = shown;
+    assert(hikaru_state_set_focus(&state, 1, 2, -1));
+    take_outputs_away(&state);
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.views[2].scratchpad_stashed && hikaru_state_is_valid(&state));
+
+    /* Locked: outputs may come and go, no window gets the focus. */
+    three_outputs(&state);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(state.focus.view_index == -1);
+    take_outputs_away(&state);
+    assert(announce_output(&state, "HDMI-A-1", "TV2"));
+    assert(announce_output(&state, "DP-1", "WIDE1"));
+    assert(announce_output(&state, "eDP-1", ""));
+    assert(hikaru_state_resume_outputs(&state));
+    assert(state.lock == HIKARU_LOCK_LOCKED && !state.security.session_contents_exposed);
+    assert(state.focus.view_index == -1 && !state.views[2].focused);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(state.focus.view_index == 2 && state.focus.output_id == output_called(&state, "HDMI-A-1")->id);
+}
+
+static bool labelled(const char *socket_jail, enum hikaru_peer_place place, const char *kernel_jail,
+        const char *expected) {
+    char label[HIKARU_NAME_LEN];
+    memset(label, 'x', sizeof(label));
+    hikaru_jail_label(label, socket_jail, place, kernel_jail);
+    return strcmp(label, expected) == 0;
+}
+
+/* Where a client is from. The kernel's word counts before the socket, and a
+ * process that the kernel does not show is not taken for one of ours. */
+static void test_jail_label(void) {
+    assert(labelled(NULL, HIKARU_PEER_HERE, "", ""));
+    assert(labelled("guest", HIKARU_PEER_HERE, "", "guest"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("browser", HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("mail", HIKARU_PEER_JAILED, "browser", "browser"));
+    assert(labelled("mail", HIKARU_PEER_HIDDEN, "", "mail"));
+    assert(labelled(NULL, HIKARU_PEER_HIDDEN, "", "unknown"));
+    assert(labelled("mail", HIKARU_PEER_JAILED, "", "mail"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "", "unknown"));
+    assert(labelled(NULL, HIKARU_PEER_JAILED, "a-jail-whose-name-is-longer-than-a-label-can-be",
+        "a-jail-whose-name-is-longer-tha"));
+}
+
+/* A window from a jail has a frame in the jail's color inside its border,
+ * whatever its arrangement, and is always cut to its content. */
+static void test_jail_views(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation shown;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    state.appearance.border_px = 2;
+    state.jails[0] = (struct hikaru_jail){ .name = "browser", .color = {0x5f, 0x87, 0xaf} };
+    state.jail_count = 1;
+    assert(hikaru_state_is_valid(&state));
+    const int host = hikaru_state_connect_client(&state);
+    const int jailed = hikaru_state_connect_jailed(&state, "browser");
+    const int nested = hikaru_state_connect_jailed(&state, "browser.sub");
+    const int other = hikaru_state_connect_jailed(&state, "unknown");
+    assert(host >= 0 && jailed >= 0 && nested >= 0 && other >= 0);
+    assert(hikaru_state_client_jail(&state, host) == NULL && hikaru_state_client_jail(&state, 999) == NULL);
+    assert(strcmp(hikaru_state_client_jail(&state, jailed), "browser") == 0);
+    const struct hikaru_color blue = hikaru_state_jail_color(&state, "browser");
+    assert(blue.r == 0x5f && blue.g == 0x87 && blue.b == 0xaf);
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 0xaf);
+    /* Unless it has a line of its own, wherever that is. */
+    state.jails[1] = (struct hikaru_jail){ .name = "browser.sub", .color = {1, 2, 3} };
+    state.jail_count = 2;
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 3 && hikaru_state_jail_color(&state, "browser").b == 0xaf);
+    state.jails[1] = state.jails[0];
+    state.jails[0] = (struct hikaru_jail){ .name = "browser.sub", .color = {1, 2, 3} };
+    assert(hikaru_state_jail_color(&state, "browser.sub").b == 3 && hikaru_state_jail_color(&state, "browser").b == 0xaf);
+    state.jails[0] = state.jails[1];
+    state.jail_count = 1;
+    /* No line for it in the configuration: red, which asks to be looked at. */
+    const struct hikaru_color red = hikaru_state_jail_color(&state, "browserish");
+    assert(red.r == state.appearance.urgent.r && red.g == state.appearance.urgent.g &&
+        red.b == state.appearance.urgent.b);
+
+    int views[2];
+    const int clients[2] = { host, jailed };
+    for (int index = 0; index < 2; ++index) {
+        const int surface = hikaru_state_create_surface(&state, clients[index]);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surface, &changes);
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surface, true, &changes));
+    }
+    assert(hikaru_state_view_jail(&state, views[0]) == NULL && hikaru_state_view_jail(&state, 999) == NULL);
+    assert(strcmp(hikaru_state_view_jail(&state, views[1]), "browser") == 0);
+    assert(hikaru_state_view_inset(&state, views[0], 800, 600) == 2);
+    assert(hikaru_state_view_inset(&state, views[1], 800, 600) == 2 + HIKARU_JAIL_FRAME_PX);
+    assert(hikaru_state_view_inset(&state, views[1], 12, 600) == 0);
+    state.appearance.border_px = 0;
+    assert(hikaru_state_view_inset(&state, views[0], 800, 600) == 0);
+    assert(hikaru_state_view_inset(&state, views[1], 800, 600) == HIKARU_JAIL_FRAME_PX);
+    state.appearance.border_px = 2;
+
+    /* Floating: sized around the content with border and frame, and cut. */
+    for (int index = 0; index < 2; ++index) {
+        assert(hikaru_state_view_float(&state, views[index], 50, 60, 300, 200, &changes));
+        assert(hikaru_state_view_presentation(&state, views[index], &shown) && shown.visible);
+        assert(shown.clip_content == (index == 1));
+    }
+    const int dialog_surface = hikaru_state_create_surface(&state, jailed);
+    assert(hikaru_state_surface_role(&state, dialog_surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    const int dialog = hikaru_state_manage_view(&state, dialog_surface, &changes);
+    assert(hikaru_state_parent_view(&state, dialog, views[1]));
+    assert(hikaru_state_surface_map(&state, dialog_surface, true, &changes));
+    assert(hikaru_state_view_commit_content(&state, dialog, 200, 100, 0, 0, 0, 0, &changes));
+    assert(hikaru_state_view_presentation(&state, dialog, &shown));
+    assert(shown.geometry.width == 200 + 2 * (2 + HIKARU_JAIL_FRAME_PX));
+    assert(shown.geometry.height == 100 + 2 * (2 + HIKARU_JAIL_FRAME_PX));
+    assert(shown.clip_content && strcmp(hikaru_state_view_jail(&state, dialog), "browser") == 0);
+    assert(hikaru_state_is_valid(&state));
+
+    state.jails[1] = state.jails[0];
+    state.jail_count = 2;
+    assert(!hikaru_state_is_valid(&state));
+    state.jail_count = HIKARU_MAX_JAILS + 1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
+/* When the window in focus goes away, the one before it gets the keyboard,
+ * and not the newest, which may have opened just now. */
+static void test_focus_after_closing(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    int views[4], surfaces[4];
+    for (int index = 0; index < 4; ++index) {
+        const int client = hikaru_state_connect_client(&state);
+        surfaces[index] = hikaru_state_create_surface(&state, client);
+        assert(hikaru_state_surface_role(&state, surfaces[index], HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surfaces[index], &changes);
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surfaces[index], true, &changes));
+    }
+    const int order[] = { 1, 0, 2 };
+    for (int index = 0; index < 3; ++index) {
+        const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = views[order[index]] };
+        assert(hikaru_state_apply_action(&state, &focus, &changes));
+    }
+    /* Unmapped, as a program does that closes its window itself. */
+    assert(hikaru_state_surface_map(&state, surfaces[2], false, &changes));
+    assert(state.views[state.focus.view_index].id == views[0]);
+    assert(hikaru_state_destroy_surface(&state, surfaces[0], &changes));
+    /* That was all Core remembers; any window is better than none. */
+    assert(state.focus.view_index >= 0 && state.views[state.focus.view_index].mapped);
+    assert(hikaru_state_is_valid(&state));
+}
+
+/* What a panel keeps for itself it keeps from every window but a fullscreen
+ * one, which has the output. */
+static void test_panels_and_arrangements(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation shown;
+    hikaru_state_init(&state);
+    state.appearance.gap_outer = 6;
+    assert(hikaru_state_add_output(&state, "DP-1", 2560, 1080) && hikaru_state_add_view(&state, "window", 0, 0));
+    state.views[0].mapped = true;
+    assert(hikaru_state_set_focus(&state, 0, 0, 0));
+    assert(hikaru_state_set_output_insets(&state, state.outputs[0].id, 48, 0, 10, 0, &changes));
+    const int view = state.views[0].id;
+    const struct hikaru_action maximize = { .type = HIKARU_ACTION_MAXIMIZE };
+    const struct hikaru_action fullscreen = { .type = HIKARU_ACTION_FULLSCREEN };
+    assert(hikaru_state_apply_action(&state, &maximize, &changes));
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.visible);
+    assert(shown.geometry.x == 0 && shown.geometry.y == 48 && shown.geometry.width == 2560 && shown.geometry.height == 1022);
+    assert(shown.stack_layer == HIKARU_STACK_TILED);
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.stack_layer == HIKARU_STACK_FULLSCREEN);
+    assert(shown.geometry.y == 0 && shown.geometry.width == 2560 && shown.geometry.height == 1080);
+    assert(hikaru_state_apply_action(&state, &fullscreen, &changes));
+    state.views[0].arrangement = HIKARU_ARRANGE_TILED;
+    state.sheets[0].layout = HIKARU_LAYOUT_FULL;
+    assert(hikaru_state_view_presentation(&state, view, &shown) && shown.visible);
+    assert(shown.geometry.y == 48 && shown.geometry.width == 2560 && shown.geometry.height == 1022);
+}
+
+/* A window from a jail does not pull the focus out of another one, or away
+ * from a window of this system. The user moves it. */
+static void test_jail_focus(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    const char *jails[4] = { NULL, "a", "a", "b" };
+    int views[4];
+    for (int index = 0; index < 4; ++index) {
+        const int client = jails[index] == NULL ? hikaru_state_connect_client(&state) :
+            hikaru_state_connect_jailed(&state, jails[index]);
+        const int surface = hikaru_state_create_surface(&state, client);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        views[index] = hikaru_state_manage_view(&state, surface, &changes);
+        /* Nobody has the focus yet. */
+        assert(index > 0 || hikaru_state_view_may_take_focus(&state, views[index]));
+        assert(views[index] >= 0 && hikaru_state_surface_map(&state, surface, true, &changes));
+    }
+    static const bool expected[4][4] = {
+        { true, false, false, false }, { true, true, true, false },
+        { true, true, true, false }, { true, false, false, true }
+    };
+    for (int focused = 0; focused < 4; ++focused) {
+        const struct hikaru_action focus = { .type = HIKARU_ACTION_FOCUS_VIEW, .target_id = views[focused] };
+        assert(hikaru_state_apply_action(&state, &focus, &changes));
+        for (int index = 0; index < 4; ++index) {
+            assert(hikaru_state_view_may_take_focus(&state, views[index]) == expected[focused][index]);
+        }
+    }
+    assert(!hikaru_state_view_may_take_focus(&state, 999));
+    /* An empty desktop is anybody's, as for a window that opens there. */
+    const struct hikaru_action away = { .type = HIKARU_ACTION_WORKSPACE, .target_id = 1 };
+    assert(state.workspace_count == 1 && hikaru_state_add_workspace(&state, "empty"));
+    assert(hikaru_state_ensure_sheets(&state, 1, 1) && hikaru_state_apply_action(&state, &away, &changes));
+    assert(state.focus.view_index < 0 && hikaru_state_view_may_take_focus(&state, views[1]));
+    /* A locked session names no window in focus, and is nobody's. */
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(!hikaru_state_view_may_take_focus(&state, views[1]) && hikaru_state_view_may_take_focus(&state, views[0]));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(hikaru_state_view_may_take_focus(&state, views[1]));
+
+    /* Copying the screen is nothing for a jail, whatever the setting. */
+    const int jailed = state.surfaces[hikaru_state_surface_index_from_id(&state,
+        state.views[hikaru_state_view_index_from_id(&state, views[1])].surface_id)].client_id;
+    state.security.capture = HIKARU_CAPTURE_ANY;
+    assert(!hikaru_state_may_capture(&state, jailed));
+    assert(!hikaru_state_grant_capture(&state, jailed));
+}
+
+/* Clients of jails may fill half of each table, whichever jail they are from,
+ * and nobody but the locker the last places. A launch gives them no focus. */
+static void test_client_limits(void) {
+    static hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    int jailed = -1, count = 0;
+    for (int next; (next = hikaru_state_connect_jailed(&state, count % 2 ? "a" : "b")) >= 0; ++count) jailed = next;
+    assert(count == HIKARU_MAX_CLIENTS / 2);
+    int surfaces = 0;
+    while (hikaru_state_create_surface(&state, jailed) >= 0) surfaces += 1;
+    assert(surfaces == HIKARU_MAX_SURFACES / 2);
+    int host = -1;
+    for (int next; (next = hikaru_state_connect_client(&state)) >= 0; ++count) host = next;
+    assert(count == HIKARU_MAX_CLIENTS - HIKARU_LOCKER_CLIENTS && host >= 0);
+    while (hikaru_state_create_surface(&state, host) >= 0) surfaces += 1;
+    assert(surfaces == HIKARU_MAX_SURFACES - HIKARU_LOCKER_SURFACES);
+    const int locker = hikaru_state_connect_locker(&state);
+    assert(locker >= 0 && hikaru_state_client_jail(&state, locker) == NULL);
+    for (int index = 0; index < HIKARU_LOCKER_SURFACES; ++index) {
+        assert(hikaru_state_create_surface(&state, locker) >= 0);
+    }
+    assert(hikaru_state_create_surface(&state, locker) < 0 && hikaru_state_is_valid(&state));
+    /* What a jail gives back it may use again. */
+    assert(hikaru_state_disconnect_client(&state, jailed, &changes));
+    jailed = hikaru_state_connect_jailed(&state, "a");
+    assert(jailed >= 0 && hikaru_state_connect_jailed(&state, "a") < 0);
+    assert(hikaru_state_create_surface(&state, jailed) >= 0);
+
+    hikaru_state_init(&state);
+    state.launch_focus = 1;
+    jailed = hikaru_state_connect_jailed(&state, "a");
+    assert(jailed >= 0 && state.launch_focus == 1 &&
+        !state.clients[hikaru_state_client_index_from_id(&state, jailed)].focus_on_map);
+    host = hikaru_state_connect_client(&state);
+    assert(state.launch_focus == 0 && state.clients[hikaru_state_client_index_from_id(&state, host)].focus_on_map);
+}
+
+/* Half of the windows is the most that jails may open, too. */
+static void test_jail_view_limit(void) {
+    static hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    const int jailed = hikaru_state_connect_jailed(&state, "a");
+    const int host = hikaru_state_connect_client(&state);
+    int views = 0;
+    for (;; ++views) {
+        const int surface = hikaru_state_create_surface(&state, jailed);
+        assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+        if (hikaru_state_manage_view(&state, surface, &changes) < 0) break;
+    }
+    assert(views == HIKARU_MAX_VIEWS / 2);
+    const int surface = hikaru_state_create_surface(&state, host);
+    assert(surface >= 0 && hikaru_state_surface_role(&state, surface, HIKARU_SURFACE_TOPLEVEL, -1));
+    assert(hikaru_state_manage_view(&state, surface, &changes) >= 0);
+}
+
+/* Who may copy the screen: everybody, the clients that were granted it, or
+ * nobody. Never while the session is not NORMAL, and never an unknown one. */
+static void test_capture_policy(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    const int plain = hikaru_state_connect_client(&state);
+    const int chosen = hikaru_state_connect_client(&state);
+    assert(plain >= 0 && chosen >= 0 && state.security.capture == HIKARU_CAPTURE_ANY);
+    assert(hikaru_state_may_capture(&state, plain) && hikaru_state_may_capture(&state, chosen));
+    assert(!hikaru_state_may_capture(&state, -1) && !hikaru_state_may_capture(&state, 99));
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_is_valid(&state));
+    assert(!hikaru_state_may_capture(&state, plain) && !hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_grant_capture(&state, chosen) && !hikaru_state_grant_capture(&state, 99));
+    assert(!hikaru_state_may_capture(&state, plain) && hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_OFF;
+    assert(!hikaru_state_may_capture(&state, plain) && !hikaru_state_may_capture(&state, chosen));
+
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_ANY;
+    assert(!hikaru_state_may_capture(&state, chosen));
+    state.security.capture = HIKARU_CAPTURE_COMMANDS;
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_UNLOCKING, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_NORMAL, &changes));
+    assert(hikaru_state_may_capture(&state, chosen));
+
+    /* The grant goes with the client. */
+    assert(hikaru_state_disconnect_client(&state, chosen, &changes));
+    assert(!hikaru_state_may_capture(&state, chosen));
+    const int next = hikaru_state_connect_client(&state);
+    assert(next >= 0 && !hikaru_state_may_capture(&state, next));
+    state.security.capture = (enum hikaru_capture_policy)3;
+    assert(!hikaru_state_is_valid(&state) && !hikaru_state_may_capture(&state, plain));
+}
+
+/* When a session without input is to lock. Times are milliseconds of a clock
+ * that only goes forward. */
+static void test_idle_lock_delay(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    hikaru_state_init(&state);
+    hikaru_state_note_input(&state, 1000);
+    assert(hikaru_state_idle_lock_delay(&state, 1000) == -1);
+    state.idle.lock_after = 300;
+    state.idle.lock_limit = 3600;
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_idle_lock_delay(&state, 1000) == 300000);
+    assert(hikaru_state_idle_lock_delay(&state, 200000) == 101000);
+    assert(hikaru_state_idle_lock_delay(&state, 301000) == 0);
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == 0);
+    hikaru_state_note_input(&state, 200000);
+    assert(hikaru_state_idle_lock_delay(&state, 301000) == 199000);
+
+    /* A film: a window in sight asks to keep the screen awake. */
+    assert(hikaru_state_set_idle_inhibited(&state, true, 250000));
+    assert(!hikaru_state_set_idle_inhibited(&state, true, 260000));
+    assert(hikaru_state_idle_lock_delay(&state, 600000) == 200000 + 3600000 - 600000);
+    /* It ends, and the wait starts there, not at the last input. */
+    assert(hikaru_state_set_idle_inhibited(&state, false, 2000000));
+    assert(hikaru_state_idle_lock_delay(&state, 2000000) == 300000);
+    /* Nobody was there for the limit: no window stretches it. */
+    assert(hikaru_state_set_idle_inhibited(&state, true, 2100000));
+    assert(hikaru_state_set_idle_inhibited(&state, false, 3700000));
+    assert(hikaru_state_idle_lock_delay(&state, 3700000) == 100000);
+    assert(hikaru_state_set_idle_inhibited(&state, true, 3700001));
+    assert(hikaru_state_idle_lock_delay(&state, 3800000) == 0);
+    /* Without a limit it may hold the lock off for good. */
+    state.idle.lock_limit = 0;
+    assert(hikaru_state_is_valid(&state));
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == -1);
+    assert(hikaru_state_set_idle_inhibited(&state, false, 90000000));
+    assert(hikaru_state_idle_lock_delay(&state, 90000000) == 300000);
+
+    /* Locked, or on the way there, it is nothing to wait for. */
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_idle_lock_delay(&state, 99000000) == -1);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(hikaru_state_idle_lock_delay(&state, 99000000) == -1);
+
+    state.idle.lock_limit = 299;
+    assert(!hikaru_state_is_valid(&state));
+    state.idle.lock_limit = 300;
+    assert(hikaru_state_is_valid(&state));
+    state.idle.lock_after = -1;
+    assert(!hikaru_state_is_valid(&state));
+}
+
+/* Plain hotplug while locked: the focused output goes, another takes over,
+ * a new one comes. Core must not name a focused window until the unlock. */
+static void test_hotplug_while_locked(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    three_outputs(&state);
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
+    assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKED, &changes));
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(state.focus.view_index == -1);
+    assert(hikaru_state_destroy_output(&state, 1));
+    assert(hikaru_state_destroy_output(&state, 0));
+    assert(state.focus.view_index == -1);
+    assert(hikaru_state_add_output(&state, "DP-3", 1920, 1080));
+    assert(state.focus.view_index == -1);
+    for (int index = 0; index < state.view_count; ++index) {
+        assert(!state.views[index].focused);
+    }
+    assert(hikaru_state_is_valid(&state));
 }
 
 static void test_floating_geometry_contract(void) {
@@ -1971,6 +2955,58 @@ static void test_keyboard_navigation(void) {
     assert(hikaru_state_is_valid(&state));
 }
 
+/* ADR 0022: floating windows above tiles, tiles cut to their box, and a
+ * floating window that is not held inside one output. */
+static void test_float_layers_and_outputs(void) {
+    hikaru_state state;
+    struct hikaru_change_set changes;
+    struct hikaru_view_presentation presentation;
+    struct hikaru_action action;
+
+    hikaru_state_init(&state);
+    assert(hikaru_state_add_workspace(&state, "second"));
+    assert(hikaru_state_add_sheet(&state, 1, "main"));
+    assert(hikaru_state_add_output(&state, "eDP-1", 800, 600));
+    assert(hikaru_state_add_output(&state, "DP-1", 1024, 768));
+    assert(hikaru_state_reassign_output_workspace(&state, 1, 1));
+    assert(hikaru_state_add_view(&state, "tiled", 0, 0));
+    assert(hikaru_state_add_view(&state, "float", 0, 0));
+    assert(hikaru_state_view_float(&state, state.views[1].id, 700, 100, 200, 120, &changes));
+    assert(hikaru_state_set_focus(&state, 0, 0, 1));
+
+    assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
+    assert(presentation.visible && presentation.stack_layer == HIKARU_STACK_TILED && presentation.clip_content);
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.visible && presentation.stack_layer == HIKARU_STACK_FLOATING &&
+        !presentation.clip_content);
+    /* 700 + 200 runs 100 px past the 800 px output: shown where it was put,
+     * not pushed back to 600. */
+    assert(presentation.geometry.x == 700 && presentation.geometry.width == 200);
+
+    /* A keyboard step that puts its center on DP-1 moves it to DP-1's
+     * workspace in the same place on the screen, and focus goes with it. */
+    action = (struct hikaru_action){ .type = HIKARU_ACTION_MOVE_DIR, .target_id = HIKARU_DIR_RIGHT };
+    assert(hikaru_state_apply_action(&state, &action, &changes));
+    assert(state.views[1].workspace_index == 1);
+    assert(state.views[1].floating_x == 724 - 800);
+    assert(state.focus.view_index == 1 && state.focus.output_id == state.outputs[1].id);
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.visible && presentation.output_id == state.outputs[1].id);
+    assert(presentation.geometry.x == 724 && presentation.geometry.y == 100);
+
+    /* Pushed far off the layout, 64 px stay on its output. */
+    state.views[1].floating_x = 5000;
+    state.views[1].floating_y = -5000;
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.geometry.x == 800 + 1024 - 64);
+    assert(presentation.geometry.y == -120 + 64);
+
+    assert(hikaru_state_view_arrangement(&state, state.views[1].id, HIKARU_ARRANGE_FULLSCREEN, &changes));
+    assert(hikaru_state_view_presentation(&state, state.views[1].id, &presentation));
+    assert(presentation.stack_layer == HIKARU_STACK_FULLSCREEN && presentation.clip_content);
+    assert(hikaru_state_is_valid(&state));
+}
+
 static void test_pointer_drag_and_move_mode(void) {
     hikaru_state state;
     struct hikaru_change_set changes;
@@ -1998,9 +3034,11 @@ static void test_pointer_drag_and_move_mode(void) {
     action = (struct hikaru_action){ .type = HIKARU_ACTION_MODE, .target_id = HIKARU_MODE_NORMAL };
     assert(hikaru_state_apply_action(&state, &action, &changes));
     assert(state.mode == HIKARU_MODE_NORMAL);
-    assert(state.views[0].floating_x == 600);
+    /* It may hang over the edge; HIKARU_FLOAT_GRIP (64) pixels stay on the
+     * output to grab it again (ADR 0022). */
+    assert(state.views[0].floating_x == 736);
     assert(hikaru_state_view_presentation(&state, state.views[0].id, &presentation));
-    assert(presentation.geometry.x == 600);
+    assert(presentation.geometry.x == 736);
 
     tiled_order = state.views[1].tile_order;
     assert(hikaru_state_set_focus(&state, 0, 0, 1));
@@ -2060,11 +3098,11 @@ static void test_pointer_drag_and_move_mode(void) {
     assert(hikaru_state_set_lock(&state, HIKARU_LOCK_LOCKING, &changes));
     assert(state.mode == HIKARU_MODE_NORMAL);
     assert(state.input.grab_view_id == -1);
-    assert(state.views[0].floating_x == 600);
+    assert(state.views[0].floating_x == 736);
     assert(changes.flags & HIKARU_CHANGE_MODE);
     action = (struct hikaru_action){ .type = HIKARU_ACTION_POINTER_MOVE, .x = 790, .y = 80 };
     assert(hikaru_state_apply_action(&state, &action, &changes));
-    assert(state.views[0].floating_x == 600);
+    assert(state.views[0].floating_x == 736);
     assert(hikaru_state_is_valid(&state));
 }
 
@@ -2299,9 +3337,26 @@ int main(void) {
     test_directional_resize_and_gaps();
     test_client_ownership();
     test_selection_bridge();
+    test_clipboards();
+    test_carry();
+    test_clipboard_tools();
     test_output_identity();
     test_output_transactions();
     test_output_focus_repair();
+    test_hotplug_while_locked();
+    test_idle_lock_delay();
+    test_capture_policy();
+    test_jail_label();
+    test_jail_views();
+    test_jail_focus();
+    test_panels_and_arrangements();
+    test_focus_after_closing();
+    test_client_limits();
+    test_jail_view_limit();
+    test_seat_return_restores_outputs();
+    test_seat_return_with_late_outputs();
+    test_seat_return_without_an_output();
+    test_seat_pause_keeps_scratchpad_and_lock();
     test_floating_geometry_contract();
     test_adaptive_grid_and_sheet_switch();
     test_ultrawide_grid();
@@ -2320,6 +3375,7 @@ int main(void) {
     test_session_gaps();
     test_keyboard_navigation();
     test_pointer_drag_and_move_mode();
+    test_float_layers_and_outputs();
     test_session_ergonomics();
     test_review_regressions();
     hikaru_state state;

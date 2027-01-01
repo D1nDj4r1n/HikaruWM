@@ -682,8 +682,23 @@ static pid_t start_runtime(const char *executable, const char *directory, int *r
     return child;
 }
 
+/* Whether the line "hikaructl security" prints holds text. */
+static bool security_says(const char *hikaructl, const char *directory, const char *socket, const char *text) {
+    char command[1024];
+    char line[512];
+    const int length = snprintf(command, sizeof(command), "'%s' --socket '%s/hikaru-%s.sock' security",
+        hikaructl, directory, socket);
+    assert(length > 0 && (size_t)length < sizeof(command));
+    FILE *reply = popen(command, "r");
+    assert(reply != NULL && fgets(line, sizeof(line), reply) != NULL && strncmp(line, "lock=", 5) == 0);
+    while (fgetc(reply) != EOF) {
+    }
+    assert(pclose(reply) == 0);
+    return strstr(line, text) != NULL;
+}
+
 int main(int argc, char **argv) {
-    assert(argc == 2);
+    assert(argc == 3);
     alarm(25);
     char directory[] = "/tmp/hikaru-protocols-XXXXXX";
     assert(mkdtemp(directory) != NULL);
@@ -750,12 +765,14 @@ int main(int argc, char **argv) {
     assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
     pump_ms(display, 200);
     assert(!client.idle_notified);
+    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=1 "));
     zwp_idle_inhibitor_v1_destroy(idle_inhibitor);
     ext_idle_notification_v1_destroy(idle);
     assert(wl_display_roundtrip(display) >= 0);
     idle = ext_idle_notifier_v1_get_idle_notification(client.idle, 0, client.seat);
     assert(ext_idle_notification_v1_add_listener(idle, &idle_listener, &client) == 0);
     wait_flag(display, &client.idle_notified);
+    assert(security_says(argv[2], directory, line + 16, " idle_inhibited=0 "));
 
     struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_inhibitor =
         zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(client.shortcuts, client.surface, client.seat);

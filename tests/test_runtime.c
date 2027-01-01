@@ -3,6 +3,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1271,6 +1272,10 @@ static void test_shutdown(const char *executable, int stop_signal, bool live_cli
     exercise_surfaces(display, &client, directory);
     exercise_xdg(display, &client, directory, output_count > 0);
     close(silent_ipc);
+    /* What the compositor gets when it writes to a program that has closed its
+     * end of a pipe, such as one that pastes from an X11 clipboard. */
+    assert(kill(child, SIGPIPE) == 0);
+    assert(wl_display_roundtrip(display) >= 0);
     struct wl_surface *surface = wl_compositor_create_surface(client.compositor);
     assert(surface != NULL);
     wl_surface_commit(surface);
@@ -1326,6 +1331,20 @@ static struct test_input_reply input_request(int descriptor, struct test_input_r
 static void send_key(int descriptor, int device, uint32_t keycode, bool pressed) {
     input_request(descriptor, (struct test_input_request){ .command = TEST_INPUT_KEY,
         .device = device, .code = keycode, .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED });
+}
+
+/* Ctrl+Alt+keycode asks the seat for virtual terminal vt, exactly once. */
+static void expect_virtual_terminal(int descriptor, uint32_t keycode, int vt) {
+    const struct test_input_request snapshot = { .command = TEST_INPUT_SNAPSHOT };
+    const int before = input_request(descriptor, snapshot).vt_requests;
+    send_key(descriptor, 0, KEY_LEFTCTRL, true);
+    send_key(descriptor, 0, KEY_LEFTALT, true);
+    send_key(descriptor, 0, keycode, true);
+    send_key(descriptor, 0, keycode, false);
+    send_key(descriptor, 0, KEY_LEFTALT, false);
+    send_key(descriptor, 0, KEY_LEFTCTRL, false);
+    const struct test_input_reply reply = input_request(descriptor, snapshot);
+    assert(reply.vt_requests == before + 1 && reply.last_vt == vt && reply.pressed_keys == 0);
 }
 
 static struct wl_display *connect_input_client(const char *socket, struct test_client *client,
@@ -1534,6 +1553,10 @@ static int test_input_client(const char *socket, int control) {
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
     assert(reply.focus_view_id == first_view && reply.pressed_keys == 0);
     assert(first.im_presses[KEY_TAB] == 1 && first.im_releases[KEY_TAB] == 1);
+    /* An input method takes every key but the way to another console. */
+    expect_virtual_terminal(control, KEY_F3, 3);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.im_presses[KEY_F3] == 0 && first.presses[KEY_F3] == 0);
     assert(first.presses[KEY_TAB] == 0 && first.releases[KEY_TAB] == 0);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
 
@@ -1632,8 +1655,37 @@ static int test_input_client(const char *socket, int control) {
     assert(reply.focus_view_id == first_view && reply.shortcut_inhibit == 1);
     assert(first.presses[KEY_TAB] == 1 && first.releases[KEY_TAB] == 1);
     assert(second.presses[KEY_TAB] == 0 && second.releases[KEY_TAB] == 0);
+    /* Nor does a client that inhibits the compositor's shortcuts. */
+    expect_virtual_terminal(control, KEY_F4, 4);
+    assert(wl_display_roundtrip(first_display) >= 0);
+    assert(first.presses[KEY_F4] == 0 && first.releases[KEY_F4] == 0);
     zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_inhibitor);
     assert(wl_display_roundtrip(first_display) >= 0);
+
+    /* The seat goes to another console and returns. The program in front
+     * keeps its keyboard and gets the first key: were it taken away and given
+     * back, that key would come before the program had asked for the new one,
+     * and a lock screen would refuse the right password. The devices go only
+     * when the seat is back, with it, or just before. */
+    for (int order = 0; order < 3; ++order) {
+        const unsigned presses = first.presses[KEY_K];
+        if (order == 2) {
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 1 });
+            input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
+        }
+        input_request(control, (struct test_input_request){ .command = TEST_INPUT_SEAT_AWAY, .state = order == 1 });
+        /* Longer than a device that is only unplugged stays on offer. */
+        (void)poll(NULL, 0, 400);
+        assert(wl_display_roundtrip(first_display) >= 0);
+        assert(first.capabilities == (WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER));
+        reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SEAT_BACK, .code = KEY_K });
+        assert(reply.keyboards == 2 && reply.pointers == 1 && reply.pressed_keys == 0);
+        assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
+        assert(first.capabilities == (WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER));
+        assert(first.keyboard_surface == first_window.surface);
+        assert(first.presses[KEY_K] == presses + 1 && first.releases[KEY_K] == presses + 1);
+    }
     send_key(control, 0, KEY_LEFTMETA, true);
     send_key(control, 0, KEY_TAB, true);
     send_key(control, 0, KEY_TAB, false);
@@ -1831,14 +1883,7 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_BUTTON, .code = BTN_LEFT,
         .state = WL_POINTER_BUTTON_STATE_RELEASED });
     assert(wl_display_roundtrip(first_display) >= 0);
-    send_key(control, 0, KEY_LEFTMETA, true);
-    send_key(control, 0, KEY_TAB, true);
-    send_key(control, 0, KEY_TAB, false);
-    send_key(control, 0, KEY_LEFTMETA, false);
-    assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
-    reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_SNAPSHOT });
-    assert(reply.focus_view_id == first_view);
-    /* Click outside the grab. TEST_INPUT_MOTION is relative. After the grab
+    /* Keys over an open menu: tests/test_open_menu.c. Click outside the grab. TEST_INPUT_MOTION is relative. After the grab
      * click the pointer is at 32,32 on the 32x32 popup; move far below it. */
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_MOTION, .x = 0, .y = 400 });
     assert(wl_display_roundtrip(first_display) >= 0);
@@ -1878,11 +1923,17 @@ static int test_input_client(const char *socket, int control) {
     assert(wl_display_roundtrip(first_display) >= 0 && wl_display_roundtrip(second_display) >= 0);
     assert(second.pointer_buttons == 1 && second.pointer_releases == 1 && second.pointer_axes == 1);
 
+    send_key(control, 0, KEY_LEFTCTRL, true);
     send_key(control, 0, KEY_B, true);
+    assert(wl_display_roundtrip(second_display) >= 0);
+    assert(xkb_state_mod_name_is_active(second.xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) == 1);
     reply = input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_KEYBOARD, .device = 0 });
     assert(reply.keyboards == 1 && reply.pressed_keys == 0);
     assert(wl_display_roundtrip(second_display) >= 0);
     assert(second.presses[KEY_B] == 1 && second.releases[KEY_B] == 1);
+    /* The client hears that Ctrl went with the keyboard, too. */
+    assert(second.releases[KEY_LEFTCTRL] == second.presses[KEY_LEFTCTRL]);
+    assert(xkb_state_mod_name_is_active(second.xkb_state, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) == 0);
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_ADD_HELD_KEYBOARD,
         .device = 0, .code = KEY_D });
     send_key(control, 0, KEY_D, false);
@@ -1930,6 +1981,9 @@ static int test_input_client(const char *socket, int control) {
     input_request(control, (struct test_input_request){ .command = TEST_INPUT_REMOVE_POINTER });
     assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.pointer_buttons == 5 && first.pointer_releases == 4);
+    /* Pulled while Hikaru has the seat, they are off the offer a moment later. */
+    (void)poll(NULL, 0, 400);
+    assert(wl_display_roundtrip(first_display) >= 0);
     assert(first.capabilities == 0);
     wl_data_source_destroy(first_source);
     disconnect_input_client(first_display, first_registry, &first, &first_window, first_buffer);

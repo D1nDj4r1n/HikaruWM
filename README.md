@@ -5,8 +5,9 @@ with a terminal, Neovim, and Firefox. It is written in C11, built with Meson,
 and uses wlroots 0.20 as infrastructure. Core owns compositor policy. The
 backend, scene, and renderer realize that state. A FreeBSD build uses seatd
 instead of logind. That path is [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md).
-CI builds and tests it on FreeBSD 14.3 and 15.0 headless; no FreeBSD seat or GPU
-session is recorded.
+CI builds and tests it on the newest FreeBSD 14 and 15 releases, and runs a
+console session there with seatd, real key events, and waylock. No session on
+a GPU under FreeBSD is recorded.
 
 The terminal is foot running tmux (`terminal foot -e tmux new-session -A -s
 main` in the samples). Windows are shown the way Hikari shows them: square,
@@ -37,13 +38,25 @@ real locker, suspend/resume, or battery behavior.
 - Adaptive grid by default, plus split, stack, full, and scroll
 - Keyboard and pointer input, including resize mode
 - Output layout, hotplug policy, and display power separate from logical disable
-- Session lock through `ext-session-lock-v1`
+- Session lock that holds without its locker, also after a time without input
+  (`idle-lock`); the locker speaks `ext-session-lock-v1`
+- A colored frame and a restricted Wayland socket for each jail, guest, or
+  container that opens windows ([ADR 0031](docs/ADR/0031-WINDOWS-FROM-JAILS.md)),
+  with a clipboard of its own and two keys that carry text across
+  ([ADR 0032](docs/ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md))
+- A session that goes on when the driver resets the GPU
+  ([ADR 0033](docs/ADR/0033-A-GPU-THAT-IS-RESET.md))
 - A local Unix socket and the `hikaructl` client
 - Optional XWayland, compiled only when wlroots provides it
 
-Idle is handled by [Stasis](docs/ADR/0006-STASIS-AND-LOGIND.md). Hikaru
-publishes logind `LockedHint` only after Core reaches LOCKED. Screen capture
-is a lock-gated SHM screencopy global. There is no panel, notification daemon,
+Hikaru locks by itself and starts an external program for the password
+([ADR 0029](docs/ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)). Switching screens off
+and sleeping when idle is left to
+[Stasis](docs/ADR/0006-STASIS-AND-LOGIND.md). Hikaru
+publishes logind `LockedHint` only after Core reaches LOCKED. Copies of the
+screen go through one SHM screencopy global, never while locked, and with the
+samples only to the command of the Print key
+([ADR 0030](docs/ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)). There is no panel, notification daemon,
 or portal inside Hikaru.
 
 ## Requirements
@@ -138,18 +151,19 @@ Under the install prefix (`/usr/local` unless `--prefix` is set):
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | compositor and control client |
 | `bin/hikaru-autostart`, `hikaru-lock`, `hikaru-menu`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-screenshot`, `hikaru-suspend`, `hikaru-lock-before-suspend`, `hikaru-ly-session` | session helpers |
+| `bin/hikaru-bar` | the bar on DP-1 or the 2560x1080 monitor in black and white with its own icons (built when fcft is installed; ADR 0024, ADR 0025) |
 | `etc/hikaru/hikaru.conf` | sample configuration for the target system (`data/hikaru.conf` on Linux, `data/hikaru.freebsd.conf` on FreeBSD) |
 | `etc/hikaru/stasis.rune`, `stasis.desktop.rune` | idle plans (`stasis.rune` is the FreeBSD plan on FreeBSD) |
 | `etc/hikaru/mako/config` | mako appearance |
 | `share/wayland-sessions/hikaru.desktop` | session entry |
 | `share/hikaru/wallpapers/hikaru-main.png` | official wallpaper |
 | `share/hikaru/themes/` | foot, tmux, GTK, and mako theme read by `hikaru-theme` |
-| `share/hikaru/session/` | example greetd, logind, TLP, uwsm, and FreeBSD `rc.suspend` files |
+| `etc/rc.d/hikaru_lock` | FreeBSD only: locks before suspend once `sysrc hikaru_lock_enable=YES` is set |
+| `share/hikaru/session/` | example greetd, logind, TLP, and uwsm files |
 | `share/man/man1/hikaru.1`, `hikaructl.1`, `share/man/man5/hikaru.conf.5` | manual pages |
 
 `meson install --destdir` stages the same tree without writing the real prefix.
-The example units and `freebsd-rc.suspend` are not enabled and are not copied
-over `/etc/rc.suspend`.
+The example units and the FreeBSD service are not enabled.
 
 ## Ly
 
@@ -194,8 +208,9 @@ is [docs/RUN/SESSION.md](docs/RUN/SESSION.md). FreeBSD seat setup is
 
 On every system the compositor sample starts `hikaru-autostart` once
 `WAYLAND_DISPLAY` exists. That helper starts one `wbg`, one `stasis`, and one
-external `mako` when those programs are on `PATH`. Lock is `hikaru-lock`
-(waylock). The Linux laptop idle file `data/stasis.rune` still suspends after
+external `mako` when those programs are on `PATH`. The password on the lock
+screen is asked by `hikaru-lock` (waylock); without it the session does not
+lock. The Linux laptop idle file `data/stasis.rune` still suspends after
 lock. `data/stasis.desktop.rune` locks and blanks and does not suspend; copy
 it yourself on a desktop. Hikaru does not switch idle files from chassis
 detection.
@@ -266,12 +281,13 @@ sh scripts/hikaru-install --user-config --ly
 
 The package line requests `wlroots020`, `evdev-proto`, and `seatd`. seatd is
 installed and left disabled. Start seatd yourself before a DRM session.
-`--user-config` copies `data/hikaru.freebsd.conf` and
-`data/stasis.freebsd.rune`. `data/session/freebsd-rc.suspend` is an example
-sleep hook. Copy it yourself; Meson does not replace `/etc/rc.suspend`.
+`--user-config` copies `data/hikaru.freebsd.conf`, which locks after five
+minutes without input, and
+`data/stasis.freebsd.rune`. The install includes the service `hikaru_lock`,
+which locks before suspend; enable it with `sysrc hikaru_lock_enable=YES`.
 `--ly` adds the desktop-file copy after install. Restart ly yourself. A headless check
 and the seat notes are in [docs/RUN/FREEBSD.md](docs/RUN/FREEBSD.md). CI
-runs this installer on FreeBSD 14.3 and 15.0 and starts the installed compositor
+runs this installer on the newest FreeBSD 14 and 15 and starts the installed compositor
 headless; a seatd session on hardware is not recorded.
 
 ## Run without a display
@@ -366,7 +382,7 @@ the same palette ([INSTALL.md](docs/RUN/INSTALL.md), ADR 0019).
 | Super+Ctrl+Shift+g | show only the focused group, or show the others again |
 | Super+Ctrl+Shift+v | join the focused view to the previous view's group |
 | Super+Shift+n | dismiss one mako notification. Super+n still minimizes |
-| Super+Shift+m | request the locker |
+| Super+Shift+m | lock the session |
 | Super+Shift+c | reload configuration |
 | Super+Shift+Escape | stop the compositor |
 
@@ -516,11 +532,17 @@ meson compile -C build/analyze
 CI (`.github/workflows/test.yml`) runs every push on two systems. An Arch
 Linux container builds native, XWayland, without logind, Clang, release,
 GCC `-fanalyzer`, and ASan/UBSan, all with `-Dwerror=true`, and runs the
-suite against foot, weston clients, xeyes, xterm, and xclip. FreeBSD 14.3
-and 15.0 VMs build native and XWayland with the base Clang and runs the same suite.
+suite against foot, weston clients, xeyes, xterm, and xclip. VMs with the
+newest FreeBSD 14 and 15 build native and XWayland with the base Clang and
+run the same suite.
 Both then install with `scripts/hikaru-install` and start the installed
 `hikaru` headless with no user configuration (`.github/ci/install-smoke.sh`).
-CI is headless and uses Pixman. It runs no GPU, seatd, or logind session.
+Two more jobs run whole sessions. On FreeBSD a user logs in on a console, and
+seatd, a virtual keyboard, foot, Neovim, Firefox, waylock, jails with windows
+of their own, and `/etc/rc.suspend` take part (`.github/ci/freebsd-seat.sh`); the output is
+headless. On Linux Hikaru drives a DRM device of the kernel without a monitor
+(vkms, `.github/ci/linux-drm.sh`), built with ASan and UBSan. Pixman renders
+everywhere. CI runs no GPU and no logind session.
 
 Recorded host results belong in the gate ledger, not in this page. Output
 policy is in [ADR 0001](docs/ADR/0001-RUNTIME-FOUNDATION.md).

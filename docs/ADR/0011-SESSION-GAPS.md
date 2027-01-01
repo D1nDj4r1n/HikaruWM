@@ -90,3 +90,18 @@ wlroots 0.20, so `hikaru_input.c`, `hikaru_shell.c`, `hikaru_output.c`, and
 the protocol client were not compiled here. Ghostty, Firefox, hotplug, lid,
 suspend, GPU presentation, and battery measurements remain unvalidated.
 Status stays NOT READY.
+
+## Amendment: a color temperature that shows (2026-12-31)
+
+`gamma-temperature`, and `night-light` after it
+([ADR 0014](0014-POINTER-WINDOW-MOVE.md)), never changed the picture. Hikaru gave the
+ramp to the renderer, and of wlroots' renderers only the one for Vulkan applies it.
+GLES2, which draws on nearly every GPU, and Pixman ignore it without a word. The
+tests checked the numbers in the ramp and not what became of them.
+
+The ramp now goes where wlsunset puts its own, into the color table of the
+display, with as many entries as the display has. Nothing is drawn for it, a
+fullscreen film can still go to the display directly, and a screenshot has the
+true colors. It is set once and again after the monitor was off. An output without
+a table (headless, nested) has no color temperature. A display that refuses the
+table is asked once, and the log says so.

@@ -21,9 +21,10 @@ installs the programs below that your repositories have.
 | Terminal (Super+Return) | `foot` | yes | Super+Return does nothing |
 | Terminal sessions | `tmux` | yes, for the default `terminal` line | change `terminal` to plain `foot` |
 | Program menu (Super+d) | `wmenu` (run by `hikaru-menu`) | yes | Super+d does nothing |
-| Lock screen (Super+Shift+m, idle) | `waylock` (run by `hikaru-lock`) | yes, for a secure lock | the session cannot be locked; see 2.2 |
+| Password on the lock screen | `waylock` (run by `hikaru-lock`) | yes | the session does not lock, not even before sleep; see 2.2 |
 | Notifications | `mako` | recommended | notifications are not shown |
-| Idle: lock, screen off, sleep | `stasis` | recommended | no automatic lock; lock by hand |
+| Bar on DP-1 or the 2560x1080 monitor | `hikaru-bar`, built with Hikaru when `fcft` and its header-only `tllist` are installed (build packages) | recommended | no bar |
+| Idle: screen off, sleep, lock | `stasis` | recommended | the screens stay on; for the lock alone set `idle-lock` in `hikaru.conf` |
 | Wallpaper | `swaybg` or `wbg` (run by `hikaru-wallpaper`) | recommended | the plain background colour |
 | Screenshot (Print) | `grim` (`slurp` to pick an area yourself) | optional | Print does nothing |
 | Brightness keys | `brightnessctl` (FreeBSD: base `backlight`) | laptops | the keys do nothing |
@@ -61,20 +62,23 @@ repositories. A `-` means the system does not package it.
 | Neovim | `neovim` | `neovim` | `neovim` | `neovim` |
 | wl-clipboard | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` | `wl-clipboard` |
 | notify-send | `libnotify` | `libnotify-bin` | `libnotify` | `libnotify` |
+| dbus-run-session (mako needs a bus) | with `dbus` | with `dbus-daemon` | with `dbus` | `dbus` |
 | Firefox | `firefox` | `firefox-esr` (Debian; Ubuntu uses a snap) | `firefox` | `firefox` |
 | Xwayland | `xorg-xwayland` | `xwayland` | `xorg-server-xwayland` | `xwayland` |
 
 Not in the repositories checked here:
 
 - **stasis** (idle). Build it from its upstream project, or look in your
-  distribution's user repository (the AUR on Arch). Without it nothing locks
-  or sleeps on its own; Super+Shift+m still locks.
+  distribution's user repository (the AUR on Arch). Without it the screens
+  stay on and nothing sleeps on its own. Hikaru can still lock by itself:
+  `idle-lock 300` in `hikaru.conf` ([CONFIGURATION.md](CONFIGURATION.md)
+  7.12; already set in the FreeBSD sample).
 - **waylock** on Debian and Ubuntu. Use `swaylock` instead: `locker` takes one
   program name without arguments, so write `~/.local/bin/my-lock`:
 
   ```sh
   #!/bin/sh
-  exec swaylock -c 1e1e2e
+  exec swaylock -c 0b0b0c
   ```
 
   then `chmod +x ~/.local/bin/my-lock` and `locker my-lock` in
@@ -84,8 +88,8 @@ Not in the repositories checked here:
   used first when both are installed.
 
 On Void without elogind, enable `seatd` and add yourself to the `_seatd`
-group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and
-`XDG_RUNTIME_DIR`.
+group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for the graphics driver, seatd,
+and the lock before suspend.
 
 ## 3. Installing
 
@@ -123,7 +127,9 @@ group. On FreeBSD see [FREEBSD.md](FREEBSD.md) for seatd and
    of each problem.
 
 6. Start Hikaru: pick "Hikaru" in your login screen, or on a text console
-   run `dbus-run-session hikaru` (Linux) or `hikaru` (FreeBSD, after seatd).
+   run `dbus-run-session hikaru`. On FreeBSD, run
+   `sh scripts/hikaru-freebsd-check` first; [FREEBSD.md](FREEBSD.md) has the
+   whole setup.
    [GUIDE.md](GUIDE.md) section 3 describes the first start and what to do if
    nothing appears.
 
@@ -132,7 +138,7 @@ Installed files (prefix `/usr/local`):
 | Path | Contents |
 | --- | --- |
 | `bin/hikaru`, `bin/hikaructl` | the compositor and its control client |
-| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
+| `bin/hikaru-menu`, `hikaru-lock`, `hikaru-theme`, `hikaru-wallpaper`, `hikaru-outputs`, `hikaru-bar`, `hikaru-autostart`, `hikaru-screenshot`, `hikaru-suspend`, ... | session helpers |
 | `etc/hikaru/hikaru.conf`, `stasis.rune`, `mako/config` | samples used when you have no file of your own |
 | `share/hikaru/themes/` | `foot.ini`, `tmux.conf`, `gtk.ini`, `mako.conf` |
 | `share/hikaru/wallpapers/hikaru-main.png` | the wallpaper |
@@ -191,17 +197,23 @@ hikaru --check
 
 ## 5. The session theme
 
-Every part of the session uses one palette, Catppuccin Mocha. It is the same
-as Hikaru's own colours in `hikaru.conf`:
+Every part of the session uses one palette, Hikaru noir: ink, greys, paper
+white for what has focus, and red only for what needs the eye. It is the
+palette of `hikaru-bar` and of Hikaru's own colours in `hikaru.conf`
+(ADR 0026):
 
-| Use | Colour | Where |
+| Name | Colour | Where |
 | --- | --- | --- |
-| Background | `#1e1e2e` | `color-background`, foot, tmux, menu, mako, lock |
-| Text | `#cdd6f4` | foot, tmux, menu, mako |
-| Focus, accent | `#89b4fa` | `color-focused`, tmux, menu prompt, mako border |
-| Unfocused, panels | `#313244` | `color-unfocused`, tmux, menu selection, lock while typing |
-| Inactive | `#585b70` | `color-inactive`, low-urgency mako |
-| Urgent, errors | `#f38ba8` | `color-urgent`, critical mako, failed unlock |
+| Ink | `#0b0b0c` | `color-background`; background of foot, tmux, menu, mako; the lock |
+| Edge | `#2c2c30` | `color-unfocused`; tmux current window and pane lines, menu selection, the lock while typing, low-urgency mako |
+| Smoke | `#3a3a3e` | `color-inactive` (windows on another monitor); foot selection, mako border |
+| Ash | `#6e6e73` | quiet text: tmux window numbers and host, foot's bright black |
+| Silver | `#b6b6bb` | secondary text: tmux window names, the menu, low-urgency mako |
+| Paper | `#f1eee8` | `color-focused`; foot cursor, tmux session, menu prompt, mako text |
+| Red | `#e0283c` | `color-urgent` (also the focused window during a mode), critical mako, a failed unlock, foot's red |
+
+foot's other colours are tinted greys (sepia, sage, steel, dusk, slate), so
+`ls`, `git diff`, and Neovim stay readable while red still stands out.
 
 What each program gets:
 
@@ -215,6 +227,8 @@ What each program gets:
 | Notifications | the installed `etc/hikaru/mako/config`; `hikaru-theme mako` copies it to `~/.config/mako/config` for editing |
 | GTK programs and Firefox | `~/.config/gtk-3.0/settings.ini` and `gtk-4.0/settings.ini` (dark variant), and `color-scheme prefer-dark`, by `hikaru-theme` |
 | Wallpaper | `hikaru-main.png`, shown by wbg or swaybg (`hikaru-wallpaper`) |
+| Bar | `hikaru-bar` draws in the same palette; its colours are in `src/bar/bar_render.c` |
+| Cursor | `cursor-theme Adwaita` in `hikaru.conf`: black with a white edge |
 
 `hikaru-theme` (run by `--user-config`, and by you at any time):
 
@@ -245,10 +259,12 @@ Adjusting the theme:
   and name it in `hikaru.conf`: `exec launcher my-menu`, `locker my-lock`.
 - **Cursor.** `cursor-theme` names a directory in `/usr/share/icons` or
   `~/.local/share/icons` that contains `cursors/`. The sample says
-  `catppuccin-mocha`; if that is not installed, Hikaru logs it and uses the
-  default cursor. `ls /usr/share/icons` lists what you have, for example
-  `Adwaita`.
-- **Neovim.** Inside foot and tmux, Neovim 0.10 and newer uses true colour
-  and its default dark scheme suits this background. For the same palette,
-  install the `catppuccin/nvim` plugin with your plugin manager and set
-  `colorscheme catppuccin-mocha`.
+  `Adwaita`, which GTK and Firefox install; if it is missing, Hikaru logs it
+  and uses the default cursor. `ls /usr/share/icons` lists what you have.
+- **Neovim.** Inside foot and tmux, Neovim 0.10 and newer uses true colour,
+  and its default dark scheme, greys with muted accents, suits noir; nothing
+  needs installing.
+- **Coming from the earlier palette.** `hikaru-theme` never replaces your
+  files. `hikaru-theme --force foot tmux mako` writes the noir ones and keeps
+  yours as backups. In your own `hikaru.conf`, change the `color-*` lines to
+  the table above, or delete them for the same compiled colours.

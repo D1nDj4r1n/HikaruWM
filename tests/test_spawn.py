@@ -18,11 +18,12 @@ def main():
         helper.write_text(
             f"#!{sys.executable}\n"
             "import json, os\n"
+            "os.environ['OWN_SESSION'] = str(os.getsid(0) == os.getpid())\n"
             "from pathlib import Path\n"
             "target = Path(os.environ['HIKARU_TEST_RECORD'])\n"
             "keys = ['DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', "
             "'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', "
-            "'XDG_ACTIVATION_TOKEN', 'DESKTOP_STARTUP_ID']\n"
+            "'XDG_ACTIVATION_TOKEN', 'DESKTOP_STARTUP_ID', 'HIKARU_LOCKER', 'OWN_SESSION']\n"
             "temporary = target.with_suffix('.tmp')\n"
             "temporary.write_text(json.dumps({k: os.environ.get(k) for k in keys}))\n"
             "temporary.replace(target)\n"
@@ -53,7 +54,8 @@ def main():
                 client_env = env | {"WAYLAND_DISPLAY": child_display}
                 client_env.pop("WAYLAND_SOCKET", None)
                 tokens = set()
-                for command in (["action", "terminal"], ["lock"], ["action", "terminal"]):
+                # The lock comes last: it holds although this locker is none.
+                for command in (["action", "terminal"], ["action", "terminal"], ["lock"]):
                     result = subprocess.run([ctl, *command], env=client_env,
                                             capture_output=True, text=True, timeout=4)
                     assert result.returncode == 0, result.stdout + result.stderr
@@ -65,7 +67,12 @@ def main():
                     actual = json.loads(record.read_text())
                     assert actual["DISPLAY"] != ":424242", actual
                     assert actual["WAYLAND_DISPLAY"] == child_display, actual
+                    # Not for the locker either: waylock 1.7 cannot unlock with it (ADR 0029).
                     assert actual["WAYLAND_SOCKET"] is None, actual
+                    # The locker is known by a process session of its own.
+                    is_locker = command == ["lock"]
+                    assert actual["OWN_SESSION"] == str(is_locker), actual
+                    assert actual["HIKARU_LOCKER"] == ("1" if is_locker else None), actual
                     assert actual["XDG_CURRENT_DESKTOP"] == "Hikaru", actual
                     assert actual["XDG_SESSION_TYPE"] == "wayland", actual
                     token = actual["XDG_ACTIVATION_TOKEN"]
@@ -80,9 +87,13 @@ def main():
                         assert token is None, actual
                         assert actual["DESKTOP_STARTUP_ID"] is None, actual
                     record.unlink()
+                result = subprocess.run([ctl, "action", "terminal"], env=client_env,
+                                        capture_output=True, text=True, timeout=4)
+                assert result.returncode != 0 and "action-rejected" in result.stdout + result.stderr
                 result = subprocess.run([ctl, "state"], env=client_env,
                                         capture_output=True, text=True, timeout=4)
                 assert result.returncode == 0, result.stdout + result.stderr
+                assert " lock=locked " in result.stdout, result.stdout
                 server.terminate()
                 assert server.wait(timeout=5) == 0
             except BaseException:

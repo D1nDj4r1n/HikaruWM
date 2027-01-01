@@ -34,7 +34,9 @@ higher version.
   inhibit are off.
 - Default locker remains `hikaru-lock` (waylock colors, no `-fork-on-lock`).
   Skip compositor locker spawn unless Core lock is NORMAL. `pgrep -x waylock`
-  skips a second wrapper.
+  skips a second wrapper. (Both superseded: Hikaru locks by itself and starts
+  the locker again when it dies, [ADR 0029](0029-LOCK-WITHOUT-ITS-LOCKER.md);
+  the process list is not asked, [ADR 0027](0027-FREEBSD-HOST.md).)
 - Primary startup is `autostart hikaru-autostart` after `WAYLAND_DISPLAY`.
   If `INVOCATION_ID` is set and `uwsm` is on PATH, autostart runs `uwsm finalize`
   for the compositor environment. Optional systemd --user units and greetd
@@ -57,8 +59,10 @@ higher version.
 
 ## Consequences
 
-- Lock-before-managed-sleep is race-free only when waylock presents in time
-  and the delay inhibitor is held. If waylock never presents, logind may still
+- Lock-before-managed-sleep is race-free only when the monitors show a
+  protected frame in time and the delay inhibitor is held. (It used to depend
+  on waylock as well; not since
+  [ADR 0029](0029-LOCK-WITHOUT-ITS-LOCKER.md).) Else logind may still
   sleep after `InhibitDelayMaxSec` (example drop-in uses 15 s; systemd often
   defaults to 5 s). Forced suspend, emergency power, and operations outside
   the managed user session are not covered.

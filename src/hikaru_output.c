@@ -11,6 +11,7 @@
 #include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/backend/session.h>
 #include <wlr/render/color.h>
 #include <wlr/render/swapchain.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
@@ -155,6 +156,15 @@ bool hikaru_output_is_protected(const struct hikaru_output_binding *binding) {
         binding->protected_generation == binding->adapter->protection_generation;
 }
 
+/* color-background as scene components. */
+static void background_color(const struct hikaru_output_adapter *adapter, float color[4]) {
+    const struct hikaru_color *source = &adapter->core->appearance.background;
+    color[0] = (float)source->r / 255.0f;
+    color[1] = (float)source->g / 255.0f;
+    color[2] = (float)source->b / 255.0f;
+    color[3] = 1.0f;
+}
+
 static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
     struct hikaru_output_binding *binding;
     wl_list_for_each(binding, &adapter->outputs, link) {
@@ -172,13 +182,10 @@ static bool reconcile_layout(struct hikaru_output_adapter *adapter) {
         wlr_scene_node_set_position(&binding->background->node, geometry.x, geometry.y);
         wlr_scene_rect_set_size(binding->background, geometry.width, geometry.height);
         {
-            const struct hikaru_color *source = &adapter->core->appearance.background;
-            float color[4] = {0.09f, 0.10f, 0.11f, 1.0f};
-            if (source->r != 0 || source->g != 0 || source->b != 0) {
-                color[0] = (float)source->r / 255.0f;
-                color[1] = (float)source->g / 255.0f;
-                color[2] = (float)source->b / 255.0f;
-            }
+            /* Every colour is a colour: #000000 is black, not "unset"
+             * (the configuration always holds a background). */
+            float color[4];
+            background_color(adapter, color);
             wlr_scene_rect_set_color(binding->background, color);
         }
         wlr_scene_node_set_enabled(&binding->background->node, true);
@@ -358,6 +365,18 @@ static void save_backend_state(struct wlr_output *output, struct wlr_output_stat
     }
 }
 
+/* A new mode begins with a picture, so this may be the first to notice a GPU
+ * that was reset while the screen was dark. The screen must not stay dark for
+ * that: the mode is tried again with a new renderer. */
+static bool test_state(struct hikaru_output_binding *binding, const struct wlr_output_state *state) {
+    struct hikaru_output_adapter *adapter = binding->adapter;
+    bool accepted = wlr_output_test_state(binding->output, state);
+    while (!accepted && adapter->renew_renderer != NULL && adapter->renew_renderer(adapter->renew_data)) {
+        accepted = wlr_output_test_state(binding->output, state);
+    }
+    return accepted;
+}
+
 static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
         struct wlr_output_configuration_v1 *config, bool commit) {
     if (adapter == NULL || config == NULL || adapter->failed) {
@@ -423,7 +442,7 @@ static bool apply_output_configuration(struct hikaru_output_adapter *adapter,
     /* Numeric/Core validation of every head precedes all backend tests, and
      * all backend tests precede the first commit. Test never publishes Core. */
     for (size_t index = 0; index < count; ++index) {
-        if (!wlr_output_test_state(entries[index].binding->output, &entries[index].pending)) {
+        if (!test_state(entries[index].binding, &entries[index].pending)) {
             goto done;
         }
     }
@@ -506,7 +525,7 @@ static bool configure_backend(struct hikaru_output_binding *binding,
     struct wlr_output_state pending;
     wlr_output_state_init(&pending);
     const bool accepted = build_backend_state(binding, config, &pending) &&
-        wlr_output_test_state(binding->output, &pending) && wlr_output_commit_state(binding->output, &pending);
+        test_state(binding, &pending) && wlr_output_commit_state(binding->output, &pending);
     wlr_output_state_finish(&pending);
     return accepted;
 }
@@ -637,8 +656,13 @@ static void handle_commit(struct wl_listener *listener, void *data) {
         binding->protected_pending = false;
         binding->protected_presented = false;
     }
+    if (event->state->committed & WLR_OUTPUT_STATE_ENABLED) {
+        /* It may have another table now. */
+        binding->temperature = 0;
+    }
     if (event->state->committed & WLR_OUTPUT_STATE_BUFFER) {
         binding->submitted_frames += 1;
+        binding->adapter->renderer_frames += 1;
         /* wlroots 0.20 keeps the previous direct-scanout flag private. A
          * committed client buffer that is not a swapchain slot is the public
          * equivalent of that successful scanout. */
@@ -735,67 +759,111 @@ void hikaru_output_arm_night_light(struct hikaru_output_adapter *adapter) {
     }
 }
 
-static struct wlr_color_transform *temperature_transform(struct hikaru_output_adapter *adapter,
-        struct wlr_output *output) {
+/* The color temperature that the outputs are to have now. */
+static int wanted_temperature(const struct hikaru_output_adapter *adapter) {
     int second = 0;
     const int temperature = hikaru_effective_gamma_temperature(adapter->core,
         local_minute_and_second(&second));
-    if (temperature == 0 || temperature == 6500) {
-        if (adapter->gamma_transform != NULL) {
-            wlr_color_transform_unref(adapter->gamma_transform);
-            adapter->gamma_transform = NULL;
+    return temperature == 0 ? HIKARU_NEUTRAL_TEMPERATURE : temperature;
+}
+
+/* The display has a table that says how bright each value of a color is, as
+ * every GPU has one. Changing that is all it takes: nothing is drawn for it,
+ * and a picture of the screen keeps the true colors. The renderers cannot do
+ * it, except with Vulkan, and ignore the wish without a word. A program that
+ * has the table (wlsunset) comes first. */
+static bool temperature_changes(struct hikaru_output_binding *binding) {
+    struct wlr_output *output = binding->output;
+    struct wlr_gamma_control_manager_v1 *programs = binding->adapter->gamma;
+    if (wlr_output_get_gamma_size(output) < 2 || output->image_description != NULL) {
+        return false;
+    }
+    if (programs != NULL && wlr_gamma_control_manager_v1_get_control(programs, output) != NULL) {
+        binding->temperature = 0;
+        return false;
+    }
+    return binding->temperature != wanted_temperature(binding->adapter);
+}
+
+/* Adds the table for this temperature to a frame. */
+static void set_temperature(struct hikaru_output_binding *binding, struct wlr_output_state *state,
+        int temperature) {
+    struct wlr_color_transform *table = NULL;
+    if (temperature != HIKARU_NEUTRAL_TEMPERATURE) {
+        const size_t size = wlr_output_get_gamma_size(binding->output);
+        uint16_t *red = calloc(size, 3 * sizeof(*red));
+        if (red != NULL && hikaru_gamma_ramp(red, red + size, red + 2 * size, size, temperature)) {
+            table = wlr_color_transform_init_lut_3x1d(size, red, red + size, red + 2 * size);
         }
-        return NULL;
-    }
-    if (adapter->gamma != NULL &&
-        wlr_gamma_control_manager_v1_get_control(adapter->gamma, output) != NULL) {
-        return NULL;
-    }
-    if (adapter->gamma_transform != NULL && adapter->gamma_transform_temperature != temperature) {
-        wlr_color_transform_unref(adapter->gamma_transform);
-        adapter->gamma_transform = NULL;
-    }
-    if (adapter->gamma_transform == NULL) {
-        uint16_t red[256];
-        uint16_t green[256];
-        uint16_t blue[256];
-        if (!hikaru_gamma_ramp(red, green, blue, 256, temperature)) {
-            return NULL;
+        free(red);
+        if (table == NULL) {
+            return;
         }
-        adapter->gamma_transform = wlr_color_transform_init_lut_3x1d(256, red, green, blue);
-        adapter->gamma_transform_temperature = temperature;
     }
-    return adapter->gamma_transform;
+    wlr_output_state_set_color_transform(state, table);
+    wlr_color_transform_unref(table);
+    if (!wlr_output_test_state(binding->output, state)) {
+        fprintf(stderr, "Hikaru: output %s does not take a color temperature\n", binding->output->name);
+        state->committed &= ~(uint32_t)WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+    }
 }
 
 static bool commit_scene_frame(struct hikaru_output_binding *binding) {
     const bool tearing = hikaru_tearing_wanted(binding->adapter->core, binding->output_id);
-    struct wlr_color_transform *transform = temperature_transform(binding->adapter, binding->output);
-    if (transform != NULL && binding->output->image_description != NULL) {
-        transform = NULL;
-    }
-    if (!tearing && transform == NULL) {
+    const bool recolor = temperature_changes(binding);
+    if (!tearing && !recolor) {
         return wlr_scene_output_commit(binding->scene_output, NULL);
     }
+    const int temperature = wanted_temperature(binding->adapter);
     struct wlr_output_state state;
-    struct wlr_scene_output_state_options options = {0};
-    bool committed;
     wlr_output_state_init(&state);
-    options.color_transform = transform;
-    if (!wlr_scene_output_build_state(binding->scene_output, &state, &options)) {
-        wlr_output_state_finish(&state);
-        return wlr_scene_output_commit(binding->scene_output, NULL);
-    }
-    if (tearing) {
-        state.tearing_page_flip = true;
-    }
-    committed = wlr_output_commit_state(binding->output, &state);
-    if (!committed && tearing) {
-        state.tearing_page_flip = false;
+    bool committed = wlr_scene_output_build_state(binding->scene_output, &state, NULL);
+    if (committed) {
+        if (recolor) {
+            set_temperature(binding, &state, temperature);
+        }
+        state.tearing_page_flip = tearing;
         committed = wlr_output_commit_state(binding->output, &state);
+        if (!committed && tearing) {
+            state.tearing_page_flip = false;
+            committed = wlr_output_commit_state(binding->output, &state);
+        }
     }
     wlr_output_state_finish(&state);
+    if (committed && recolor) {
+        binding->temperature = temperature;
+    }
     return committed;
+}
+
+static int handle_retry(void *data) {
+    struct hikaru_output_binding *binding = data;
+    wlr_output_schedule_frame(binding->output);
+    return 0;
+}
+
+/* The backend refused a frame: the kernel is still busy with another one, the
+ * GPU is waking up, a cable is being reseated. The session, and the work in
+ * its programs, must not end for that. The scene keeps what was not shown, so
+ * a later frame draws it; tries are 50 ms apart at first and 1.6 s at most.
+ * After a GPU reset this frame waits for the new renderer. */
+static void retry_frame(struct hikaru_output_binding *binding) {
+    if (binding->refused_frames == 0) {
+        fprintf(stderr, "Hikaru: output %s refused a frame; trying again\n", binding->output->name);
+    }
+    if (binding->retry_timer == NULL) {
+        binding->retry_timer = wl_event_loop_add_timer(
+            wl_display_get_event_loop(binding->adapter->display), handle_retry, binding);
+    }
+    const unsigned int doublings = binding->refused_frames < 5 ? binding->refused_frames : 5;
+    if (binding->retry_timer == NULL ||
+        wl_event_source_timer_update(binding->retry_timer, 50 << doublings) < 0) {
+        fail_adapter(binding->adapter, "scheduling another try for a refused frame");
+        return;
+    }
+    if (binding->refused_frames < UINT_MAX) {
+        binding->refused_frames += 1;
+    }
 }
 
 static void handle_frame(struct wl_listener *listener, void *data) {
@@ -812,8 +880,14 @@ static void handle_frame(struct wl_listener *listener, void *data) {
         const bool committed = commit_scene_frame(binding);
         binding->rendering_protected = false;
         if (!committed) {
-            fail_adapter(binding->adapter, "rendering or committing a frame");
+            retry_frame(binding);
             return;
+        }
+        if (binding->refused_frames > 0) {
+            fprintf(stderr, "Hikaru: output %s shows frames again after %u refused\n",
+                binding->output->name, binding->refused_frames);
+            binding->refused_frames = 0;
+            wl_event_source_timer_update(binding->retry_timer, 0);
         }
     }
     struct timespec now;
@@ -830,6 +904,9 @@ static void release_binding(struct hikaru_output_binding *binding) {
     wl_list_remove(&binding->request_state.link);
     wl_list_remove(&binding->destroy.link);
     wl_list_remove(&binding->link);
+    if (binding->retry_timer != NULL) {
+        wl_event_source_remove(binding->retry_timer);
+    }
     if (binding->software_cursor_lock) {
         wlr_output_lock_software_cursors(binding->output, false);
     }
@@ -853,8 +930,55 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
     struct hikaru_output_binding *binding = wl_container_of(listener, binding, destroy);
     struct hikaru_output_adapter *adapter = binding->adapter;
     (void)data;
+    /* Without the seat this is no unplug: the backend gives up every output
+     * and announces them again when the seat returns. */
+    if (adapter->session != NULL && !adapter->session->active) {
+        hikaru_state_pause_outputs(adapter->core);
+    }
     release_binding(binding);
     reconcile_layout(adapter);
+}
+
+static void handle_session_active(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, session_active);
+    (void)data;
+    adapter->session_switches += 1;
+    /* The backends listened first: by now the outputs are gone, or back. */
+    if (!adapter->session->active) {
+        fprintf(stderr, "Hikaru: the seat was given up (another console or suspend)\n");
+        return;
+    }
+    const bool resumed = hikaru_state_resume_outputs(adapter->core);
+    fprintf(stderr, "Hikaru: the seat is back; outputs=%d\n", adapter->core->output_count);
+    if (resumed) {
+        reconcile_layout(adapter);
+    }
+}
+
+static void unfollow_session(struct hikaru_output_adapter *adapter) {
+    wl_list_remove(&adapter->session_active.link);
+    wl_list_init(&adapter->session_active.link);
+    wl_list_remove(&adapter->session_destroy.link);
+    wl_list_init(&adapter->session_destroy.link);
+    adapter->session = NULL;
+}
+
+static void handle_session_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_output_adapter *adapter = wl_container_of(listener, adapter, session_destroy);
+    (void)data;
+    unfollow_session(adapter);
+}
+
+void hikaru_output_follow_session(struct hikaru_output_adapter *adapter, struct wlr_session *session) {
+    unfollow_session(adapter);
+    if (session == NULL) {
+        return;
+    }
+    adapter->session = session;
+    adapter->session_active.notify = handle_session_active;
+    adapter->session_destroy.notify = handle_session_destroy;
+    wl_signal_add(&session->events.active, &adapter->session_active);
+    wl_signal_add(&session->events.destroy, &adapter->session_destroy);
 }
 
 static bool commit_output_config(struct hikaru_output_adapter *adapter, int output_id,
@@ -1038,6 +1162,23 @@ static void activate_hotplug(struct hikaru_output_adapter *adapter,
     if (output->serial != NULL && output->serial[0] != '\0') {
         hikaru_state_set_output_serial(adapter->core, binding->output_id, output->serial);
     }
+    /* A monitor that left with the seat takes back what it had, also what was
+     * changed while running; Core has given it its workspace. */
+    struct hikaru_output_config before;
+    if (output_index >= 0 && hikaru_state_claim_paused_output(adapter->core, binding->output_id, &before)) {
+        const struct hikaru_output_profile returned = {
+            .has_mode = true, .width = before.width, .height = before.height, .refresh_mhz = before.refresh_mhz,
+            .has_position = before.custom_position, .x = before.x, .y = before.y,
+            .has_scale = true, .scale = before.scale,
+            .has_transform = true, .transform = before.transform,
+            .enabled = before.enabled ? 1 : 0,
+            .has_adaptive_sync = true, .adaptive_sync = before.adaptive_sync
+        };
+        if (apply_profile_config(adapter, output_index, &config, &returned, true) || adapter->failed) {
+            return;
+        }
+        fprintf(stderr, "Hikaru: output %s no longer takes the mode it had\n", output->name);
+    }
     if (adapter->config != NULL && output_index >= 0) {
         profile = hikaru_config_find_output(adapter->config, output->name,
             stored_serial(&adapter->core->outputs[output_index]));
@@ -1081,7 +1222,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
     }
     binding->adapter = adapter;
     binding->output = output;
-    binding->output_id = adapter->core->outputs[adapter->core->output_count - 1].id;
+    binding->output_id = adapter->core->next_output_id - 1;
     /* Init before any failure path. release_binding unlinks these. Removing
      * a link that only points at itself is a no-op; removing one that was
      * never initialised follows garbage. */
@@ -1098,7 +1239,8 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
         return;
     }
     binding->scene_output = wlr_scene_output_create(adapter->scene, output);
-    const float background[4] = {0.09f, 0.10f, 0.11f, 1.0f};
+    float background[4];
+    background_color(adapter, background);
     binding->background = wlr_scene_rect_create(&adapter->scene->tree, 1, 1, background);
     if (binding->scene_output == NULL || binding->background == NULL) {
         release_binding(binding);
@@ -1122,6 +1264,32 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     wl_list_init(&adapter->new_output.link);
     wl_list_remove(&adapter->backend_destroy.link);
     wl_list_init(&adapter->backend_destroy.link);
+}
+
+bool hikaru_output_use_renderer(struct hikaru_output_adapter *adapter,
+        struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
+    struct hikaru_output_binding *binding;
+    adapter->allocator = allocator;
+    adapter->renderer = renderer;
+    adapter->renderer_changes += 1;
+    adapter->renderer_frames = 0;
+    wl_list_for_each(binding, &adapter->outputs, link) {
+        struct hikaru_box geometry;
+        /* The scene's part for an output is made for one renderer: with fences
+         * when that has them, and a frame would wait for those forever if the
+         * next has none. A new part also draws the whole output. */
+        wlr_scene_output_destroy(binding->scene_output);
+        binding->scene_output = wlr_output_init_render(binding->output, allocator, renderer) ?
+            wlr_scene_output_create(adapter->scene, binding->output) : NULL;
+        if (binding->scene_output == NULL) {
+            fail_adapter(adapter, "changing the renderer of an output");
+            return false;
+        }
+        if (hikaru_state_output_geometry(adapter->core, binding->output_id, &geometry)) {
+            wlr_scene_output_set_position(binding->scene_output, geometry.x, geometry.y);
+        }
+    }
+    return true;
 }
 
 bool hikaru_output_set_enabled(struct hikaru_output_adapter *adapter, int output_id, bool enabled) {
@@ -1196,6 +1364,8 @@ bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     wl_signal_init(&adapter->protected_presented);
     wl_list_init(&adapter->new_output.link);
     wl_list_init(&adapter->backend_destroy.link);
+    wl_list_init(&adapter->session_active.link);
+    wl_list_init(&adapter->session_destroy.link);
     wl_list_init(&adapter->output_apply.link);
     wl_list_init(&adapter->output_test.link);
     wl_list_init(&adapter->output_manager_destroy.link);
@@ -1249,10 +1419,6 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
         wl_event_source_remove(adapter->night_timer);
         adapter->night_timer = NULL;
     }
-    if (adapter->gamma_transform != NULL) {
-        wlr_color_transform_unref(adapter->gamma_transform);
-        adapter->gamma_transform = NULL;
-    }
     wl_list_remove(&adapter->new_output.link);
     wl_list_init(&adapter->new_output.link);
     wl_list_remove(&adapter->backend_destroy.link);
@@ -1269,6 +1435,7 @@ void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter) {
     wl_list_init(&adapter->power_destroy.link);
     adapter->output_manager = NULL;
     adapter->power_manager = NULL;
+    unfollow_session(adapter);
     struct hikaru_output_binding *binding, *temporary;
     wl_list_for_each_safe(binding, temporary, &adapter->outputs, link) {
         release_binding(binding);

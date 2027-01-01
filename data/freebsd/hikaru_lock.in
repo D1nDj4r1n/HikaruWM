@@ -1,0 +1,65 @@
+#!/bin/sh
+
+# PROVIDE: hikaru_lock
+# REQUIRE: LOGIN
+# KEYWORD: nostart suspend
+#
+# Locks every Hikaru session before the machine sleeps, and cancels the
+# suspend when one does not lock. devd(8) runs /etc/rc.suspend for each
+# suspend request (lid, sleep key, acpiconf -s, zzz), and that runs this
+# script because of the keyword above. No system file has to be changed.
+#
+# Add to /etc/rc.conf:
+#
+# hikaru_lock_enable (bool):	Set it to YES to lock before suspend.
+#				Default: NO
+# hikaru_lock_wait (int):	Seconds a session gets to lock. The kernel
+#				sleeps in any case ten seconds after the
+#				request; keep this at 5 or below.
+#				Default: 5
+# hikaru_lock_sockets (string):	Where sessions keep their control sockets:
+#				shell patterns, separated by spaces.
+#				Default: /var/run/xdg/*/hikaru-*.sock
+#				/var/run/user/*/hikaru-*.sock
+#
+# "service hikaru_lock suspend" does the same by hand: it locks the screen.
+
+. /etc/rc.subr
+
+name=hikaru_lock
+desc="Lock Hikaru sessions before suspend"
+rcvar=hikaru_lock_enable
+start_cmd=:
+stop_cmd=:
+suspend_cmd=hikaru_lock_suspend
+extra_commands=suspend
+
+load_rc_config $name
+
+: ${hikaru_lock_enable:=NO}
+: ${hikaru_lock_wait:=5}
+: ${hikaru_lock_sockets:=}
+
+hikaru_lock_suspend()
+{
+	local output
+
+	if output=$(HIKARU_LOCK_WAIT_SECONDS="$hikaru_lock_wait" \
+	    HIKARU_LOCK_SOCKETS="$hikaru_lock_sockets" \
+	    @bindir@/hikaru-lock-before-suspend 2>&1); then
+		return 0
+	fi
+	logger -t hikaru_lock -p daemon.err \
+	    "suspend cancelled, a session is not locked: $output"
+	acpiconf -k 1 2>/dev/null
+	# rc.suspend does not look at this script's status. It would go on and,
+	# seconds from now, approve whatever request is pending by then: the
+	# next press of the sleep key would sleep unlocked. Stop it.
+	if [ "$(cat /var/run/rc.suspend.pid 2>/dev/null)" = "$$" ]; then
+		rm -f /var/run/rc.suspend.pid
+		kill $$
+	fi
+	return 1
+}
+
+run_rc_command "$1"

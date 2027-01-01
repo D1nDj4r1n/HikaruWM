@@ -3,6 +3,22 @@
 # The compositor launches this file directly. It does not build the filename.
 set -eu
 
+# Hikaru sets HIKARU_CAPTURE when a key starts a command that may copy the
+# screen (capture in hikaru.conf, ADR 0030). Started otherwise it may be
+# refused, of which grim would only say that it failed.
+if [ -z "${HIKARU_CAPTURE:-}" ]; then
+    case "$(hikaructl security 2>/dev/null || true)" in
+        *" capture=commands"*)
+            echo "Hikaru: only a key may take screenshots (capture in hikaru.conf); press Print" >&2
+            exit 1
+            ;;
+        *" capture=off"*)
+            echo "Hikaru: nobody may copy the screen (capture in hikaru.conf)" >&2
+            exit 1
+            ;;
+    esac
+fi
+
 if [ -n "${XDG_PICTURES_DIR:-}" ]; then
     dest="${XDG_PICTURES_DIR}/Screenshots"
 else

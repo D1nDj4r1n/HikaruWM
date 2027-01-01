@@ -1,10 +1,15 @@
 #!/bin/sh
-# Launch waylock with Hikaru lock colors (Catppuccin Mocha: base before
-# input, surface0 while typing, red after a wrong password; ADR 0019).
-# One instance only.
+# Launch waylock with Hikaru lock colors (Hikaru noir: ink before input,
+# edge grey while typing, red after a wrong password; ADR 0026).
+# One locker per session is the compositor's rule: it knows whether one is
+# attached (`hikaructl security` says locker=1) and refuses a second. The
+# process list does not know. Another user, a jail, or a container may run
+# something called waylock; taking it for this session's locker would report
+# success and leave the session open.
 # Do not use -fork-on-lock: Stasis 1.6 tracks a foreground locker, and Hikaru
 # reaps compositor-spawned locker PIDs. Process exit is not an unlock.
-# The compositor stays locked if waylock dies.
+# The compositor stays locked if waylock dies, and starts this again, with
+# HIKARU_LOCKER set. While the session is locked it accepts no other (ADR 0029).
 set -eu
 
 if ! command -v waylock >/dev/null 2>&1; then
@@ -12,9 +17,13 @@ if ! command -v waylock >/dev/null 2>&1; then
     exit 1
 fi
 
-if command -v pgrep >/dev/null 2>&1 && pgrep -x waylock >/dev/null 2>&1; then
-    echo "Hikaru: waylock is already running" >&2
-    exit 0
-fi
+case "$(hikaructl security 2>/dev/null || true)" in
+    *" locker=1 "*)
+        echo "Hikaru: this session already has a locker" >&2
+        exit 0
+        ;;
+    "lock=normal "* | '') ;;
+    *) [ -n "${HIKARU_LOCKER:-}" ] || exec hikaructl lock ;;
+esac
 
-exec waylock -init-color 0x1e1e2e -input-color 0x313244 -fail-color 0xf38ba8 "$@"
+exec waylock -init-color 0x0b0b0c -input-color 0x2c2c30 -fail-color 0xe0283c "$@"

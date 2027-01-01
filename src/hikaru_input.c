@@ -14,6 +14,8 @@
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/libinput.h>
+#include <wlr/backend/session.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
@@ -59,6 +61,9 @@ static uint32_t event_time(void) {
 }
 
 static void notify_idle(struct hikaru_input_adapter *adapter) {
+    if (adapter->shell->lock != NULL) {
+        hikaru_lock_note_input(adapter->shell->lock);
+    }
     if (adapter->shell->idle != NULL) {
         wlr_idle_notifier_v1_notify_activity(adapter->shell->idle, adapter->shell->seat);
     }
@@ -115,6 +120,12 @@ static void set_constraint(struct hikaru_input_adapter *adapter, struct wlr_surf
     if (adapter->shell->constraints == NULL) {
         return;
     }
+    /* A window holds the pointer while it has the keyboard. A key that moves
+     * the focus on sets the pointer free. */
+    const struct wlr_seat_client *keyboard = adapter->shell->seat->keyboard_state.focused_client;
+    if (surface != NULL && (keyboard == NULL || keyboard->client != wl_resource_get_client(surface->resource))) {
+        surface = NULL;
+    }
     struct wlr_pointer_constraint_v1 *next = surface != NULL ?
         wlr_pointer_constraints_v1_constraint_for_surface(adapter->shell->constraints, surface,
             adapter->shell->seat) : NULL;
@@ -141,7 +152,12 @@ static void spawn_command(struct hikaru_input_adapter *adapter, const struct hik
         argv[index] = (char *)command->argv[index];
     }
     argv[command->argc] = NULL;
-    hikaru_process_launch_argv(adapter->processes, argv, hikaru_shell_launch_token(adapter->shell));
+    const char *token = hikaru_shell_launch_token(adapter->shell);
+    if (command->capture) {
+        hikaru_process_launch_capture(adapter->processes, argv, token);
+    } else {
+        hikaru_process_launch_argv(adapter->processes, argv, token);
+    }
 }
 
 static void spawn_configured(struct hikaru_input_adapter *adapter, int command_index) {
@@ -160,9 +176,16 @@ void hikaru_input_launch_terminal(struct hikaru_input_adapter *adapter) {
     spawn_command(adapter, adapter->config != NULL ? &adapter->config->terminal_command : &fallback);
 }
 
-static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *action) {
+static bool apply_action(struct hikaru_input_adapter *adapter, const struct hikaru_action *requested) {
+    struct hikaru_action action = *requested;
     struct hikaru_change_set changes;
-    if (!hikaru_state_apply_action(adapter->shell->core, action, &changes)) {
+    if (action.type == HIKARU_ACTION_CLIPBOARD_TAKE || action.type == HIKARU_ACTION_CLIPBOARD_GIVE) {
+        /* The program that Ctrl+C and Ctrl+V go to, also if that is a menu of
+         * the desktop. */
+        const struct wlr_seat_client *focused = adapter->shell->seat->keyboard_state.focused_client;
+        action.target_id = focused != NULL ? hikaru_shell_client_id(adapter->shell, focused->client) : -1;
+    }
+    if (!hikaru_state_apply_action(adapter->shell->core, &action, &changes)) {
         return false;
     }
     hikaru_shell_reconcile(adapter->shell, &changes);
@@ -171,11 +194,8 @@ static bool apply_action(struct hikaru_input_adapter *adapter, const struct hika
         hikaru_input_launch_terminal(adapter);
     }
     if (changes.flags & HIKARU_CHANGE_LOCKER) {
-        if (adapter->shell->lock != NULL && !hikaru_lock_allows_locker_spawn(adapter->shell->lock)) {
-            fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
-        } else {
-            hikaru_process_spawn(adapter->processes,
-                adapter->config != NULL ? adapter->config->locker : "hikaru-lock");
+        if (adapter->shell->lock != NULL) {
+            hikaru_lock_request(adapter->shell->lock, "by key");
         }
     }
     if (changes.flags & HIKARU_CHANGE_EXEC) {
@@ -238,6 +258,12 @@ static void handle_key(struct wl_listener *listener, void *data) {
     if (event->keycode >= 768) {
         return;
     }
+    if (!event->update_state) {
+        /* The keyboard that held this key is gone. wlroots leaves the xkb
+         * state of the group to us then: settle_modifiers. */
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, event->keycode + 8,
+            event->state == WL_KEYBOARD_KEY_STATE_PRESSED ? XKB_KEY_DOWN : XKB_KEY_UP);
+    }
     notify_idle(adapter);
     const bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
     if (!pressed && adapter->consumed_keys[event->keycode]) {
@@ -252,9 +278,20 @@ static void handle_key(struct wl_listener *listener, void *data) {
     struct wlr_keyboard *keyboard = &adapter->keyboards->keyboard;
     const xkb_keysym_t symbol = xkb_state_key_get_one_sym(keyboard->xkb_state, event->keycode + 8);
     const uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
+    /* Ctrl+Alt+F1..F12, which keymaps turn into these symbols, leaves for
+     * another console: first of all, also while locked, and whatever a client
+     * inhibits, an input method grabs, or the configuration binds. It is the
+     * way out when the screen is stuck or the locker died. The other console
+     * asks for its own login, and a locked session stays locked. */
+    if (pressed && symbol >= XKB_KEY_XF86Switch_VT_1 && symbol <= XKB_KEY_XF86Switch_VT_12 &&
+        adapter->on_switch_vt != NULL) {
+        adapter->consumed_keys[event->keycode] = true;
+        adapter->on_switch_vt(adapter->on_switch_vt_data, symbol - XKB_KEY_XF86Switch_VT_1 + 1);
+        return;
+    }
     struct hikaru_action action = {0};
     const bool locked = adapter->shell->core->lock != HIKARU_LOCK_NORMAL;
-    if (pressed && !wlr_seat_keyboard_has_grab(adapter->shell->seat) && !locked &&
+    if (pressed && adapter->shell->seat->drag == NULL && !locked &&
         hikaru_shell_im_keyboard_grab(adapter->shell) == NULL &&
         !hikaru_shell_shortcuts_inhibited(adapter->shell) &&
         (resolve_mode(adapter, modifiers, symbol, &action) ||
@@ -291,6 +328,7 @@ static void handle_keyboard_leave(struct wl_listener *listener, void *data) {
     uint32_t *keycode;
     wl_array_for_each(keycode, keys) {
         if (*keycode >= 768) continue;
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, *keycode + 8, XKB_KEY_UP);
         if (adapter->forwarded_keys[*keycode]) {
             wlr_seat_keyboard_notify_key(adapter->shell->seat, event_time(), *keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
         }
@@ -305,8 +343,32 @@ static void handle_keyboard_enter(struct wl_listener *listener, void *data) {
     struct wl_array *keys = data;
     uint32_t *keycode;
     wl_array_for_each(keycode, keys) {
-        if (*keycode < 768) hikaru_state_input_key(adapter->shell->core, *keycode, true);
+        if (*keycode >= 768) continue;
+        xkb_state_update_key(adapter->keyboards->keyboard.xkb_state, *keycode + 8, XKB_KEY_DOWN);
+        hikaru_state_input_key(adapter->shell->core, *keycode, true);
     }
+}
+
+/* After a keyboard came or went, for the group's own state and for each of
+ * its keyboards, whose next modifier the group copies together with what that
+ * keyboard believes of the others. wlroots 0.20 keeps the group's list of
+ * pressed keys right in that case, but not its xkb state: Ctrl and Alt, held
+ * to leave for another console, would stay down after the return. A lock such
+ * as Caps Lock is no held key; it stays, and a new keyboard learns of it. */
+static void settle_modifiers(struct hikaru_input_adapter *adapter) {
+    struct wlr_keyboard *group = &adapter->keyboards->keyboard;
+    const xkb_mod_mask_t depressed = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_DEPRESSED);
+    const xkb_mod_mask_t latched = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_LATCHED);
+    const xkb_mod_mask_t locked = xkb_state_serialize_mods(group->xkb_state, XKB_STATE_MODS_LOCKED);
+    const xkb_layout_index_t layout = xkb_state_serialize_layout(group->xkb_state, XKB_STATE_LAYOUT_EFFECTIVE);
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        if (binding->device->type == WLR_INPUT_DEVICE_KEYBOARD) {
+            wlr_keyboard_notify_modifiers(wlr_keyboard_from_input_device(binding->device),
+                depressed, latched, locked, layout);
+        }
+    }
+    wlr_keyboard_notify_modifiers(group, depressed, latched, locked, layout);
 }
 
 struct surface_location {
@@ -365,6 +427,7 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
     struct wlr_seat *seat = adapter->shell->seat;
     struct wlr_surface *surface = NULL;
     double surface_x = 0, surface_y = 0;
+    hikaru_shell_place_drag_icon(adapter->shell);
     if (core->input.pointer_count > 0 || core->input.touch_count > 0) {
         if (core->focus.output_id >= 0) {
         wlr_cursor_warp_closest(adapter->cursor, NULL, core->input.pointer_x, core->input.pointer_y);
@@ -379,6 +442,9 @@ static void reconcile_pointer(struct hikaru_input_adapter *adapter, uint32_t tim
             }
         }
         }
+    }
+    if (surface != NULL && hikaru_shell_pointer_withheld(adapter->shell, surface)) {
+        surface = NULL;
     }
     if (core->lock != HIKARU_LOCK_NORMAL) {
         if (surface == NULL || adapter->shell->lock == NULL ||
@@ -675,6 +741,12 @@ static void handle_button(struct wl_listener *listener, void *data) {
         position_grab_cursor(adapter);
         return;
     }
+    /* What is under a still pointer may have changed since it last moved: a
+     * window closed and its neighbor grew. */
+    if (event->state == WL_POINTER_BUTTON_STATE_PRESSED &&
+        adapter->shell->seat->pointer_state.button_count == 0) {
+        reconcile_pointer(adapter, event->time_msec);
+    }
     if (adapter->shell->core->lock != HIKARU_LOCK_NORMAL) {
         wlr_seat_pointer_notify_button(adapter->shell->seat, event->time_msec, event->button, event->state);
         if (event->state == WL_POINTER_BUTTON_STATE_RELEASED) reconcile_pointer(adapter, event->time_msec);
@@ -685,11 +757,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
         if (hikaru_shell_is_layer_surface(adapter->shell, under)) {
             if (hikaru_shell_layer_wants_keyboard(adapter->shell, under) &&
                 hikaru_shell_layer_keyboard(adapter->shell) == NULL) {
-                struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(adapter->shell->seat);
-                struct wlr_keyboard_modifiers modifiers = {0};
-                wlr_seat_keyboard_notify_enter(adapter->shell->seat, under,
-                    adapter->shell->core->input.pressed_keys, adapter->shell->core->input.pressed_key_count,
-                    keyboard != NULL ? &keyboard->modifiers : &modifiers);
+                hikaru_shell_enter_keyboard(adapter->shell, under);
             }
         } else {
             struct hikaru_surface_tree tree;
@@ -1007,16 +1075,65 @@ static void handle_touch_frame(struct wl_listener *listener, void *data) {
     wlr_seat_touch_notify_frame(adapter->shell->seat);
 }
 
+static void forget_jail_cursor(struct hikaru_input_adapter *adapter) {
+    if (adapter->jail_cursor != NULL) {
+        reset_listener(&adapter->jail_cursor_commit);
+        reset_listener(&adapter->jail_cursor_destroy);
+        adapter->jail_cursor = NULL;
+    }
+}
+
+/* A cursor is drawn over everything and without a frame. One from a jail is
+ * small and at the pointer: a large one, or one with its hotspot far away,
+ * could put a picture anywhere on the screen. */
+static bool jail_cursor_is_one(const struct hikaru_input_adapter *adapter) {
+    const struct wlr_surface_state *state = &adapter->jail_cursor->current;
+    return state->width <= HIKARU_JAIL_CURSOR_MAX && state->height <= HIKARU_JAIL_CURSOR_MAX &&
+        adapter->jail_hotspot_x >= 0 && adapter->jail_hotspot_x <= HIKARU_JAIL_CURSOR_MAX &&
+        adapter->jail_hotspot_y >= 0 && adapter->jail_hotspot_y <= HIKARU_JAIL_CURSOR_MAX;
+}
+
+static void handle_jail_cursor_commit(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, jail_cursor_commit);
+    (void)data;
+    adapter->jail_hotspot_x -= adapter->jail_cursor->current.dx;
+    adapter->jail_hotspot_y -= adapter->jail_cursor->current.dy;
+    if (!jail_cursor_is_one(adapter)) {
+        forget_jail_cursor(adapter);
+        wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+    }
+}
+
+static void handle_jail_cursor_destroy(struct wl_listener *listener, void *data) {
+    struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, jail_cursor_destroy);
+    (void)data;
+    forget_jail_cursor(adapter);
+}
+
 static void handle_cursor_request(struct wl_listener *listener, void *data) {
     struct hikaru_input_adapter *adapter = wl_container_of(listener, adapter, request_cursor);
     const struct wlr_seat_pointer_request_set_cursor_event *event = data;
     if (pointer_interactive(adapter->shell->core)) {
         return;
     }
-    if (event->seat_client == adapter->shell->seat->pointer_state.focused_client &&
-        wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
-        wlr_cursor_set_surface(adapter->cursor, event->surface, event->hotspot_x, event->hotspot_y);
+    if (event->seat_client != adapter->shell->seat->pointer_state.focused_client ||
+        !wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
+        return;
     }
+    forget_jail_cursor(adapter);
+    if (event->surface != NULL && hikaru_shell_client_jail(adapter->shell, event->seat_client->client) != NULL) {
+        adapter->jail_cursor = event->surface;
+        adapter->jail_hotspot_x = event->hotspot_x;
+        adapter->jail_hotspot_y = event->hotspot_y;
+        wl_signal_add(&event->surface->events.commit, &adapter->jail_cursor_commit);
+        wl_signal_add(&event->surface->events.destroy, &adapter->jail_cursor_destroy);
+        if (!jail_cursor_is_one(adapter)) {
+            forget_jail_cursor(adapter);
+            wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+            return;
+        }
+    }
+    wlr_cursor_set_surface(adapter->cursor, event->surface, event->hotspot_x, event->hotspot_y);
 }
 
 static void handle_cursor_shape(struct wl_listener *listener, void *data) {
@@ -1058,6 +1175,74 @@ static void handle_shell_changed(struct wl_listener *listener, void *data) {
     wlr_seat_pointer_notify_frame(adapter->shell->seat);
 }
 
+/* A program shows its cursor when the pointer comes to its window. So the
+ * pointer leaves the window and comes back, unless a button is held there:
+ * then the normal cursor has to do until it moves on. */
+void hikaru_input_redraw_cursor(struct hikaru_input_adapter *adapter) {
+    struct wlr_seat *seat = adapter->shell->seat;
+    forget_jail_cursor(adapter);
+    wlr_cursor_unset_image(adapter->cursor);
+    if (pointer_interactive(adapter->shell->core)) {
+        position_grab_cursor(adapter);
+        return;
+    }
+    if (adapter->shell->core->input.pointer_count > 0) {
+        wlr_cursor_set_xcursor(adapter->cursor, adapter->cursor_manager, "default");
+    }
+    if (seat->pointer_state.button_count == 0) {
+        wlr_seat_pointer_notify_clear_focus(seat);
+        reconcile_pointer(adapter, event_time());
+        wlr_seat_pointer_notify_frame(seat);
+    }
+}
+
+static uint32_t present_capabilities(const struct hikaru_input_adapter *adapter) {
+    uint32_t capabilities = 0;
+    struct hikaru_input_binding *binding;
+    wl_list_for_each(binding, &adapter->devices, link) {
+        switch (binding->device->type) {
+        case WLR_INPUT_DEVICE_KEYBOARD: capabilities |= WL_SEAT_CAPABILITY_KEYBOARD; break;
+        case WLR_INPUT_DEVICE_POINTER:
+        case WLR_INPUT_DEVICE_TABLET: capabilities |= WL_SEAT_CAPABILITY_POINTER; break;
+        case WLR_INPUT_DEVICE_TOUCH: capabilities |= WL_SEAT_CAPABILITY_TOUCH; break;
+        default: break;
+        }
+    }
+    return capabilities;
+}
+
+static int withdraw_capabilities(void *data) {
+    struct hikaru_input_adapter *adapter = data;
+    /* Did they go with the seat, they come back with it. */
+    if (adapter->withdraw_switches == adapter->shell->outputs->session_switches) {
+        wlr_seat_set_capabilities(adapter->shell->seat, present_capabilities(adapter));
+    }
+    return 0;
+}
+
+/* Offers clients a new kind of device at once, and takes back one that is gone
+ * a moment later, unless the seat went or came meanwhile. A client that loses
+ * its keyboard and is given another has to ask for it, and the keys until
+ * then are nobody's. With the seat that would be the first key after every
+ * return from another console or from suspend, on the lock screen the first
+ * letter of the password: wlroots 0.20 reads libinput's queue only when a
+ * device wakes it, so the devices that went, those that came, and that key
+ * arrive together. On Linux the devices go just before Hikaru hears that the
+ * seat does, hence the moment. */
+static void offer_capabilities(struct hikaru_input_adapter *adapter) {
+    struct wlr_seat *seat = adapter->shell->seat;
+    const uint32_t present = present_capabilities(adapter);
+    if (adapter->withdraw_timer == NULL) {
+        wlr_seat_set_capabilities(seat, present);
+        return;
+    }
+    const struct wlr_session *session = adapter->shell->outputs->session;
+    const bool withdraw = (seat->capabilities & ~present) != 0 && (session == NULL || session->active);
+    adapter->withdraw_switches = adapter->shell->outputs->session_switches;
+    wl_event_source_timer_update(adapter->withdraw_timer, withdraw ? 250 : 0);
+    wlr_seat_set_capabilities(seat, seat->capabilities | present);
+}
+
 static void update_capabilities(struct hikaru_input_adapter *adapter) {
     int keyboards = 0, pointers = 0, touches = 0;
     struct hikaru_input_binding *binding;
@@ -1070,10 +1255,7 @@ static void update_capabilities(struct hikaru_input_adapter *adapter) {
     hikaru_state_input_devices(adapter->shell->core, keyboards, pointers);
     hikaru_state_input_touches(adapter->shell->core, touches);
     wlr_seat_set_keyboard(adapter->shell->seat, &adapter->keyboards->keyboard);
-    wlr_seat_set_capabilities(adapter->shell->seat,
-        (keyboards > 0 ? WL_SEAT_CAPABILITY_KEYBOARD : 0) |
-        (pointers > 0 ? WL_SEAT_CAPABILITY_POINTER : 0) |
-        (touches > 0 ? WL_SEAT_CAPABILITY_TOUCH : 0));
+    offer_capabilities(adapter);
     fprintf(stderr, "Hikaru: seat devices keyboards=%d pointers=%d touches=%d\n",
         keyboards, pointers, touches);
     reconcile_pointer(adapter, event_time());
@@ -1097,9 +1279,11 @@ static void release_device(struct hikaru_input_binding *binding) {
     } else {
         wlr_cursor_detach_input_device(adapter->cursor, binding->device);
     }
+    const bool keyboard = binding->device->type == WLR_INPUT_DEVICE_KEYBOARD;
     wl_list_remove(&binding->destroy.link);
     wl_list_remove(&binding->link);
     free(binding);
+    if (keyboard) settle_modifiers(adapter);
     update_capabilities(adapter);
 }
 
@@ -1157,6 +1341,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
     binding->destroy.notify = handle_device_destroy;
     wl_signal_add(&device->events.destroy, &binding->destroy);
     wl_list_insert(adapter->devices.prev, &binding->link);
+    if (keyboard) settle_modifiers(adapter);
     update_capabilities(adapter);
 }
 
@@ -1411,6 +1596,9 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
         hikaru_input_finish(adapter);
         return false;
     }
+    /* Without it, what is gone is taken back at once. */
+    adapter->withdraw_timer = wl_event_loop_add_timer(
+        wl_display_get_event_loop(shell->display), withdraw_capabilities, adapter);
     wlr_cursor_attach_output_layout(adapter->cursor, shell->outputs->layout);
     adapter->new_input.notify = handle_new_input;
     adapter->backend_destroy.notify = handle_backend_destroy;
@@ -1437,6 +1625,8 @@ bool hikaru_input_init(struct hikaru_input_adapter *adapter,
     adapter->touch_cancel.notify = handle_touch_cancel;
     adapter->touch_frame.notify = handle_touch_frame;
     adapter->request_cursor.notify = handle_cursor_request;
+    adapter->jail_cursor_commit.notify = handle_jail_cursor_commit;
+    adapter->jail_cursor_destroy.notify = handle_jail_cursor_destroy;
     adapter->cursor_shape.notify = handle_cursor_shape;
     adapter->shell_changed.notify = handle_shell_changed;
     adapter->new_constraint.notify = handle_new_constraint;
@@ -1483,6 +1673,10 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->backend_destroy);
     reset_listener(&adapter->shell_changed);
     reset_listener(&adapter->cursor_shape);
+    if (adapter->withdraw_timer != NULL) {
+        wl_event_source_remove(adapter->withdraw_timer);
+        adapter->withdraw_timer = NULL;
+    }
     struct hikaru_input_binding *binding, *temporary;
     wl_list_for_each_safe(binding, temporary, &adapter->devices, link) release_device(binding);
     reset_listener(&adapter->key);
@@ -1508,6 +1702,7 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter) {
     reset_listener(&adapter->touch_cancel);
     reset_listener(&adapter->touch_frame);
     reset_listener(&adapter->request_cursor);
+    forget_jail_cursor(adapter);
     if (adapter->cursor != NULL) wlr_cursor_destroy(adapter->cursor);
     if (adapter->cursor_manager != NULL) wlr_xcursor_manager_destroy(adapter->cursor_manager);
     if (adapter->keyboards != NULL) wlr_keyboard_group_destroy(adapter->keyboards);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copy Hikaru's session theme (Catppuccin Mocha, the palette of Hikaru's own
+# Copy Hikaru's session theme (Hikaru noir, the palette of Hikaru's own
 # colors) into the user's configuration. A file the user already has is left
 # alone unless --force is given, and then it is kept as a backup first.
 # Nothing here runs as root or touches files outside the user's config.

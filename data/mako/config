@@ -3,15 +3,18 @@
 # $XDG_CONFIG_HOME/mako/config or ~/.config/mako/config, then this installed
 # file. A personal file replaces this one entirely.
 #
+# Hikaru noir, as hikaru-bar: an ink card with a hairline edge and the bar's
+# rounded corners, paper text, a red edge only for critical notifications.
 # JetBrainsMono Nerd Font 10 matches the rest of the session. Pango substitutes
 # another monospace face when that family is not installed.
 
 font=JetBrainsMono Nerd Font 10
-background-color=#1e1e2eff
-text-color=#cdd6f4ff
-border-color=#89b4faff
+background-color=#0b0b0cf5
+text-color=#f1eee8ff
+border-color=#3a3a3eff
+progress-color=over #3a3a3eff
 border-size=1
-border-radius=0
+border-radius=9
 width=360
 height=120
 outer-margin=8
@@ -31,14 +34,19 @@ sort=-time
 text-alignment=left
 
 [urgency=low]
-border-color=#585b70ff
+border-color=#2c2c30ff
+text-color=#b6b6bbff
 default-timeout=3000
 
+# Critical notifications are on the overlay layer, above fullscreen windows,
+# and mako gives each layer its own surface: at the same corner the two would
+# cover each other. They take the top centre instead, under the bar's title.
 [urgency=critical]
-border-color=#f38ba8ff
+border-color=#e0283cff
 default-timeout=0
 ignore-timeout=1
 layer=overlay
+anchor=top-center
 
 [mode=do-not-disturb]
 invisible=1

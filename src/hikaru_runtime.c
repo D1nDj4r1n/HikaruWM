@@ -6,8 +6,10 @@
 #include "hikaru_output.h"
 #include "hikaru_shell.h"
 #include "hikaru_input.h"
+#include "hikaru_jail.h"
 #include "hikaru_lock.h"
 #include "hikaru_ipc.h"
+#include "hikaru_renderer.h"
 #include "hikaru_xwayland.h"
 
 #include <signal.h>
@@ -18,8 +20,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/wlr_renderer.h>
+#include <wlr/backend/session.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
@@ -41,8 +42,11 @@ struct hikaru_runtime {
     enum hikaru_runtime_phase phase;
     struct wl_display *display;
     struct wlr_backend *backend;
-    struct wlr_renderer *renderer;
-    struct wlr_allocator *allocator;
+    /* The seat (seatd, or logind), owned by the backend. NULL when the
+     * backend opens no devices. */
+    struct wlr_session *session;
+    struct hikaru_renderer renderer;
+    bool renderer_initialized;
     struct hikaru_output_adapter outputs;
     bool outputs_initialized;
     struct hikaru_shell_adapter shell;
@@ -54,6 +58,8 @@ struct hikaru_runtime {
     bool lock_initialized;
     struct hikaru_xwayland_adapter xwayland;
     bool xwayland_initialized;
+    struct hikaru_jail_adapter jails;
+    bool jails_initialized;
     struct hikaru_ipc ipc;
     bool ipc_initialized;
     bool autostart_spawned;
@@ -61,9 +67,16 @@ struct hikaru_runtime {
     struct wl_event_source *interrupt;
     struct wl_event_source *terminate;
     struct wl_listener backend_destroy;
-    struct wl_listener renderer_lost;
     int exit_status;
 };
+
+static void runtime_switch_vt(void *data, unsigned int vt) {
+    struct hikaru_runtime *runtime = data;
+    /* A request: the seat manager switches once the devices are given up. */
+    if (!wlr_session_change_vt(runtime->session, vt)) {
+        fprintf(stderr, "Hikaru: the seat manager refused virtual terminal %u\n", vt);
+    }
+}
 
 static void runtime_reload_void(void *data);
 static bool runtime_reload(void *data) {
@@ -117,6 +130,7 @@ static bool runtime_reload(void *data) {
     hikaru_input_apply_repeat(&runtime->input);
     hikaru_input_apply_pointer(&runtime->input);
     hikaru_input_apply_cursor(&runtime->input);
+    hikaru_lock_arm_idle(&runtime->lock);
     if (runtime->outputs_initialized) {
         /* Profiles use the published config. One rejected head is logged and
          * does not roll back the rest of the reload. */
@@ -125,6 +139,7 @@ static bool runtime_reload(void *data) {
     }
     const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS | HIKARU_CHANGE_FOCUS };
     hikaru_shell_reconcile(&runtime->shell, &changes);
+    hikaru_jails_follow(&runtime->jails);
     if (runtime->config.focus_border_obsolete) {
         fprintf(stderr, "Hikaru: focus-border has no effect; every window uses border\n");
     }
@@ -138,11 +153,7 @@ static void runtime_reload_void(void *data) {
 
 static void runtime_lock(void *data) {
     struct hikaru_runtime *runtime = data;
-    if (!hikaru_lock_allows_locker_spawn(&runtime->lock)) {
-        fprintf(stderr, "Hikaru: locker spawn skipped; session is not unlocked\n");
-        return;
-    }
-    hikaru_process_spawn(&runtime->processes, runtime->config.locker);
+    hikaru_lock_request(&runtime->lock, "asked to");
 }
 
 static void runtime_terminal(void *data) {
@@ -169,14 +180,6 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
     }
 }
 
-static void handle_renderer_lost(struct wl_listener *listener, void *data) {
-    struct hikaru_runtime *runtime = wl_container_of(listener, runtime, renderer_lost);
-    (void)data;
-    fprintf(stderr, "Hikaru: renderer lost; recovery unavailable, terminating session\n");
-    runtime->exit_status = EXIT_FAILURE;
-    wl_display_terminate(runtime->display);
-}
-
 static void runtime_finish(struct hikaru_runtime *runtime) {
     runtime->phase = HIKARU_RUNTIME_STOPPING;
     if (runtime->display != NULL) {
@@ -193,6 +196,9 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     }
     if (runtime->ipc_initialized) {
         hikaru_ipc_finish(&runtime->ipc);
+    }
+    if (runtime->jails_initialized) {
+        hikaru_jails_finish(&runtime->jails);
     }
     if (runtime->shell_initialized) {
         hikaru_shell_finish(&runtime->shell);
@@ -218,12 +224,8 @@ static void runtime_finish(struct hikaru_runtime *runtime) {
     if (runtime->backend != NULL) {
         wlr_backend_destroy(runtime->backend);
     }
-    if (runtime->allocator != NULL) {
-        wlr_allocator_destroy(runtime->allocator);
-    }
-    if (runtime->renderer != NULL) {
-        wl_list_remove(&runtime->renderer_lost.link);
-        wlr_renderer_destroy(runtime->renderer);
+    if (runtime->renderer_initialized) {
+        hikaru_renderer_finish(&runtime->renderer);
     }
     if (runtime->display != NULL) {
         wl_display_destroy(runtime->display);
@@ -242,35 +244,8 @@ static bool runtime_directory_is_valid(void) {
         (directory.st_mode & 0077) == 0;
 }
 
-/* True when name is an executable on PATH, or an executable absolute path. */
-static bool program_on_path(const char *name) {
-    if (name[0] == '/') {
-        return access(name, X_OK) == 0;
-    }
-    const char *search = getenv("PATH");
-    if (search == NULL || search[0] == '\0') {
-        search = "/bin:/usr/bin";
-    }
-    while (*search != '\0') {
-        const char *end = strchr(search, ':');
-        const size_t length = end != NULL ? (size_t)(end - search) : strlen(search);
-        char candidate[1024];
-        if (length > 0 && length < 512) {
-            const int written = snprintf(candidate, sizeof(candidate), "%.*s/%s", (int)length, search, name);
-            if (written > 0 && (size_t)written < sizeof(candidate) && access(candidate, X_OK) == 0) {
-                return true;
-            }
-        }
-        if (end == NULL) {
-            break;
-        }
-        search = end + 1;
-    }
-    return false;
-}
-
 static void warn_missing(const char *path, const char *role, const char *program) {
-    if (program[0] != '\0' && !program_on_path(program)) {
+    if (program[0] != '\0' && !hikaru_process_available(program)) {
         fprintf(stderr, "%s: warning: %s program '%s' is not installed or not on PATH\n",
             path, role, program);
     }
@@ -294,6 +269,15 @@ static void warn_command(const char *path, const char *role, const struct hikaru
 /* hikaru --check [FILE]: validate the file the session would read, or FILE,
  * the way startup does, without opening a display or any device. Missing
  * programs are warnings: the session still starts and logs a failed launch. */
+static bool has_key_for(const struct hikaru_config *config, enum hikaru_action_type type) {
+    for (int index = 0; index < config->binding_count; ++index) {
+        if (config->bindings[index].action == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static int check_configuration(const char *file) {
     static struct hikaru_config config;
     static hikaru_state core;
@@ -328,7 +312,11 @@ static int check_configuration(const char *file) {
         fprintf(stderr, "%s: warning: focus-border has no effect any more; every window uses border\n", path);
     }
     warn_command(path, "terminal", &config.terminal_command);
-    warn_missing(path, "locker", config.locker);
+    const char *locker = hikaru_locker_missing(config.locker);
+    if (locker != NULL) {
+        fprintf(stderr, "%s: warning: locker program '%s' is not installed or not on PATH; the session cannot be locked\n",
+            path, locker);
+    }
     char autostart[sizeof(config.autostart)];
     memcpy(autostart, config.autostart, sizeof(autostart));
     autostart[strcspn(autostart, " \t")] = '\0';
@@ -337,6 +325,30 @@ static int check_configuration(const char *file) {
         char role[64];
         snprintf(role, sizeof(role), "exec %s", config.commands[index].name);
         warn_command(path, role, &config.commands[index]);
+    }
+    if (config.idle_lock > 0) {
+        printf("%s: locks after %d s without input\n", path, config.idle_lock);
+    }
+    printf(config.capture == HIKARU_CAPTURE_ANY ? "%s: every program may copy the screen" :
+        config.capture == HIKARU_CAPTURE_OFF ? "%s: no program may copy the screen" :
+        "%s: only these may copy the screen, started by their key:", path);
+    for (int index = 0; index < config.command_count; ++index) {
+        if (config.commands[index].capture) {
+            printf(" %s", config.commands[index].name);
+        }
+    }
+    putchar('\n');
+    for (int index = 0; index < config.jail_count; ++index) {
+        const struct hikaru_jail *jail = &config.jails[index];
+        char directory[4096];
+        printf("%s: windows from jail %s have a frame in #%02x%02x%02x; its socket is in %s\n", path, jail->name,
+            jail->color.r, jail->color.g, jail->color.b,
+            hikaru_jail_directory(jail->name, directory, sizeof(directory)) ? directory : "no directory: HOME is not set");
+    }
+    if (config.jail_count > 0 && !(has_key_for(&config, HIKARU_ACTION_CLIPBOARD_TAKE) &&
+            has_key_for(&config, HIKARU_ACTION_CLIPBOARD_GIVE))) {
+        fprintf(stderr, "%s: warning: each jail has a clipboard of its own, and no keys carry text to the others; "
+            "bind clipboard-take and clipboard-give\n", path);
     }
     printf("%s: OK\n", path);
     return EXIT_SUCCESS;
@@ -373,6 +385,10 @@ int main(int argc, char **argv) {
     }
     /* Inherited DISPLAY would leak hikaru-spawned clients onto a parent X server. */
     unsetenv("DISPLAY");
+    /* A program that pastes chooses the pipe the text is written to, and can
+     * close it at any moment: that is an error of one write, not the end of
+     * the session. What Hikaru starts gets the default back. */
+    signal(SIGPIPE, SIG_IGN);
 
     wlr_log_init(WLR_INFO, NULL);
     struct hikaru_runtime runtime = { .phase = HIKARU_RUNTIME_STARTING };
@@ -403,7 +419,7 @@ int main(int argc, char **argv) {
     failure = "initializing child process ownership";
     if (!hikaru_processes_init(&runtime.processes, loop)) goto fail;
     failure = "creating backend";
-    runtime.backend = wlr_backend_autocreate(loop, NULL);
+    runtime.backend = wlr_backend_autocreate(loop, &runtime.session);
     if (runtime.backend == NULL) {
         goto fail;
     }
@@ -411,30 +427,20 @@ int main(int argc, char **argv) {
     wl_signal_add(&runtime.backend->events.destroy, &runtime.backend_destroy);
 
     failure = "creating renderer";
-    runtime.renderer = wlr_renderer_autocreate(runtime.backend);
-    if (runtime.renderer == NULL) {
-        goto fail;
-    }
-    runtime.renderer_lost.notify = handle_renderer_lost;
-    wl_signal_add(&runtime.renderer->events.lost, &runtime.renderer_lost);
-    failure = "initializing buffer protocols";
-    if (!wlr_renderer_init_wl_display(runtime.renderer, runtime.display)) {
-        goto fail;
-    }
-    failure = "creating buffer allocator";
-    runtime.allocator = wlr_allocator_autocreate(runtime.backend, runtime.renderer);
-    if (runtime.allocator == NULL) {
+    runtime.renderer_initialized = true;
+    if (!hikaru_renderer_init(&runtime.renderer, runtime.display, runtime.backend)) {
         goto fail;
     }
     failure = "initializing output adapter";
     if (!hikaru_output_adapter_init(&runtime.outputs, &runtime.core, runtime.display,
-            runtime.backend, runtime.allocator, runtime.renderer)) {
+            runtime.backend, runtime.renderer.allocator, runtime.renderer.renderer)) {
         goto fail;
     }
     runtime.outputs_initialized = true;
     /* new_output can run inside wlr_backend_start. The profile table must
      * already be visible, without changing the adapter init signature. */
     runtime.outputs.config = &runtime.config;
+    hikaru_output_follow_session(&runtime.outputs, runtime.session);
     hikaru_output_arm_night_light(&runtime.outputs);
     /* wlroots 0.20.2 advertises wp_presentation version 2. Scene surfaces
      * report feedback themselves; there is no scene presentation setter. */
@@ -444,7 +450,7 @@ int main(int argc, char **argv) {
         goto fail;
     }
     failure = "creating surface globals";
-    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer);
+    struct wlr_compositor *compositor = wlr_compositor_create(runtime.display, 6, runtime.renderer.renderer);
     if (compositor == NULL ||
         wlr_subcompositor_create(runtime.display) == NULL) {
         goto fail;
@@ -460,12 +466,16 @@ int main(int argc, char **argv) {
         goto fail;
     }
     runtime.shell_initialized = true;
+    runtime.shell.processes = &runtime.processes;
     failure = "initializing session lock";
     if (!hikaru_lock_init(&runtime.lock, &runtime.shell)) {
         goto fail;
     }
     runtime.lock_initialized = true;
+    runtime.lock.locker = runtime.config.locker;
     runtime.shell.lock = &runtime.lock;
+    hikaru_lock_note_input(&runtime.lock);
+    hikaru_lock_arm_idle(&runtime.lock);
     if (!hikaru_logind_init(&runtime.lock.logind, runtime.display, runtime_lock, &runtime)) {
         goto fail;
     }
@@ -482,11 +492,20 @@ int main(int argc, char **argv) {
     runtime.input_initialized = true;
     runtime.input.on_reload = runtime_reload_void;
     runtime.input.on_reload_data = &runtime;
+    hikaru_renderer_follow(&runtime.renderer, &runtime.shell, &runtime.input);
+    if (runtime.session != NULL) {
+        runtime.input.on_switch_vt = runtime_switch_vt;
+        runtime.input.on_switch_vt_data = &runtime;
+    }
     failure = "creating Wayland socket";
     const char *socket_name = wl_display_add_socket_auto(runtime.display);
     if (socket_name == NULL) {
         goto fail;
     }
+    hikaru_jails_init(&runtime.jails, &runtime.shell);
+    runtime.jails_initialized = true;
+    runtime.shell.jails = &runtime.jails;
+    hikaru_jails_follow(&runtime.jails);
     failure = "starting backend";
     if (!wlr_backend_start(runtime.backend) || runtime.backend == NULL || runtime.outputs.failed) {
         goto fail;
@@ -526,10 +545,14 @@ int main(int argc, char **argv) {
     runtime.phase = HIKARU_RUNTIME_RUNNING;
     fprintf(stderr, "Hikaru: runtime ready; locker=%s terminal=%s\n",
         runtime.config.locker, runtime.config.terminal);
+    const char *no_locker = hikaru_lock_missing_program(&runtime.lock);
+    if (no_locker != NULL) {
+        fprintf(stderr, "Hikaru: this session cannot lock: %s is not installed\n", no_locker);
+    }
     printf("WAYLAND_DISPLAY=%s\n", socket_name);
     fflush(stdout);
     wl_display_run(runtime.display);
-    if (runtime.outputs.failed) {
+    if (runtime.outputs.failed || runtime.renderer.failed) {
         runtime.exit_status = EXIT_FAILURE;
     }
     runtime_finish(&runtime);

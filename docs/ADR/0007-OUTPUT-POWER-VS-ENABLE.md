@@ -24,9 +24,11 @@ event. Display power, logical disable, and unplug are distinct.
   heads stay in the output layout so they are not treated as unplugged in Core.
 - A multi-output power request applies Core first, then backend commits.
   Failure restores already-changed heads. This is not DRM-atomic across heads.
-- Lock presentation treats a powered-off output as already blank. Zero-output
-  sessions still wait; a session whose remaining heads are all dark may
-  acknowledge lock without waiting for a frame on those heads.
+- Lock presentation treats a powered-off output as already blank. A session
+  whose remaining heads are all dark may acknowledge lock without waiting for
+  a frame on those heads. Since 2026-12-27 the same holds with no head at all
+  ([ADR 0028](0028-CONSOLES-AND-RETURNING-OUTPUTS.md)); before, such a
+  session stayed LOCKING.
 
 ## Consequences
 

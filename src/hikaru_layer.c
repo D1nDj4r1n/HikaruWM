@@ -24,6 +24,8 @@ struct hikaru_layer_surface {
     struct wl_listener new_popup;
     struct wl_listener output_destroy;
     bool mapped;
+    /* The configure that asks it to draw again, until it has. */
+    uint32_t redraw_serial;
 };
 
 /* A popup of a layer surface, or of such a popup. Drawn in the tree of its
@@ -60,18 +62,6 @@ static struct wlr_surface *layer_root(struct wlr_surface *surface) {
         current = xdg->popup->parent;
     }
     return NULL;
-}
-
-void hikaru_shell_layers_restack(struct hikaru_shell_adapter *adapter) {
-    if (adapter == NULL) {
-        return;
-    }
-    if (adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_TOP] != NULL) {
-        wlr_scene_node_raise_to_top(&adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_TOP]->node);
-    }
-    if (adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY] != NULL) {
-        wlr_scene_node_raise_to_top(&adapter->layer_trees[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY]->node);
-    }
 }
 
 struct wlr_surface *hikaru_shell_layer_keyboard(struct hikaru_shell_adapter *adapter) {
@@ -140,6 +130,68 @@ static void set_output_layers_enabled(struct hikaru_shell_adapter *adapter, int 
     }
 }
 
+/* As hikaru_shell_ask_redraw does for windows. One pixel less both ways: the
+ * output may give a panel only its width, and the panel choose its height. */
+static void ask_redraw(struct hikaru_layer_surface *surface) {
+    const struct wlr_layer_surface_v1_state *current = &surface->layer->current;
+    if (current->actual_width > 1 && current->actual_height > 1) {
+        surface->redraw_serial = wlr_layer_surface_v1_configure(surface->layer,
+            current->actual_width - 1, current->actual_height - 1);
+    }
+}
+
+void hikaru_shell_layers_ask_redraw(struct hikaru_shell_adapter *adapter) {
+    struct hikaru_layer_surface *surface;
+    wl_list_for_each(surface, &adapter->layers, link) {
+        if (surface->mapped && surface->layer->initialized) {
+            ask_redraw(surface);
+        }
+    }
+}
+
+/* Places the output's surfaces that reserve space (reserving) or the
+ * others, layer by layer from the background up; usable shrinks by each
+ * mapped reserving surface. */
+static void arrange_output_layers(struct hikaru_shell_adapter *adapter, struct hikaru_output_binding *output,
+        bool reserving, const struct wlr_box *full, struct wlr_box *usable) {
+    struct hikaru_layer_surface *surface;
+    for (int layer_index = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
+            layer_index <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; ++layer_index) {
+        wl_list_for_each(surface, &adapter->layers, link) {
+            /* wlroots asserts that a configured surface is initialized. A
+             * client may hold back its first commit, and an unmap resets the
+             * surface; such a surface is arranged on its next initial
+             * commit. */
+            if (surface->layer->output != output->output || surface->scene == NULL ||
+                !surface->layer->initialized) {
+                continue;
+            }
+            const int which = (int)surface->layer->current.layer;
+            if (which != layer_index || adapter->layer_trees[layer_index] == NULL) {
+                continue;
+            }
+            if ((surface->layer->current.exclusive_zone > 0) != reserving) {
+                continue;
+            }
+            if (surface->scene->tree->node.parent != adapter->layer_trees[layer_index]) {
+                wlr_scene_node_reparent(&surface->scene->tree->node, adapter->layer_trees[layer_index]);
+            }
+            /* Configure does not enable the node; unlock and a returning
+             * output have to. Unmapped content stays hidden by its own
+             * surface tree. */
+            wlr_scene_node_set_enabled(&surface->scene->tree->node, adapter->core->lock == HIKARU_LOCK_NORMAL);
+            if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
+                continue;
+            }
+            wlr_scene_layer_surface_v1_configure(surface->scene, full, usable);
+            if (surface->redraw_serial != 0) {
+                /* A program that gets both sizes at once draws only the last. */
+                ask_redraw(surface);
+            }
+        }
+    }
+}
+
 void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
     bool insets_changed = false;
     if (adapter == NULL || adapter->arranging_layers || adapter->outputs == NULL) {
@@ -166,39 +218,16 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         };
         struct wlr_box usable = full;
         struct hikaru_output_binding *output = hikaru_output_binding_from_id(adapter->outputs, output_id);
-        struct hikaru_layer_surface *surface;
         if (output == NULL) {
             continue;
         }
-        for (int layer_index = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
-                layer_index <= ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY; ++layer_index) {
-            wl_list_for_each(surface, &adapter->layers, link) {
-                /* wlroots asserts that a configured surface is initialized. A
-                 * client may hold back its first commit, and an unmap resets
-                 * the surface; such a surface is arranged on its next initial
-                 * commit. */
-                if (surface->layer->output != output->output || surface->scene == NULL ||
-                    !surface->layer->initialized) {
-                    continue;
-                }
-                const int which = (int)surface->layer->current.layer;
-                if (which != layer_index || adapter->layer_trees[layer_index] == NULL) {
-                    continue;
-                }
-                if (surface->scene->tree->node.parent != adapter->layer_trees[layer_index]) {
-                    wlr_scene_node_reparent(&surface->scene->tree->node, adapter->layer_trees[layer_index]);
-                }
-                /* Configure does not enable the node; unlock and a returning
-                 * output have to. Unmapped content stays hidden by its own
-                 * surface tree. */
-                wlr_scene_node_set_enabled(&surface->scene->tree->node,
-                    adapter->core->lock == HIKARU_LOCK_NORMAL);
-                if (adapter->core->lock != HIKARU_LOCK_NORMAL) {
-                    continue;
-                }
-                wlr_scene_layer_surface_v1_configure(surface->scene, &full, &usable);
-            }
-        }
+        /* Two passes: surfaces that reserve space (exclusive zone > 0)
+         * first, then the rest, so a surface with zone 0, such as a
+         * notification, is placed in the area every panel leaves, whichever
+         * was mapped first (wlr-layer-shell set_exclusive_zone). Zone -1
+         * takes the full area either way. */
+        arrange_output_layers(adapter, output, true, &full, &usable);
+        arrange_output_layers(adapter, output, false, &full, &usable);
         int top = usable.y - full.y;
         int left = usable.x - full.x;
         int bottom = (full.y + full.height) - (usable.y + usable.height);
@@ -213,7 +242,7 @@ void hikaru_shell_layers_arrange(struct hikaru_shell_adapter *adapter) {
         }
     }
     adapter->arranging_layers = false;
-    hikaru_shell_layers_restack(adapter);
+    hikaru_shell_restack(adapter);
     if (insets_changed) {
         const struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_VIEWS };
         hikaru_shell_reconcile(adapter, &changes);
@@ -241,6 +270,11 @@ static void handle_layer_commit(struct wl_listener *listener, void *data) {
         hikaru_shell_layers_arrange(layer->adapter);
         focus_if_exclusive(layer);
     }
+    if (layer->redraw_serial != 0 &&
+        hikaru_shell_answered(layer->layer->current.configure_serial, layer->redraw_serial)) {
+        layer->redraw_serial = 0;
+        hikaru_shell_layers_arrange(layer->adapter);
+    }
 }
 
 static void handle_layer_map(struct wl_listener *listener, void *data) {
@@ -256,6 +290,7 @@ static void handle_layer_unmap(struct wl_listener *listener, void *data) {
     struct hikaru_change_set changes = { .flags = HIKARU_CHANGE_FOCUS };
     (void)data;
     layer->mapped = false;
+    layer->redraw_serial = 0;
     hikaru_shell_layers_arrange(layer->adapter);
     if (layer->adapter->core->lock == HIKARU_LOCK_NORMAL) {
         hikaru_shell_reconcile(layer->adapter, &changes);

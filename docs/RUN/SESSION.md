@@ -46,7 +46,7 @@ daily configuration. It sets `border 2`, `gap-inner 8`, `gap-outer 4`, and
 `focus-follows-mouse off`. One border width covers tiled and floating
 windows. There is no second border width and no titlebar color.
 `color-background` is the compositor background. Compiled defaults use the
-same bindings and Catppuccin colors, with border and gaps left at 0,
+same bindings and noir colors (ADR 0026), with border and gaps left at 0,
 `focus-follows-mouse on`, layout `us`, and an empty cursor theme. Copy the
 sample to `~/.config/hikaru/hikaru.conf` before changing it.
 The sample sets `xkb-layout eu`. If that layout is not installed, keymap
@@ -75,7 +75,7 @@ Default bindings:
 | Super+Ctrl+1..6 | Move the focused view to that workspace |
 | Super+r | Resize mode |
 | Super+Shift+r | Move mode. `h`/`j`/`k`/`l` slide the focused view as floating and do not swap tiles |
-| Super+left drag | Drag the view under the pointer. Release drops it and clamps it onto the output |
+| Super+left drag | Drag the view under the pointer. Release drops it where it is; it may hang over the screen edge or onto the next monitor (64 px stay on its screen) |
 | Super+minus | Toggle the scratchpad |
 | Super+o | Workspace overview |
 | Super+u | Focus the next urgent view, including one on another workspace |
@@ -83,7 +83,7 @@ Default bindings:
 | Super+Shift+` | Return to the previous workspace |
 | Super+Ctrl+] / Super+Ctrl+[ | Focus the next or previous output without moving the view |
 | Super+Shift+c | Reload configuration |
-| Super+Shift+m | Request the locker |
+| Super+Shift+m | Lock the session |
 | Super+Shift+Escape | Stop the compositor |
 | Super+Shift+n | Dismiss one mako notification. Super+n still minimizes |
 | Super+Ctrl+n / Super+Ctrl+p | Next or previous sheet on this workspace |
@@ -156,24 +156,35 @@ and no program-specific handling for them.
 
 ## Locking
 
-`Super+Shift+m` or `hikaructl lock` spawn the configured locker (default
-`hikaru-lock`) and reply `locker-requested` unless Core lock is already not
-NORMAL. `hikaru-lock` execs waylock with init `0x1e1e2e`, input `0x313244`,
-and failure `0xf38ba8` (ADR 0019). A second wrapper exits if `pgrep -x waylock` matches.
-The compositor does not lock until an `ext-session-lock-v1` client connects
-and protected presentation is established. Core hides normal clients and
-withholds their input while locking or locked. See
+`Super+Shift+m`, `hikaructl lock`, a coming suspend, and `idle-lock` seconds
+without input lock the session. Hikaru does that itself, at once: Core hides
+normal clients and withholds their input while locking or locked, and the
+session is LOCKED when every output shows a protected frame. Then it starts
+the configured locker (default `hikaru-lock`) for the password, and starts it
+again when it dies. Nobody else may take over a locked session. When the
+locker is not installed the session does not lock and `hikaructl lock` answers
+`ERR no-locker NAME`. See
+[ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md) and
 [the lock acknowledgement record](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker).
-Spawning waylock is not a completed lock. Stasis tracks a foreground locker
-and login1 `LockedHint`. Hikaru publishes `LockedHint=true` only after
-`ext-session-lock-v1` `locked` (Core LOCKED, protected presentation).
+
+`hikaru-lock` execs waylock with init `0x0b0b0c`, input `0x2c2c30`,
+and failure `0xe0283c` (ADR 0026). It exits 0 without starting one when
+`hikaructl security` says `locker=1`: this session already has a lock client,
+and the compositor would refuse a second. Run by hand on a locked session that
+has none, it asks Hikaru to start the locker. It does not search the process
+list, because a process called waylock may belong to another user, a jail, or a
+container; until 2026-12-27 any of those kept the session from locking while
+the helper reported success.
+Stasis tracks a foreground locker and login1 `LockedHint`. Hikaru publishes
+`LockedHint=true` only when Core is LOCKED (protected presentation).
 
 ## External session programs
 
 Hikaru does not implement a panel or a notification daemon. Autostart starts
 optional helpers in [data/scripts](../../data/scripts):
 
-- `hikaru-screenshot` runs `grim` and writes
+- `hikaru-screenshot` runs `grim`, by the Print key only when `capture` names it
+  (ADR 0030; the samples do), and writes
   `$XDG_PICTURES_DIR/Screenshots` or `~/Pictures/Screenshots`.
 - `hikaru-lock` starts waylock with the session colors.
 - `hikaru-autostart` runs `hikaru-wallpaper --if-none`, which starts one
@@ -197,6 +208,9 @@ optional helpers in [data/scripts](../../data/scripts):
   Config order is `HIKARU_MAKO_CONF`, then `$XDG_CONFIG_HOME/mako/config` or
   `~/.config/mako/config`, then `/etc/hikaru/mako/config`. A missing file
   starts `mako` with its own defaults. A second `mako` is not started.
+  "Already running" means a process of this user, outside any jail (FreeBSD)
+  or in the same pid namespace (Linux); the same holds for `stasis`, the
+  wallpaper program, and `hikaru-bar`.
   Super+Shift+n runs `makoctl dismiss`. Super+n still minimizes. The shipped
   config is data: no shell action, three visible notifications, five seconds
   unless the sender sets an expiry, and critical urgency on the overlay layer.
@@ -220,7 +234,7 @@ the same lock and display-off steps with no suspend. Copy it to
 `~/.config/hikaru/stasis.rune` or set `HIKARU_STASIS_CONF` on a desktop that
 must not sleep while idle. Closing the laptop lid is logind policy. A desktop
 has no lid switch; the example lid lines do not suspend a chassis that has
-none. Stasis `prepare_sleep_command` is `None`; Hikaru requests the locker on
+none. Stasis `prepare_sleep_command` is `None`; Hikaru locks on
 logind `PrepareForSleep`. Example drop-ins, greetd, and uwsm files live in
 [data/session](../../data/session) and are not applied by meson install.
 Do not run `swaymsg`, swayidle, swaylock, swaybg, hypridle, or hyprlock from
@@ -309,19 +323,20 @@ sh scripts/hikaru-install --dry-run --ly
 sh scripts/hikaru-install --user-config --ly
 ```
 
-The script requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
+[FREEBSD.md](FREEBSD.md) has the whole setup, and
+`sh scripts/hikaru-freebsd-check` prints what is still missing. The script
+requests `wlroots020`, `evdev-proto`, and `seatd`, and it leaves
 seatd disabled. Start seatd yourself before DRM. `--user-config` copies
 `data/hikaru.freebsd.conf` (terminal `foot`, `xkb-layout us`, `backlight`,
-`mixer`) and `data/stasis.freebsd.rune`. Copy
-`data/session/freebsd-rc.suspend` yourself if devd should lock before sleep.
-Meson does not replace `/etc/rc.suspend`. Restart ly yourself after `--ly`.
-Seat notes are in [FREEBSD.md](FREEBSD.md).
+`mixer`) and `data/stasis.freebsd.rune`. To lock before every suspend, enable
+the installed service: `sysrc hikaru_lock_enable=YES`. Restart ly yourself
+after `--ly`.
 
 ### Once Hikaru is running
 
-1. First runs stay on a spare TTY: `dbus-run-session hikaru` on Linux. On
-   FreeBSD, start `hikaru` only after seatd is running and `XDG_RUNTIME_DIR`
-   is a private directory. Nested evaluation under another compositor is
+1. First runs stay on a spare TTY: `dbus-run-session hikaru`. On FreeBSD,
+   seatd has to run before, and the login on a console has made
+   `XDG_RUNTIME_DIR`. Nested evaluation under another compositor is
    later in this file. Leave the known-good session installed.
 2. Confirm `xkb-layout` matches an installed layout. For a rotated external
    monitor, set the connector name from `hikaructl outputs` on an `output`
@@ -343,13 +358,30 @@ policies. Restarting systemd-logind can close graphical sessions.
 
 ## Recovery through a TTY
 
-Before changing the greeter default, confirm a text console works: Ctrl+Alt+F3
-(or another free VT), log in, and confirm `loginctl` and `systemctl` respond.
-From that console, `loginctl terminate-session` on the Hikaru session or
-`pkill -x hikaru` stops this compositor. It does not remove Sway. If the
-graphical session will not return, start Sway from that console with the
-existing Sway configuration. Do not edit the Sway configuration as part of
-trying Hikaru.
+Ctrl+Alt+F1 to F12 leave Hikaru for that console at any time, also from the
+lock screen; the same keys return. The locked session stays locked. Before
+changing the greeter default, confirm that this works: switch to a free
+console (Ctrl+Alt+F3), log in, and on Linux confirm that `loginctl` and
+`systemctl` respond. From that console, `pkill -x hikaru` stops this
+compositor; on Linux so does `loginctl terminate-session` on its session. It
+does not remove Sway. If the graphical session will not return, start Sway
+from that console with the existing Sway configuration. Do not edit the Sway
+configuration as part of trying Hikaru.
+
+If the lock screen takes no password, end it from a console, as the same user:
+`pkill -x waylock`. Hikaru starts another within a second or two, the session
+stays locked meanwhile, and you go back and type the password there. When
+waylock cannot start at all (the log says `starting hikaru-lock again`), repair
+it: reinstall the package, or put a working locker of the same name into a
+directory of `PATH`. Hikaru tries again at least every 30 seconds. To make it
+try at once:
+
+```sh
+XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 hikaructl lock    # Linux
+XDG_RUNTIME_DIR=/var/run/xdg/$USER WAYLAND_DISPLAY=wayland-0 hikaructl lock    # FreeBSD
+```
+
+`ls "$XDG_RUNTIME_DIR"` shows the display's name if it is not `wayland-0`.
 
 ## Known session limits
 

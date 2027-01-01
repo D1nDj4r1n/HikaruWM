@@ -1,6 +1,7 @@
 #!/bin/sh
-# Program launcher: wmenu-run in the session colors (Catppuccin Mocha, as
-# Hikaru's borders, foot, tmux, and mako). Bound to Super+d through
+# Program launcher: wmenu-run in the session colors (Hikaru noir, as
+# hikaru-bar, Hikaru's borders, foot, tmux, and mako: ink, silver text, the
+# prompt a white pill like the bar's current workspace). Bound to Super+d through
 # "exec launcher hikaru-menu". Extra arguments go to wmenu after these, so
 # they win: "hikaru-menu -b" puts the menu at the bottom.
 #
@@ -44,9 +45,9 @@ list_programs() {
 font=$(pick_font)
 # -N/-n normal, -M/-m prompt, -S/-s selection: background, then foreground.
 set -- -i -f "$font" \
-    -N 1e1e2e -n cdd6f4 \
-    -M 89b4fa -m 1e1e2e \
-    -S 313244 -s 89b4fa \
+    -N 0b0b0c -n b6b6bb \
+    -M f1eee8 -m 0b0b0c \
+    -S 2c2c30 -s f1eee8 \
     "$@"
 
 if command -v wmenu-run >/dev/null 2>&1; then

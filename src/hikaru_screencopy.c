@@ -1,5 +1,6 @@
-/* Controlled SHM screen copy. Fails while the lock is not NORMAL. Not a
- * portal and not a secret capture path. See docs/ARC/INTERN-READING.md.
+/* Controlled SHM screen copy. Core decides which client may have one, and
+ * nobody may while the lock is not NORMAL (ADR 0030). Not a portal and not a
+ * secret capture path. See docs/ARC/INTERN-READING.md.
  */
 #include "hikaru_shell.h"
 
@@ -68,9 +69,20 @@ static void capture_teardown(struct hikaru_capture_frame *frame) {
     }
 }
 
-static bool capture_allowed(const struct hikaru_shell_adapter *adapter, struct wlr_output *output) {
-    return adapter != NULL && adapter->core != NULL && adapter->core->lock == HIKARU_LOCK_NORMAL &&
-        output != NULL && output->enabled && adapter->core->security.capture_advertised == false;
+/* Asked for every frame, and again before its pixels are copied: the lock or
+ * the configuration may have changed since. */
+static bool capture_allowed(struct hikaru_shell_adapter *adapter, struct wl_client *client,
+        struct wlr_output *output) {
+    if (output == NULL || !output->enabled) {
+        return false;
+    }
+    if (hikaru_state_may_capture(adapter->core, hikaru_shell_client_id(adapter, client))) {
+        return true;
+    }
+    if (adapter->core->lock == HIKARU_LOCK_NORMAL) {
+        hikaru_shell_log_capture(adapter, client, false);
+    }
+    return false;
 }
 
 static bool copy_buffer(struct hikaru_capture_frame *frame, struct wlr_buffer *source) {
@@ -110,7 +122,8 @@ static void handle_output_commit(struct wl_listener *listener, void *data) {
         (event->state->committed & WLR_OUTPUT_STATE_BUFFER) == 0) {
         return;
     }
-    if (!capture_allowed(frame->adapter, frame->output)) {
+    struct wl_client *client = wl_resource_get_client(frame->resource);
+    if (!capture_allowed(frame->adapter, client, frame->output)) {
         capture_finish(frame, false, NULL);
         capture_teardown(frame);
         return;
@@ -119,6 +132,9 @@ static void handle_output_commit(struct wl_listener *listener, void *data) {
     ok = source != NULL && copy_buffer(frame, source);
     if (source != NULL) {
         wlr_buffer_unlock(source);
+    }
+    if (ok) {
+        hikaru_shell_log_capture(frame->adapter, client, true);
     }
     capture_finish(frame, ok, &event->when);
     capture_teardown(frame);
@@ -141,7 +157,6 @@ static void frame_copy(struct wl_client *client, struct wl_resource *resource, s
         bool damage) {
     struct hikaru_capture_frame *frame = wl_resource_get_user_data(resource);
     struct wlr_buffer *imported;
-    (void)client;
     (void)damage;
     if (frame == NULL || frame->finished) {
         return;
@@ -151,7 +166,7 @@ static void frame_copy(struct wl_client *client, struct wl_resource *resource, s
         return;
     }
     frame->copied = true;
-    if (!capture_allowed(frame->adapter, frame->output)) {
+    if (!capture_allowed(frame->adapter, client, frame->output)) {
         capture_finish(frame, false, NULL);
         return;
     }
@@ -255,7 +270,7 @@ static void capture_output(struct wl_client *client, struct wl_resource *manager
     wl_list_init(&frame->commit.link);
     wl_list_init(&frame->output_destroy.link);
     wl_resource_set_implementation(resource, &frame_impl, frame, frame_resource_destroy);
-    if (!capture_allowed(adapter, output) ||
+    if (!capture_allowed(adapter, client, output) ||
         hikaru_output_binding_from_wlr(adapter->outputs, output) == NULL) {
         capture_finish(frame, false, NULL);
         return;

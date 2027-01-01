@@ -1,11 +1,30 @@
 #!/bin/sh
 # Optional session helpers. Hikaru starts this once, after WAYLAND_DISPLAY exists.
 # A configuration reload does not start it again. A missing wallpaper, wbg,
-# swaybg, stasis, mako, wlopm, TLP, or brightnessctl must not stop the compositor.
+# swaybg, stasis, mako, hikaru-bar, wlopm, TLP, or brightnessctl must not stop the
+# compositor.
 set -eu
 
+# Whether this user already runs the named program here. The name alone does
+# not say so: the process list also holds other users' processes, those of a
+# FreeBSD host's jails, and those of a Linux host's containers. One of them
+# called "stasis" must not leave this session without its idle lock.
 already_running() {
-    command -v pgrep >/dev/null 2>&1 && pgrep -x "$1" >/dev/null 2>&1
+    command -v pgrep >/dev/null 2>&1 && uid=$(id -u 2>/dev/null) || return 1
+    here=
+    case "$(uname -s 2>/dev/null)" in
+        FreeBSD)
+            # "none" is not in a jail. Within a jail only its own are listed.
+            [ "$(sysctl -n security.jail.jailed 2>/dev/null)" = 1 ] || here='-j none'
+            ;;
+        Linux)
+            if pgrep --help 2>&1 | grep -q -e --nslist; then
+                here="--ns $$ --nslist pid"
+            fi
+            ;;
+    esac
+    # shellcheck disable=SC2086
+    pgrep $here -u "$uid" -x "$1" >/dev/null 2>&1
 }
 
 resolve_mako_conf() {
@@ -67,7 +86,7 @@ if [ -n "${INVOCATION_ID:-}" ] && command -v uwsm >/dev/null 2>&1; then
 fi
 
 if ! command -v waylock >/dev/null 2>&1; then
-    echo "Hikaru autostart: waylock is unavailable; idle lock and lock-before-suspend are not secure" >&2
+    echo "Hikaru autostart: waylock is unavailable; the session cannot lock, not when idle and not before suspend" >&2
 fi
 
 # The wallpaper (wbg, else swaybg) is hikaru-wallpaper's job; run that in a
@@ -90,7 +109,13 @@ elif command -v stasis >/dev/null 2>&1; then
         echo "Hikaru autostart: stasis configuration is missing; idle lock is not running" >&2
     fi
 else
-    echo "Hikaru autostart: stasis is unavailable; idle lock, display power, and suspend timers are not running" >&2
+    echo "Hikaru autostart: stasis is unavailable; display power and suspend timers are not running" >&2
+    # Hikaru can lock an idle session without it.
+    case "$(hikaructl security 2>/dev/null || true)" in
+        *" idle_lock=0 "*)
+            echo "Hikaru autostart: nothing locks an idle session; add \"idle-lock 300\" to hikaru.conf" >&2
+            ;;
+    esac
 fi
 
 # mako draws org.freedesktop.Notifications on layer shell. Hikaru does not
@@ -107,4 +132,15 @@ elif command -v mako >/dev/null 2>&1; then
     fi
 else
     echo "Hikaru autostart: mako is unavailable; notifications are not shown" >&2
+fi
+
+# hikaru-bar (part of Hikaru, built when fcft is installed) draws the bar on
+# DP-1, or on the output showing 2560x1080. It reads Hikaru's state and
+# changes nothing; it waits when neither output is connected.
+if already_running hikaru-bar; then
+    echo "Hikaru autostart: hikaru-bar is already running" >&2
+elif command -v hikaru-bar >/dev/null 2>&1; then
+    hikaru-bar >/dev/null 2>&1 &
+else
+    echo "Hikaru autostart: hikaru-bar is not installed (build Hikaru with fcft); no bar is shown" >&2
 fi

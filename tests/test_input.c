@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/backend/session.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/types/wlr_keyboard_group.h>
@@ -44,10 +45,172 @@ struct test_runtime {
     struct wl_event_source *typing;
     size_t typing_step;
     unsigned typed_keys;
+    int vt_requests;
+    int last_vt;
+    struct wlr_backend *backend;
+    struct wlr_session session;
 };
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "Hikaru test keyboard" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "Hikaru test pointer" };
+
+static void record_vt(void *data, unsigned int vt) {
+    struct test_runtime *runtime = data;
+    runtime->vt_requests += 1;
+    runtime->last_vt = (int)vt;
+}
+
+static void press_on(struct test_runtime *runtime, int keyboard, uint32_t keycode, bool pressed) {
+    struct wlr_keyboard_key_event event = {
+        .time_msec = 10, .keycode = keycode, .update_state = true,
+        .state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED
+    };
+    wlr_keyboard_notify_key(&runtime->keyboards[keyboard], &event);
+}
+
+static void press(struct test_runtime *runtime, uint32_t keycode, bool pressed) {
+    press_on(runtime, 0, keycode, pressed);
+}
+
+static void find_keyboard(struct test_runtime *runtime, struct wlr_backend *backend, int keyboard) {
+    wlr_keyboard_init(&runtime->keyboards[keyboard], &keyboard_impl, "Hikaru test keyboard");
+    runtime->keyboard_alive[keyboard] = true;
+    wl_signal_emit_mutable(&backend->events.new_input, &runtime->keyboards[keyboard].base);
+}
+
+static void lose_keyboard(struct test_runtime *runtime, int keyboard) {
+    wlr_keyboard_finish(&runtime->keyboards[keyboard]);
+    runtime->keyboard_alive[keyboard] = false;
+}
+
+static void find_pointer(struct test_runtime *runtime) {
+    wlr_pointer_init(&runtime->pointer, &pointer_impl, "Hikaru test pointer");
+    runtime->pointer_alive = true;
+    wl_signal_emit_mutable(&runtime->backend->events.new_input, &runtime->pointer.base);
+}
+
+static void lose_devices(struct test_runtime *runtime) {
+    for (int index = 0; index < 2; ++index) {
+        if (runtime->keyboard_alive[index]) lose_keyboard(runtime, index);
+    }
+    if (runtime->pointer_alive) {
+        wlr_pointer_finish(&runtime->pointer);
+        runtime->pointer_alive = false;
+    }
+}
+
+/* The lock of an idle session counts from here: any key, motion, or button. */
+static void test_input_counts_as_activity(struct test_runtime *runtime) {
+    const int64_t *last = &runtime->core.idle.last_input_ms;
+    hikaru_state_note_input(&runtime->core, 1);
+    press(runtime, KEY_F2, true);
+    assert(*last > 1 && runtime->core.idle.waiting_since_ms == *last);
+    press(runtime, KEY_F2, false);
+    hikaru_state_note_input(&runtime->core, 1);
+    /* No distance: the tests that follow know where the pointer is. */
+    struct wlr_pointer_motion_event motion = {.pointer = &runtime->pointer, .time_msec = 10};
+    wl_signal_emit_mutable(&runtime->pointer.events.motion, &motion);
+    assert(*last > 1);
+    hikaru_state_note_input(&runtime->core, 1);
+    struct wlr_pointer_axis_event axis = {.pointer = &runtime->pointer, .time_msec = 10, .delta = 1};
+    wl_signal_emit_mutable(&runtime->pointer.events.axis, &axis);
+    assert(*last > 1);
+}
+
+/* Ctrl+Alt+F1..F12 asks for a console when there is a seat to ask. Without
+ * one (nested, headless) the key is not ours to take. The rest of the test
+ * keeps the seat and repeats this under an input method, an inhibitor, and
+ * the lock. */
+static void test_virtual_terminal_keys(struct test_runtime *runtime) {
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    press(runtime, KEY_F2, true);
+    assert(!runtime->input.consumed_keys[KEY_F2]);
+    press(runtime, KEY_F2, false);
+    runtime->input.on_switch_vt = record_vt;
+    runtime->input.on_switch_vt_data = runtime;
+    const uint32_t keys[] = { KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9,
+        KEY_F10, KEY_F11, KEY_F12 };
+    for (int index = 0; index < 12; ++index) {
+        press(runtime, keys[index], true);
+        assert(runtime->vt_requests == index + 1 && runtime->last_vt == index + 1);
+        press(runtime, keys[index], false);
+        assert(runtime->vt_requests == index + 1);
+    }
+    press(runtime, KEY_LEFTALT, false);
+    press(runtime, KEY_F1, true);
+    press(runtime, KEY_F1, false);
+    press(runtime, KEY_LEFTCTRL, false);
+    press(runtime, KEY_F1, true);
+    press(runtime, KEY_F1, false);
+    assert(runtime->vt_requests == 12);
+    assert(runtime->core.input.pressed_key_count == 0);
+    runtime->vt_requests = 0;
+    runtime->last_vt = 0;
+}
+
+/* A keyboard goes with Ctrl and Alt held: all of them do when Ctrl+Alt+F2
+ * gives the seat away, one does when its plug is pulled. What it held is up
+ * then, for the session and for the keyboards that stay. Else the first
+ * letters typed after the return are Ctrl+Alt with a letter, and a lock
+ * screen refuses the right password. */
+static void test_modifiers_leave_with_their_keyboard(struct test_runtime *runtime, struct wlr_backend *backend) {
+    struct wlr_keyboard *group = &runtime->input.keyboards->keyboard;
+    /* One of two goes, while the other holds Shift. */
+    press_on(runtime, 1, KEY_LEFTSHIFT, true);
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    assert(wlr_keyboard_get_modifiers(group) == (WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT));
+    lose_keyboard(runtime, 0);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_SHIFT);
+    press_on(runtime, 1, KEY_LEFTSHIFT, false);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    /* The one that stayed had been told of Ctrl and Alt; it does not bring
+     * them back. */
+    press_on(runtime, 1, KEY_LEFTSHIFT, true);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_SHIFT);
+    press_on(runtime, 1, KEY_LEFTSHIFT, false);
+    find_keyboard(runtime, backend, 0);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+
+    /* All go with the seat, and come back with nothing held. */
+    press(runtime, KEY_LEFTCTRL, true);
+    press(runtime, KEY_LEFTALT, true);
+    press(runtime, KEY_F2, true);
+    lose_keyboard(runtime, 0);
+    lose_keyboard(runtime, 1);
+    assert(runtime->core.input.pressed_key_count == 0 && !runtime->input.consumed_keys[KEY_F2]);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    find_keyboard(runtime, backend, 0);
+    find_keyboard(runtime, backend, 1);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+    /* Held modifiers work as before. */
+    press(runtime, KEY_LEFTCTRL, true);
+    assert(wlr_keyboard_get_modifiers(group) == WLR_MODIFIER_CTRL);
+    press(runtime, KEY_LEFTCTRL, false);
+    assert(wlr_keyboard_get_modifiers(group) == 0);
+
+    /* Caps Lock is no held key: it stays on, and each keyboard that comes
+     * knows, so its light is right. */
+    press(runtime, KEY_CAPSLOCK, true);
+    press(runtime, KEY_CAPSLOCK, false);
+    lose_keyboard(runtime, 0);
+    lose_keyboard(runtime, 1);
+    find_keyboard(runtime, backend, 0);
+    find_keyboard(runtime, backend, 1);
+    assert(group->modifiers.locked == WLR_MODIFIER_CAPS && wlr_keyboard_get_modifiers(group) == 0);
+    assert(runtime->keyboards[1].modifiers.locked == WLR_MODIFIER_CAPS);
+    assert(runtime->keyboards[1].leds & WLR_LED_CAPS_LOCK);
+    press(runtime, KEY_LEFTSHIFT, true);
+    press(runtime, KEY_LEFTSHIFT, false);
+    assert(group->modifiers.locked == WLR_MODIFIER_CAPS);
+    press(runtime, KEY_CAPSLOCK, true);
+    press(runtime, KEY_CAPSLOCK, false);
+    assert(group->modifiers.locked == 0 && wlr_keyboard_get_modifiers(group) == 0);
+    assert(runtime->core.input.pressed_key_count == 0);
+    runtime->vt_requests = 0;
+    runtime->last_vt = 0;
+}
 
 static void test_repeat_without_keymap_reset(struct test_runtime *runtime) {
     struct wlr_keyboard *group = &runtime->input.keyboards->keyboard;
@@ -179,6 +342,24 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         runtime->input.new_input.notify(&runtime->input.new_input, &runtime->keyboards[request.device].base);
         break;
     }
+    case TEST_INPUT_SEAT_AWAY:
+        runtime->session.active = false;
+        wl_signal_emit_mutable(&runtime->session.events.active, NULL);
+        if (request.state != 0) lose_devices(runtime);
+        break;
+    case TEST_INPUT_SEAT_BACK:
+        /* wlroots 0.20 resumes libinput and reads its queue only when a
+         * device has something to say. So the devices that went, those that
+         * came, and the key come in one go. */
+        runtime->session.active = true;
+        wl_signal_emit_mutable(&runtime->session.events.active, NULL);
+        lose_devices(runtime);
+        find_keyboard(runtime, runtime->backend, 0);
+        find_keyboard(runtime, runtime->backend, 1);
+        find_pointer(runtime);
+        press(runtime, request.code, true);
+        press(runtime, request.code, false);
+        break;
     case TEST_INPUT_REMOVE_POINTER:
         assert(runtime->pointer_alive);
         wlr_pointer_finish(&runtime->pointer);
@@ -272,7 +453,8 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
         .views = runtime->core.view_count,
         .focus_view_id = focus_index >= 0 ? runtime->core.views[focus_index].id : -1,
         .pointer_surface_id = runtime->core.input.pointer_surface_id,
-        .selection_client_id = runtime->core.selection_client_id,
+        .selection_client_id =
+            hikaru_state_selection_owner(&runtime->core, HIKARU_SELECTION_CLIPBOARD, NULL),
         .keyboards = runtime->core.input.keyboard_count, .pointers = runtime->core.input.pointer_count,
         .pressed_keys = (int)runtime->core.input.pressed_key_count,
         .shortcut_inhibit = hikaru_shell_shortcuts_inhibited(&runtime->shell),
@@ -284,7 +466,9 @@ static int dispatch_control(int descriptor, uint32_t mask, void *data) {
             runtime->input.constraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED,
         .ime = hikaru_shell_input_method_bound(&runtime->shell),
         .ime_grab = hikaru_shell_im_keyboard_grab(&runtime->shell) != NULL,
-        .primary_selection_client_id = runtime->core.primary_selection_client_id
+        .primary_selection_client_id =
+            hikaru_state_selection_owner(&runtime->core, HIKARU_SELECTION_PRIMARY, NULL),
+        .vt_requests = runtime->vt_requests, .last_vt = runtime->last_vt
     };
     wl_display_flush_clients(runtime->display);
     assert(send(descriptor, &reply, sizeof(reply), MSG_NOSIGNAL) == sizeof(reply));
@@ -317,18 +501,22 @@ int main(int argc, char **argv) {
     assert(hikaru_shell_init(&runtime.shell, &runtime.core, runtime.display, compositor, seat, &runtime.outputs));
     assert(hikaru_lock_init(&runtime.lock, &runtime.shell));
     runtime.shell.lock = &runtime.lock;
+    runtime.backend = backend;
+    runtime.session.active = true;
+    wl_signal_init(&runtime.session.events.active);
+    wl_signal_init(&runtime.session.events.destroy);
+    hikaru_output_follow_session(&runtime.outputs, &runtime.session);
     assert(hikaru_input_init(&runtime.input, &runtime.shell, backend, NULL, NULL));
     assert(wlr_backend_start(backend));
     assert(wlr_headless_add_output(backend, 800, 600) != NULL);
     for (int index = 0; index < 2; ++index) {
-        wlr_keyboard_init(&runtime.keyboards[index], &keyboard_impl, "Hikaru test keyboard");
-        runtime.keyboard_alive[index] = true;
-        wl_signal_emit_mutable(&backend->events.new_input, &runtime.keyboards[index].base);
+        find_keyboard(&runtime, backend, index);
     }
     test_repeat_without_keymap_reset(&runtime);
-    wlr_pointer_init(&runtime.pointer, &pointer_impl, "Hikaru test pointer");
-    runtime.pointer_alive = true;
-    wl_signal_emit_mutable(&backend->events.new_input, &runtime.pointer.base);
+    test_virtual_terminal_keys(&runtime);
+    test_modifiers_leave_with_their_keyboard(&runtime, backend);
+    find_pointer(&runtime);
+    test_input_counts_as_activity(&runtime);
     const char *socket = wl_display_add_socket_auto(runtime.display);
     assert(socket != NULL);
     assert(setenv("WAYLAND_DISPLAY", socket, 1) == 0 && unsetenv("WAYLAND_SOCKET") == 0);

@@ -17,7 +17,7 @@ struct wlr_scene_output;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
 struct wlr_gamma_control_manager_v1;
-struct wlr_color_transform;
+struct wlr_session;
 struct hikaru_config;
 
 struct hikaru_output_adapter {
@@ -30,8 +30,6 @@ struct hikaru_output_adapter {
     struct wlr_scene *scene;
     struct wlr_scene_tree *content;
     struct wlr_gamma_control_manager_v1 *gamma;
-    struct wlr_color_transform *gamma_transform;
-    int gamma_transform_temperature;
     struct wlr_output_manager_v1 *output_manager;
     struct wlr_output_power_manager_v1 *power_manager;
     struct wl_listener power_set_mode;
@@ -39,6 +37,12 @@ struct hikaru_output_adapter {
     struct wl_list outputs;
     struct wl_listener new_output;
     struct wl_listener backend_destroy;
+    /* The seat, or NULL with a backend that has none (headless, nested). */
+    struct wlr_session *session;
+    /* How often the seat went or came. */
+    unsigned int session_switches;
+    struct wl_listener session_active;
+    struct wl_listener session_destroy;
     struct wl_listener output_apply;
     struct wl_listener output_test;
     struct wl_listener output_manager_destroy;
@@ -47,6 +51,14 @@ struct hikaru_output_adapter {
     uint64_t protection_generation;
     bool content_locked;
     bool failed;
+    /* How often the renderer was lost and replaced, and how many frames the
+     * one in use has shown. */
+    unsigned int renderer_changes;
+    uint64_t renderer_frames;
+    /* Replaces a renderer that was lost just now. False when it was not. NULL
+     * without a runtime (tests). */
+    bool (*renew_renderer)(void *data);
+    void *renew_data;
     struct wl_event_source *night_timer;
 };
 
@@ -71,10 +83,23 @@ struct hikaru_output_binding {
     bool protected_presented;
     bool rendering_protected;
     bool software_cursor_lock;
+    /* The color temperature that the display was given, or 0: not known. */
+    int temperature;
+    /* Frames refused in a row, and the timer that tries the next one. */
+    unsigned int refused_frames;
+    struct wl_event_source *retry_timer;
 };
 
 bool hikaru_output_adapter_init(struct hikaru_output_adapter *adapter,
     hikaru_state *core, struct wl_display *display, struct wlr_backend *backend,
+    struct wlr_allocator *allocator, struct wlr_renderer *renderer);
+/* Follows the seat, before the backend starts. Another virtual terminal or
+ * suspend takes every output away; they return to what they showed. session
+ * may be NULL. */
+void hikaru_output_follow_session(struct hikaru_output_adapter *adapter, struct wlr_session *session);
+/* Draws every output with this from now on. The renderer before it was lost
+ * and may be destroyed then. */
+bool hikaru_output_use_renderer(struct hikaru_output_adapter *adapter,
     struct wlr_allocator *allocator, struct wlr_renderer *renderer);
 void hikaru_output_adapter_finish(struct hikaru_output_adapter *adapter);
 /* Call after wl_display_destroy. Globals such as color-management keep a

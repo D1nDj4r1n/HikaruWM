@@ -23,6 +23,14 @@ architecture document; it maps the existing C modules onto the product pipeline.
 Failure uses the same ordered teardown as SIGINT/SIGTERM. Runtime phases are
 STARTING, RUNNING, STOPPING, STOPPED.
 
+SIGPIPE is ignored. The program that pastes chooses the pipe, and when the text
+comes from X11 wlroots writes it: a pipe closed early is an error of that write
+and must not end the session. Programs that Hikaru starts get the default back.
+
+A renderer that is lost because the driver reset the GPU is replaced while the
+session runs ([ADR 0033](../ADR/0033-A-GPU-THAT-IS-RESET.md)). `hikaru_renderer`
+owns it; everybody else asks the output adapter for the one in use.
+
 ## Semantic pipeline
 
 ```
@@ -49,6 +57,17 @@ with another enabled output takes the lowest unused workspace when one exists.
 `MOVE_OUTPUT` assigns the view to the target output's workspace and focuses
 that output even if two heads currently share a workspace.
 
+Giving the seat up is not an unplug. The DRM backend destroys every output
+when another console takes over or the machine suspends, and announces them as
+new ones afterwards. The output adapter follows `wlr_session.active`: before
+the first loss Core remembers all outputs (`seat_pause`), an output that is
+announced again takes back its place, workspace, and, with the same serial,
+its configuration, and when the backend is done the focus returns to where it
+was. Core has no focused output meanwhile. Input devices go and come with the
+seat as well; the seat's capabilities do not follow them then, so clients keep
+their `wl_keyboard`. See
+[ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md).
+
 View presentation is derived from the active sheet, group hide, minimize,
 arrangement, and lock phase. FULL layout shows one view. Minimize hides a view
 and repairs focus; `FOCUS_VIEW`, mark jump, maximize, fullscreen, and float
@@ -63,8 +82,9 @@ Keyboard resize on a grid exchanges 10 logical pixels with the neighbor on
 that axis. Both windows stay tiled. With no neighbor, including one tiled
 window, the focused view becomes floating and that axis changes by 10 pixels.
 One tiled window fills the usable area on a 16:9-or-narrower output and is
-not fullscreen. On a wider panel it is a centered 16:9 column; fullscreen and
-maximize still cover the output. Several windows on that panel share the
+not fullscreen. On a wider panel it is a centered 16:9 column. Fullscreen
+covers the output; a maximized window and the full layout cover all that
+panels leave of it, without gaps. Several windows on that panel share the
 width, with a smaller empty-cell penalty so they are not one row of strips.
 The choice does not schedule a frame. Scroll layout is one column per tiled
 view, using that same 16:9 cap when the area is wider, and centers the focused
@@ -87,24 +107,54 @@ acknowledged. Overview mode grids non-hidden views on the focused workspace.
 
 ## Clipboard and primary selection
 
-Clipboard and primary selection ownership live in Core as client IDs, never as
-payloads. `wl_data_device` and `zwp_primary_selection_device_v1` set-selection
+This system and each jail have a clipboard and a primary selection of their own
+([ADR 0032](../ADR/0032-A-CLIPBOARD-FOR-EACH-JAIL.md)). Core has a table of
+places, by the label of their clients, with the owner of each: a client ID, or
+`KEPT` for a text that Hikaru has itself. It never has payloads.
+`src/hikaru_clipboard.c` has the offers. The seat gets a stand-in
+(`struct stand_in`) for the one of the place where the keyboard is, and
+`hikaru_shell_enter_keyboard` exchanges them when the keyboard goes to another
+place: first nothing, then the keyboard, then the new ones. It goes by the
+focused surface. The focused client of wlroots is NULL as long as a program has
+no seat, and set by wlroots itself later.
+
+`wl_data_device` and `zwp_primary_selection_device_v1` set-selection
 requests must come from the focused seat client with a valid serial while the
 session is NORMAL. XWayland is the exception: wlroots XWM may take ownership
 for a connected XWayland client without native view focus, still refused while
 lock is not NORMAL. Unfocused native clients cannot take ownership. Clearing
 the source, or disconnecting the owner, resets the Core owner. `hikaructl state`
-reports `selection=` and `primary=`. Hikaru is not a clipboard manager.
+reports `selection=` and `primary=` for the place of the window in focus (`-1`:
+nothing, `-2`: a text that Hikaru has). Hikaru is not a clipboard manager.
+
+`clipboard-take` and `clipboard-give` carry a text from one place to another.
+Core has the phase (`struct hikaru_carry`: none, taking, taken, given), the two
+places, and the length; `follow_carry` in the adapter does what it says. The
+target of both actions is the client that has the keyboard, which the input
+adapter fills in, so a layer-shell menu counts as well. `state` has `carry=`,
+`carry_length=`, `carry_from=`, and `carry_from_color=`.
+
+`src/hikaru_text.c` moves a text between Hikaru and another program with the
+event loop: a receiver with a deadline and a limit, and senders that write as
+fast as the other side reads.
+
 wlroots 0.20 XWM requires an XWayland surface focused to read or write X11
 selections; Wayland offers are delivered to the keyboard-focused client.
 Pointer drags require a valid pointer or touch grab serial; they are refused
-while locked (the source is destroyed). An in-progress drag is cancelled when
+while locked (the source is destroyed). Over a surface of another place than
+the drag is from the pointer has no focus (`hikaru_shell_pointer_withheld`). An in-progress drag is cancelled when
 Core enters a lock phase. A live input protocol test transfers UTF-8 from
 `start_drag` through `enter`/`drop`/`receive`, then proves an active drag is
 cancelled on `ext-session-lock-v1` lock and a later `start_drag` while locked
 is cancelled. A live XWayland clipboard test copies UTF-8 both ways through
 xclip while xeyes holds X11 focus, then restores native focus for `receive()`.
-See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md).
+See [XWayland selection](../ADR/0003-XWAYLAND-SELECTION-BRIDGE.md). The source of
+an X11 program is on the seat as it is, because the XWM knows it by its
+implementation. It ends when it leaves the seat, so `keep_x11_text` asks for its
+text first.
+
+`wl-copy` and `wl-paste` open a window to get the keyboard
+([ADR 0010](../ADR/0010-SESSION-POLICIES.md#amendment-wl-copy-and-wl-paste-2026-12-30)).
 
 ## Input and text
 
@@ -178,22 +228,79 @@ scene nodes are disabled.
 
 ## Locking
 
-`ext-session-lock-v1` drives Core `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`.
-Locked or locking sessions disable the common ordinary-content scene subtree
-and deny normal client input. `locked` waits for protected presentation on each
-active output; [SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
-the generation/sequence, opaque-fallback and cursor isolation contract.
-A lock client that dies while LOCKED leaves the session fail-closed. A lock
-attempt with zero enabled outputs stays LOCKING until an output exists or the
-lock client disappears.
+Core goes `NORMAL → LOCKING → LOCKED → UNLOCKING → NORMAL`. Locked or locking
+sessions disable the common ordinary-content scene subtree and deny normal
+client input. LOCKED waits for protected presentation on each active output;
+[SEC](../SEC/CONTROLS.md#lock-acknowledgement-release-blocker) owns
+the generation/sequence, opaque-fallback and cursor isolation contract. With no
+output that shows anything it follows at once
+([ADR 0028](../ADR/0028-CONSOLES-AND-RETURNING-OUTPUTS.md)).
+
+Hikaru locks by itself ([ADR 0029](../ADR/0029-LOCK-WITHOUT-ITS-LOCKER.md)).
+The key, `hikaructl lock`, `PrepareForSleep`, and the idle time all call
+`hikaru_lock_request`, which goes to LOCKING first and then starts the
+configured locker. It refuses when that program is not installed, because
+nobody could unlock. Such a lock ends only with an unlock.
+
+The locker is a client like others in `ext-session-lock-v1`, but Hikaru starts
+it in a process session of its own and knows it by that when it connects
+(`handle_client_created`). In LOCKING and LOCKED only that client may take the
+lock, unless no locker is installed. `locker_timer` starts the program again
+when it is gone (after 0, 0.5, 1, 2 ... 30 s) and kills one that runs for 10 s
+without asking for the lock.
+
+A client may also lock an open session by itself (`client_began`). Then
+`locked` waits up to 1000 ms for its surfaces as well, and until `locked` its
+death opens the session again, unless Hikaru was asked to lock meanwhile.
+
+`idle-lock` seconds without input lock the session. Core holds the times and
+decides (`hikaru_state_idle_lock_delay`); the lock adapter reads the clock and
+has one timer, armed for the time that is left. Input only notes its time.
+A mapped idle inhibitor on a visible surface holds the lock off until
+`idle-lock-limit` seconds after the last input.
+
+## Windows from jails
+
+[ADR 0031](../ADR/0031-WINDOWS-FROM-JAILS.md) has the reasons.
+`src/hikaru_jail.c` listens on one socket for each `jail` line of the
+configuration and follows a reload. A client that connects gets its label in
+`handle_new_client`: `hikaru_peer_place` asks the kernel where the process
+runs, and `hikaru_jail_label` in Core weighs that against the socket. The label
+stays with the client and is all that the rest goes by:
+
+- `hikaru_global_filter` offers it the globals in `jail_may_see`.
+- `hikaru_state_view_inset` is the border and the frame of a view.
+  `place_frame` draws the frame, `frame_menu` that of a menu, which it also
+  cuts; `clip_content` is always set for a view.
+- `hikaru_state_view_may_take_focus` answers activation, fullscreen, and
+  maximize. A connecting client from a jail does not use up the focus that a
+  launch has announced.
+- `handle_cursor_request` in the input adapter checks size and hotspot of its
+  cursor, also when either changes later.
+- `hikaru_table_has_room` counts it against half of each table.
+
+## Menus, drags, and the seat
+
+wlroots lets a menu (`xdg_popup.grab`) and a drag hold the seat and asks them
+before it moves the focus or sends a key. Hikaru lets a program hold it while it
+has the keyboard or the pointer (`may_hold_input`), ends the hold when the focus
+moves to another surface, and takes everything back, fingers included, when the
+session locks (`take_input_back`). Key bindings work over an open menu, not
+during a drag. A window holds or confines the pointer only while it has the
+keyboard. When the window in focus goes away, the one that had the focus before
+gets it back.
 
 ## Diagnostics
 
-`hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600,
-SO_PEERCRED uid match). Inspect commands dump Core; `clients` and `surfaces`
-report lifecycle phases. `lock` requests external locker spawn. `reload`
+`hikaructl` uses `$XDG_RUNTIME_DIR/hikaru-$WAYLAND_DISPLAY.sock` (mode 0600; the
+kernel has to say that the peer has the same uid and runs where Hikaru runs,
+`src/hikaru_peer.c`). Inspect commands dump Core; `clients` and `surfaces`
+report lifecycle phases, and `jails` the sockets of jails. `lock` locks the session and starts the locker, or
+answers `ERR no-locker NAME` when it is not installed. `reload`
 applies the search-path file before the reply and reports `reload-applied` or
 `reload-rejected`. A present invalid file is not skipped for a later path.
+While the session is not NORMAL it answers `ERR reload-locked`: the file names
+the next locker.
 `action` applies an allowlisted Core action (the same pipeline as keyboard
 binds) and reconciles the shell. `output-disable ID` and `output-enable ID`
 apply Core output transactions and reconcile the backend; they are refused
@@ -215,15 +322,18 @@ keyboard grab. `security` reports `xwayland=disabled|unavailable|starting|ready`
 `renderer`/`damage`/`outputs`
 include `scanout=` counted when a commit buffer is a client buffer outside the
 output swapchain (0 on Pixman headless). wlroots 0.20 keeps the old
-`prev_scanout` flag private.
+`prev_scanout` flag private. `renderer` ends with `drawing=gpu` or
+`drawing=software` and `gpu_resets=`, the number of renderers lost so far.
 
 ## XWayland and DISPLAY
 
 Inherited `DISPLAY` is unset before adapters start. If XWayland is created,
 `$DISPLAY` is set to the reserved server name immediately (lazy start still
 waits for the first X11 client). Destroy or create-failure leaves `DISPLAY`
-unset. Terminal, locker, named `exec`, and autostart processes are started
-with `posix_spawnp` or `posix_spawn` and reaped by the specific PID Hikaru
+unset. Terminal, named `exec`, and autostart processes are started
+with `posix_spawnp` or `posix_spawn`, the locker (Locking, above) and commands
+that may copy the screen with `fork`, `setsid`, and `execve`, and all are
+reaped by the specific PID Hikaru
 recorded. The compositor does not `waitpid(-1)` on SIGCHLD, which would reap
 wlroots' XWayland intermediate fork. See
 [session DISPLAY decision](../ADR/0002-SESSION-DISPLAY-AND-SPAWN.md),
@@ -239,7 +349,15 @@ bounded to 16 accept attempts per dispatch. No recurring timer remains after
 all clients disconnect. Permission/peer checks run before a record is admitted.
 
 Each connection carries one request completed by write EOF: clients send all
-bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. hikaructl already
+bytes, call `shutdown(fd, SHUT_WR)`, then read the reply to EOF. The one
+exception is `subscribe` (ADR 0023): after `OK subscribed` the connection stays
+open without a deadline and receives `changed\n` once per event loop pass in
+which Core changed (an idle source armed by the shell's `published` signal and
+the output adapter's `changed` signal). At most 8 of the 16 connections
+subscribe. A subscriber has no read interest; a short write is completed
+before the next line, a full socket keeps the pending line (one unread
+`changed` already says enough), and a gone peer is dropped on hangup or on the
+next write. hikaructl already
 uses this sequence. An optional final LF/CRLF (or CR) is accepted; a newline by
 itself does not complete a request. Other clients must half-close their writes.
 Empty/whitespace-only, NUL, embedded control/newline, and oversized requests are
@@ -357,7 +475,8 @@ failure. It does not emulate DRM resources or claim a wire-client/hardware test.
 64 bytes each. `argv[0]` and later tokens must be unqualified basenames.
 Shell metacharacters, slashes, and command substitution are rejected at parse
 time. A `bind` of `exec NAME` stores the command index; the input adapter
-looks up that argv and calls `posix_spawnp`. IPC `action` cannot select
+looks up that argv and calls `posix_spawnp`, or starts it in a process session
+of its own when a `capture` line names it. IPC `action` cannot select
 `exec`. A missing executable logs `Hikaru: cannot launch %s (%s)` and is not
 replaced with another program. Compiled defaults name `launcher`, `browser`,
 `screenshot`, `brighter`, and `dimmer`. Additional names are ordinary
@@ -378,13 +497,15 @@ Mako is not a compositor protocol. The dismiss command is an ordinary named
 Focus left/down/up/right chooses the visible view whose presentation center is
 in that direction. It is not focus-next or focus-previous. Tiled movement swaps
 `tile_order` with the spatial tiled neighbor. Floating movement shifts stored
-geometry by 24 logical pixels and clamps it to the usable area; a window already
-against an edge does not move further. Fullscreen and maximized movement
+geometry by 24 logical pixels. It may pass the usable edge until 64 pixels of
+it remain inside (ADR 0022); when its center reaches another output it joins
+that output's shown workspace and sheet. Fullscreen and maximized movement
 return false. Up or down on a full-height tiled column returns false.
 
 `Super+r` enters resize mode and stays there. Escape returns to normal mode.
 `h`/`l` change width by 10 logical pixels and `j`/`k` change height by 10.
-Floating windows modify geometry, with a 64-pixel minimum, then clamp.
+Floating windows modify geometry, with a 64-pixel minimum, then clamp inside
+the usable area.
 Tiled windows in split layout adjust `tile_span` against the horizontal
 neighbor, also with a 64-pixel minimum. Tiled `j`/`k` return false in split:
 that layout is columns. Adaptive grid exchanges 10 logical pixels with the
@@ -468,7 +589,11 @@ they are disabled with the rest of client content while locking or locked.
 NULL output is assigned to the focused output, otherwise the first output,
 before the layer surface is returned. Arrange runs on the initial commit or
 geometry state, on output changes, and on lock changes. Exclusive-zone insets
-are written into Core and subtracted from the usable area. An exclusive
+are written into Core and subtracted from the usable area. From below, the
+order is background and bottom layers, tiled and floating windows, the top
+layer, a fullscreen window, and the overlay (`hikaru_shell_restack`,
+`tests/test_panels.c`). While a menu in the top layer has the keyboard, that
+layer is above a fullscreen window, too. An exclusive
 keyboard layer takes seat keyboard focus while it is mapped and lock is
 NORMAL. A click on a layer that wants keyboard focus enters that surface when
 no exclusive layer holds the keyboard.
@@ -477,7 +602,12 @@ Screencopy is a Hikaru-owned `zwlr_screencopy_manager_v1` version 3. The wlroots
 manager has no authorization hook, so that global is not created. Readback uses
 `wlr_texture_from_buffer` and `wlr_texture_read_pixels`.
 Copies are SHM only. `capture_output` fails immediately when lock is not
-NORMAL, the output is disabled, or the output is unknown. `capture_advertised`
+NORMAL, the client may not copy the screen, the output is disabled, or the
+output is unknown; the same is asked again before the pixels are copied.
+`hikaru_state_may_capture` decides: by the policy (`capture` in the
+configuration) and by the grant that a client gets when it connects from the
+process session of a named command
+([ADR 0030](../ADR/0030-WHO-MAY-COPY-THE-SCREEN.md)). `capture_advertised`
 stays false. Security-context clients cannot bind the global. `overlay_cursor`
 is accepted and the cursor is not composited. Frame flags are 0. Y-invert and
 DMA-BUF are not claimed. A headless Pixman client received `buffer` and
@@ -495,7 +625,9 @@ Physical panel power is not certified by the headless tests. See
 
 `hikaru-autostart`, `hikaru-screenshot`, `hikaru-lock`, and `hikaru-suspend`
 are external scripts installed to the bindir. They are not a second idle
-daemon. Stasis, when autostart runs, uses sequential timeouts: lock at 300
+daemon. Hikaru itself has the one timer of `idle-lock` (Locking, above), which
+is off in the Linux sample. Stasis, when autostart runs, uses sequential
+timeouts: lock at 300
 seconds, display off 300 seconds later (10 minutes cumulative), and
 `hikaru-suspend` 1200 seconds after that (30 minutes cumulative).
 `hikaru-suspend` checks `hikaructl security` once and refuses unless
@@ -507,7 +639,7 @@ or sets `HIKARU_STASIS_CONF`.
 
 When libsystemd is present, `hikaru_logind` watches the system bus. While Core
 is NORMAL it holds a login1 `sleep` delay inhibitor. `PrepareForSleep(true)`
-requests the configured locker. `PrepareForSleep(false)` logs resume and does
+locks the session. `PrepareForSleep(false)` logs resume and does
 not unlock. `SetLockedHint(true)` runs only after Core LOCKED (protected
 presentation). Returning to NORMAL clears the hint and takes a new delay
 inhibitor. Locker death while LOCKED leaves the hint set. Stasis

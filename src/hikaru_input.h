@@ -18,12 +18,20 @@ struct hikaru_input_adapter {
     struct hikaru_config owned_config;
     void (*on_reload)(void *data);
     void *on_reload_data;
+    /* Asks the seat for virtual terminal 1..12. NULL without a seat of our
+     * own (nested, headless): the keys then go on like any other. */
+    void (*on_switch_vt)(void *data, unsigned int vt);
+    void *on_switch_vt_data;
     struct wlr_cursor *cursor;
     struct wlr_xcursor_manager *cursor_manager;
     struct wlr_keyboard_group *keyboards;
     struct xkb_keymap *keymap;
     struct wlr_pointer_constraint_v1 *constraint;
     struct wl_list devices;
+    /* Runs while clients are still offered a kind of device that is gone, and
+     * the seat's switches counted when it was started. */
+    struct wl_event_source *withdraw_timer;
+    unsigned int withdraw_switches;
     struct wl_listener new_input;
     struct wl_listener backend_destroy;
     struct wl_listener key;
@@ -50,6 +58,12 @@ struct hikaru_input_adapter {
     struct wl_listener touch_frame;
     struct wl_listener request_cursor;
     struct wl_listener cursor_shape;
+    /* The cursor that a client from a jail set, while it may change. */
+    struct wlr_surface *jail_cursor;
+    int32_t jail_hotspot_x;
+    int32_t jail_hotspot_y;
+    struct wl_listener jail_cursor_commit;
+    struct wl_listener jail_cursor_destroy;
     struct wl_listener shell_changed;
     struct wl_listener new_constraint;
     struct wl_listener constraint_destroy;
@@ -82,5 +96,7 @@ void hikaru_input_finish(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_repeat(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_pointer(struct hikaru_input_adapter *adapter);
 void hikaru_input_apply_cursor(struct hikaru_input_adapter *adapter);
+/* The picture of the cursor was lost with the renderer. */
+void hikaru_input_redraw_cursor(struct hikaru_input_adapter *adapter);
 
 #endif

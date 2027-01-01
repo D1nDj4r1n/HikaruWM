@@ -266,9 +266,41 @@ static void expect_line(int fd, const char *expected) {
     fclose(stream);
 }
 
-static void test_zero_output_stays_locking(const char *hikaru, const char *hikaructl) {
+/* security reports field (as " locker=0 ") within a second. The compositor
+ * notices a killed client on its next event loop pass, not at once. */
+static void expect_security(const char *hikaructl, const char *lock, const char *field) {
+    char *security = NULL;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        free(security);
+        security = run_ctl(hikaructl, "security");
+        assert(strstr(security, lock) != NULL);
+        if (strstr(security, field) != NULL) {
+            free(security);
+            return;
+        }
+        (void)poll(NULL, 0, 10);
+    }
+    fprintf(stderr, "expected %s%s, got %s", lock, field, security);
+    abort();
+}
+
+/* No monitor, or the seat given to another console: nothing is shown, so
+ * there is nothing to wait for. It must not stay LOCKING, where the locker's
+ * death unlocks and a suspend that waits for the lock gives up. */
+/* The test brings its own lock clients. A locker installed on this machine
+ * must not join in, and without one anybody may take the place of a dead one. */
+static void configure_without_locker(const char *directory) {
+    char path[256];
+    assert(snprintf(path, sizeof(path), "%s/hikaru", directory) > 0 && mkdir(path, 0700) == 0);
+    assert(snprintf(path, sizeof(path), "%s/hikaru/hikaru.conf", directory) > 0);
+    FILE *config = fopen(path, "w");
+    assert(config != NULL && fputs("locker no-such-locker\n", config) >= 0 && fclose(config) == 0);
+}
+
+static void test_zero_output_locks(const char *hikaru, const char *hikaructl) {
     char directory[] = "/tmp/hikaru-lock-empty-XXXXXX";
     assert(mkdtemp(directory) != NULL);
+    configure_without_locker(directory);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
     assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0);
     assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);
@@ -314,15 +346,13 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
     for (int i = 0; i < 8; ++i) {
         wl_display_roundtrip(display);
     }
-    assert(!client.locked && !client.finished);
-    char *security = run_ctl(hikaructl, "security");
-    assert(strstr(security, "lock=locking") != NULL);
-    assert(strstr(security, "contents_exposed=0") != NULL);
-    free(security);
-    if (client.lock != NULL) {
-        ext_session_lock_v1_destroy(client.lock);
-        client.lock = NULL;
-    }
+    assert(client.locked && !client.finished);
+    expect_security(hikaructl, "lock=locked", " locker=1 ");
+    expect_security(hikaructl, "contents_exposed=0", " locker=1 ");
+    /* A locked client may only unlock, and this one dies: free its side
+     * without telling the compositor. */
+    wl_proxy_destroy((struct wl_proxy *)client.lock);
+    client.lock = NULL;
     if (client.manager != NULL) {
         ext_session_lock_manager_v1_destroy(client.manager);
     }
@@ -333,18 +363,20 @@ static void test_zero_output_stays_locking(const char *hikaru, const char *hikar
         wl_compositor_destroy(client.compositor);
     }
     wl_registry_destroy(registry);
+    /* The locker dies, as in the test above: the session stays locked. */
     wl_display_disconnect(display);
-    security = NULL;
+    char *security = NULL;
     for (int attempt = 0; attempt < 50; ++attempt) {
         free(security);
         security = run_ctl(hikaructl, "security");
-        if (strstr(security, "lock=normal") != NULL) {
+        if (strstr(security, " locker=0 ") != NULL) {
             break;
         }
         (void)poll(NULL, 0, 10);
     }
-    assert(strstr(security, "lock=normal") != NULL);
-    assert(strstr(security, "contents_exposed=1") != NULL);
+    assert(strstr(security, " locker=0 ") != NULL);
+    assert(strstr(security, "lock=locked") != NULL);
+    assert(strstr(security, "contents_exposed=0") != NULL);
     free(security);
     assert(kill(server, SIGTERM) == 0);
     int server_status;
@@ -362,6 +394,7 @@ int main(int argc, char **argv) {
     alarm(40);
     char directory[] = "/tmp/hikaru-lock-XXXXXX";
     assert(mkdtemp(directory) != NULL);
+    configure_without_locker(directory);
     assert(setenv("XDG_RUNTIME_DIR", directory, 1) == 0);
     assert(setenv("XDG_CONFIG_HOME", directory, 1) == 0);
     assert(setenv("XDG_CACHE_HOME", directory, 1) == 0);
@@ -401,10 +434,14 @@ int main(int argc, char **argv) {
     assert(strstr(security, "contents_exposed=1") != NULL);
     assert(strstr(security, "capture_advertised=0") != NULL);
     free(security);
+    expect_security(argv[2], "lock=normal", " locker=0 ");
 
+    /* locker= is the live lock client, which no process list can tell:
+     * hikaru-lock starts one unless the compositor already has one. */
     int locker_ready, locker_wait;
     pid_t locker = start_locker(true, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
+    expect_security(argv[2], "lock=locked", " locker=1 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
@@ -423,6 +460,8 @@ int main(int argc, char **argv) {
     assert(kill(locker, SIGKILL) == 0);
     assert(waitpid(locker, &locker_status, 0) == locker);
     close(locker_wait);
+    /* Locked with nobody left to unlock it: a replacement is wanted. */
+    expect_security(argv[2], "lock=locked", " locker=0 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=locked") != NULL);
     assert(strstr(security, "contents_exposed=0") != NULL);
@@ -430,12 +469,11 @@ int main(int argc, char **argv) {
 
     locker = start_locker(true, &locker_ready, &locker_wait);
     expect_line(locker_ready, "LOCKED");
-    security = run_ctl(argv[2], "security");
-    assert(strstr(security, "lock=locked") != NULL);
-    free(security);
+    expect_security(argv[2], "lock=locked", " locker=1 ");
     release_locker(locker_wait);
     assert(waitpid(locker, &locker_status, 0) == locker);
     assert(WIFEXITED(locker_status) && WEXITSTATUS(locker_status) == 0);
+    expect_security(argv[2], "lock=normal", " locker=0 ");
     security = run_ctl(argv[2], "security");
     assert(strstr(security, "lock=normal") != NULL);
     assert(strstr(security, "contents_exposed=1") != NULL);
@@ -446,8 +484,8 @@ int main(int argc, char **argv) {
     assert(waitpid(server, &server_status, 0) == server);
     assert(WIFEXITED(server_status) && WEXITSTATUS(server_status) == 0);
     assert(nftw(directory, remove_test_entry, 32, FTW_DEPTH | FTW_PHYS) == 0);
-    test_zero_output_stays_locking(argv[1], argv[2]);
-    puts("Session lock lock/unlock, fail-closed death, replacement locker, and zero-output locking completed.");
+    test_zero_output_locks(argv[1], argv[2]);
+    puts("Session lock lock/unlock, fail-closed death, replacement locker, and zero-output lock completed.");
     alarm(0);
     return 0;
 }

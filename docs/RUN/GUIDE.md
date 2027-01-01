@@ -23,10 +23,11 @@ small programs do those things, and Hikaru starts some of them for you:
 | --- | --- | --- |
 | A terminal | `foot` running `tmux` (your choice) | you, with Super+Return |
 | A program menu | `wmenu`, through `hikaru-menu` | you, with Super+d |
-| A lock screen | `waylock`, through `hikaru-lock` | you (Super+Shift+m) or the idle timer |
+| The password on the lock screen | `waylock`, through `hikaru-lock` | Hikaru, whenever it locks |
 | A wallpaper | `wbg` or `swaybg`, through `hikaru-wallpaper` | `hikaru-autostart` when Hikaru starts |
 | Notifications | `mako` | `hikaru-autostart` |
-| Lock and sleep when idle | `stasis` | `hikaru-autostart` |
+| Screens off, sleep, and a lock when idle | `stasis` (for the lock alone, `idle-lock` in `hikaru.conf` is enough) | `hikaru-autostart` |
+| A bar on DP-1 (or the 2560x1080 monitor): workspaces, sheets, window, network, ZFS, clock | `hikaru-bar` (part of Hikaru) | `hikaru-autostart` |
 
 If one of these programs is not installed, Hikaru still works. That one
 feature is simply missing, and a line in the log says so.
@@ -104,28 +105,33 @@ Three more tools, for later:
    `keyboard layout does not build`, that layout is not installed on your
    system: change the line `xkb-layout eu` to `xkb-layout us` (or `pl`, ...).
 
-5. FreeBSD only: start seatd once and put yourself in the `video` group,
-   then log out and in again:
+5. FreeBSD only: as root, start seatd once and put yourself in the `video`
+   group (your login name instead of `YOU`), then log out and in again:
 
    ```sh
    sysrc seatd_enable=YES
    service seatd start
-   pw groupmod video -m "$USER"
+   pw groupmod video -m YOU
    ```
 
-   On Linux, logind (systemd) does this job and nothing is needed.
+   The graphics driver, the lock before suspend, and more are in
+   [FREEBSD.md](FREEBSD.md). `sh scripts/hikaru-freebsd-check` prints what is
+   still missing. On Linux, logind (systemd) does this job and nothing is
+   needed.
 
 ### 3.2 Start it
 
 Log in on a text console (Ctrl+Alt+F2 if a graphical login is running) and
-type:
+type the line below. Remember which console it is: Ctrl+Alt+F1 to F12 switch
+between consoles inside Hikaru too, and the same keys bring you back.
 
 ```sh
-hikaru 2> ~/hikaru.log          # FreeBSD, or Linux without D-Bus session
-dbus-run-session hikaru 2> ~/hikaru.log   # Linux, recommended
+dbus-run-session hikaru 2> ~/hikaru.log
 ```
 
-`2> ~/hikaru.log` keeps Hikaru's messages in a file. If something goes
+`dbus-run-session` gives the notifications (mako) the message bus they need.
+Without it, or without D-Bus installed, plain `hikaru 2> ~/hikaru.log` works
+too. `2> ~/hikaru.log` keeps Hikaru's messages in a file. If something goes
 wrong, that file says why. Read it later with `less ~/hikaru.log`.
 
 A display manager such as Ly can start Hikaru too: the session is called
@@ -134,8 +140,9 @@ A display manager such as Ly can start Hikaru too: the session is called
 ### 3.3 What you see
 
 The wallpaper (or a plain dark background when neither `wbg` nor `swaybg` is
-installed: run `hikaru-wallpaper` in a terminal to see why). There is
-no bar and no menu. That is normal. Press **Super+Return**: a terminal
+installed: run `hikaru-wallpaper` in a terminal to see why). The bar shows
+only on the monitor DP-1 or one with 2560x1080 pixels, and there are no icons
+and no start button. That is normal. Press **Super+Return**: a terminal
 opens. Press **Super+d**: the program menu appears at the top (if `wmenu` is
 installed). Type `firefox` and press Return.
 
@@ -151,6 +158,13 @@ forgot to bind them: **Super+Return** (terminal), **Super+q** (close
 window), **Super+Tab** and **Super+Shift+Tab** (next or previous window),
 **Super+Shift+Escape** (leave Hikaru). Your own `bind` lines can reuse those
 keys for something else; then the safety key is replaced.
+
+**Ctrl+Alt+F1** to **Ctrl+Alt+F12** go to another console. Nothing in Hikaru
+can take these keys: not a `bind` line, not a program that grabs the
+keyboard, not the lock screen. Log in there and look at `~/hikaru.log`, or
+end the session with `pkill -x hikaru`. Your windows are untouched meanwhile;
+switch back to the console Hikaru runs on, and every monitor shows what it
+showed before.
 
 If Hikaru does not start at all, it printed the reason. Look at
 `~/hikaru.log`, or start it without `2>` to read the message on screen. The
@@ -176,7 +190,7 @@ those lines. `man hikaru` lists the defaults too.
 | Super+Return | open the terminal |
 | Super+d | program menu (`hikaru-menu`, which runs wmenu) |
 | Super+b | browser (`firefox`) |
-| Print | screenshot (`hikaru-screenshot`) |
+| Print | screenshot (`hikaru-screenshot`), saved in `~/Pictures/Screenshots`; with the sample file nothing else may copy the screen |
 | brightness and volume keys | brighter, dimmer, louder, quieter, mute |
 | Super+Shift+n | dismiss one notification |
 
@@ -229,6 +243,20 @@ on that monitor, and `hikaru-outputs set NAME ...` changes it (CONFIGURATION.md
 | Super+Shift+c | reload the configuration file |
 | Super+Shift+Escape | leave Hikaru |
 
+### 4.6 Copy and paste
+
+Ctrl+C and Ctrl+V are the program's own (Ctrl+Shift+C and Ctrl+Shift+V in a
+terminal). In a terminal, `wl-copy` and `wl-paste` do the same for scripts, and
+Neovim uses them for its `+` register.
+
+Windows from a jail (section 7.17 of [CONFIGURATION.md](CONFIGURATION.md)) have a
+clipboard of their own for each jail. Two more keys carry a text across:
+
+| Keys | What happens |
+| --- | --- |
+| Super+Ctrl+c | take the text that you have just copied in this window |
+| Super+Ctrl+v | give it to the clipboard of this window; then paste as usual |
+
 ## 5. Layouts and floating windows
 
 Each sheet has a layout. Super+c (or Super+space) switches to the next one in
@@ -253,8 +281,18 @@ grid (default)       split                stack / full         scroll
   others slide off the edges.
 
 A **floating** window ignores the layout: it keeps its own size and
-position and lies on top. Dialogs (save, open, settings) are usually
-floating. Super+s makes any window floating or tiled again.
+position and lies above every tiled window (a fullscreen window still covers
+it). Dialogs (save, open, settings) are usually floating. Super+s makes any
+window floating or tiled again. A floating window may hang over the edge of
+the screen, also onto the next monitor; a strip of it always stays on its own
+screen so you can grab it again. Moving it with the keys (Super+Shift+h/l, or
+Super+Shift+r then h/l) until its middle is on the other monitor moves it
+there.
+
+A tiled window always stays inside its tile. A program that cannot be made
+that small (a browser with a large minimum width) is cut at the tile edge
+instead of covering its neighbour; make the tile wider, or the window
+floating, to see the rest.
 
 On a very wide monitor (wider than 16:9) a single window is not stretched:
 it is a 16:9 column in the middle. Fullscreen still uses the whole screen.
@@ -332,6 +370,8 @@ typing.
 - A window you started yourself (Super+Return, Super+d, any `exec` key) gets
   the keyboard when it opens.
 - The very first window, and a dialog of the window you are in, get it too.
+- `wl-copy` and `wl-paste` borrow it for a moment, or they could not reach the
+  clipboard. You may see a dot in the middle of the screen.
 - Any other new window does **not** take the keyboard. It is marked
   **urgent** (red border, `color-urgent`). Press Super+u to go to it.
 - With `focus-follows-mouse on` the window under the mouse pointer gets the
@@ -339,11 +379,15 @@ typing.
 
 ## 8. Locking and sleep
 
-- Super+Shift+m starts `hikaru-lock`, which runs `waylock`. Type your
-  password to unlock.
+- Super+Shift+m locks the screen. It is blank at first; type your password
+  (`waylock` turns grey as you type and red when it is wrong) and press
+  Return.
+- With `idle-lock 300` in `hikaru.conf` it also locks after five minutes
+  without a key press or a mouse move. A film holds that off.
 - While locked, no window gets keys and no window is visible. If the lock
-  program crashes, the screen stays locked and blank. Hikaru does not unlock
-  by itself.
+  program crashes, the screen stays locked and Hikaru starts it again.
+- Without an installed lock program the screen does not lock at all, for you
+  could not get back in. The log and `hikaru --check` say so.
 - If `stasis` is installed, `hikaru-autostart` starts it with
   `~/.config/hikaru/stasis.rune`: it locks after a while of no input, then
   turns screens off, then suspends (laptop plan). The desktop plan
@@ -360,7 +404,9 @@ Run these in a terminal inside Hikaru.
 | `hikaructl views` | every window with its workspace, sheet and group |
 | `hikaructl outputs` | every monitor with its name (DP-1, eDP-1 ...), size, refresh rate, rotation, orientation, scale, make and model (`hikaru-outputs` shows the same as a table) |
 | `hikaructl modes` | the sizes and refresh rates each monitor offers |
+| `hikaructl subscribe` | prints `changed` every time something changes, until Hikaru stops (what the bar listens to) |
 | `hikaructl input` | keyboards, mice, touchpads and their names |
+| `hikaructl security` | is it locked, when does it lock by itself, does a window keep it awake |
 | `hikaructl reload` | read the configuration file again |
 | `hikaructl lock` | lock the screen |
 | `hikaructl action sheet 2` | do any key action by name, here "show sheet 2" |

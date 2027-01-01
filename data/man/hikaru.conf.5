@@ -1,4 +1,4 @@
-.TH HIKARU.CONF 5 2026-10-03 "Hikaru 0.1.0" "File Formats"
+.TH HIKARU.CONF 5 2026-10-08 "Hikaru 0.1.0" "File Formats"
 .SH NAME
 hikaru.conf \- configuration file for the Hikaru compositor
 .SH SYNOPSIS
@@ -60,11 +60,35 @@ The samples use
 so every terminal window attaches to one tmux session.
 .TP
 .BI locker " program"
-Started by the
-.B lock
-action.
+Asks for the password when the session is locked: one program name without
+arguments, which speaks
+.IR ext\-session\-lock\-v1 .
+Hikaru locks first and then starts it, and starts it again when it dies.
+A session whose locker is not installed does not lock.
+A program that is no such locker leaves the session locked for good; try a
+new one with nothing unsaved.
 Default
-.BR hikaru\-lock .
+.BR hikaru\-lock ,
+which runs
+.BR waylock (1).
+.TP
+.BI idle\-lock " seconds" \fR|\fP off
+Lock after this many seconds without input, at most 86400.
+A window in sight that asks to keep the screen awake, as for a film, holds
+this off, and the time starts again when it stops.
+Default
+.BR off ;
+the FreeBSD sample sets 300.
+.TP
+.BI idle\-lock\-limit " seconds" \fR|\fP off
+Lock this many seconds after the last input even while a window keeps the
+screen awake.
+Not less than
+.BR idle\-lock .
+With
+.B off
+such a window holds the lock off for as long as it likes.
+Default 10800 (three hours).
 .TP
 .BI exec " name program " \fR[\fIargument\fR ...]
 Define a named command for
@@ -73,6 +97,50 @@ Define a named command for
 starts with a letter.
 Defining a name again replaces it.
 A definition must come before the bindings that use it.
+.TP
+.BI capture " name " \fR[\fIname\fR " ...] | " any " | " off
+Which
+.B exec
+commands may copy the screen.
+A named command may when its binding starts it, together with what it
+starts, for as long as it runs.
+Every other program is refused, also the same one started from a shell, and
+named in the log.
+.B any
+lets every program copy the screen, and
+.B off
+none.
+While the session is locked nobody may.
+The last
+.B capture
+line counts.
+Default
+.BR any ;
+the samples have
+.BR "capture screenshot" .
+.TP
+.BI jail " name " # rrggbb
+A jail, a guest, or a container: its windows get a frame in this color, and it
+gets a Wayland socket of its own, alone in
+.IR ~/.local/state/hikaru/jails/ name
+(or below
+.BR $XDG_STATE_HOME ),
+which is to be mounted into it read\-only.
+Its programs cannot draw outside their frames, copy the screen, lock the
+session, or take the keyboard by themselves.
+The frame shows where a window is from.
+It is no protection; that is the work of the jail.
+It has a clipboard of its own; see
+.B clipboard\-take
+below.
+.I name
+has up to 31 letters, digits, and
+.BR . ", " _ ", " \- ;
+there can be 16.
+The last line for a name counts.
+On a reload sockets come and go with the lines, and windows stay.
+.B hikaructl jails
+lists them.
 .TP
 .BI autostart " program" \fR|\fI path
 Run once when the session starts, either an unqualified program name or an
@@ -119,7 +187,7 @@ Run the command defined by
 .BR exec .
 .TP
 .BR terminal ", " lock ", " reload ", " stop
-Start the terminal, start the locker, reload this file, end the session.
+Start the terminal, lock the session, reload this file, end the session.
 .TP
 .BR close ", " fullscreen ", " maximize ", " minimize ", " toggle\-float
 Act on the focused window.
@@ -158,6 +226,14 @@ in resize and move mode
 .BR h / j / k / l
 act until
 .BR Escape .
+.TP
+.BR clipboard\-take ", " clipboard\-give
+Take the text that was copied in the window in focus, and give it to the
+clipboard of the window in focus then.
+Each
+.B jail
+has a clipboard of its own, and this is the only way from one to another.
+The samples bind Super+Ctrl+c and Super+Ctrl+v.
 .TP
 .BR overview ", " scratchpad
 Enter overview mode; toggle the scratchpad window.
@@ -301,6 +377,8 @@ Warm the outputs between two times of day, and use 6500 K outside that
 window.
 Defaults 20:00, 06:00 and 4000.
 A client that controls gamma itself takes precedence.
+The display does this, and not the renderer: a screenshot has the true colours,
+and a headless or nested output does not change.
 .SH WORKSPACES AND LAYOUT
 .TP
 .BI workspace " name"
@@ -364,6 +442,10 @@ other windows on the focused output,
 windows on other outputs, and
 .B color\-urgent
 urgent windows and the focused window while a mode is active.
+The defaults are Hikaru noir, the palette of
+.BR hikaru\-bar (1):
+#0b0b0c, #f1eee8, #2c2c30, #3a3a3e, and #e0283c, in that order.
+Every value is used as given; #000000 is black.
 .TP
 .BI resize\-edge " px"
 Width of the pointer resize area at a window edge (0 to 32, default 4).

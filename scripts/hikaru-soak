@@ -44,7 +44,7 @@ case $samples in ''|*[!0-9]*) echo "hikaru-soak: --samples is a whole number" >&
 [ "$interval" -ge 1 ] || { echo "hikaru-soak: --interval must be at least 1" >&2; exit 2; }
 
 if [ -z "$pid" ]; then
-    pid=$(pgrep -x hikaru 2>/dev/null | head -n 1 || true)
+    pid=$(pgrep -u "$(id -u)" -x hikaru 2>/dev/null | head -n 1 || true)
 fi
 case $pid in
     ''|*[!0-9]*) echo "hikaru-soak: no running hikaru; pass --pid" >&2; exit 1 ;;
